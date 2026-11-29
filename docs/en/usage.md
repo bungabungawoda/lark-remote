@@ -99,10 +99,18 @@ Log in once with `codebuddy` in an interactive terminal before first use; the he
 
 Qoder connects in ACP mode (`qodercn --acp`, a JSON-RPC long-lived connection over stdio) on the same ACP base as CodeBuddy: one persistent connection per workspace, `session/new` (or `session/resume`) → `session/set_mode` → `session/prompt` within a turn. Dynamic approvals go through `session/request_permission` and surface as a Feishu approval card. Configuration:
 
-- `agents.qoder.model` / `agents.qoder.reasoningEffort` / `agents.qoder.contextWindow`: no in-protocol ACP channel, so these are sent as spawn flags (`--model` / `--reasoning-effort` / `--context-window`); empty follows Qoder's own `settings.json`. The model dropdown comes from `qodercn --list-models`; reasoning-effort options are probed dynamically from the CLI's validation error, so the set follows the installed version. The context-window card offers 1M / 500K presets plus a custom input.
+- `agents.qoder.model` / `agents.qoder.reasoningEffort` / `agents.qoder.contextWindow`: no in-protocol ACP channel, so these are sent as spawn flags (`--model` / `--reasoning-effort` / `--context-window`); empty follows Qoder's own `settings.json`. The model dropdown comes from `qodercn --list-models`, accepting both bare model names and `Display · Provider (provider/model-id)`; for the new shape the bridge keeps `Display · Provider` and drops the trailing id, which may be truncated. Reasoning-effort options are probed dynamically from the CLI's validation error, so the set follows the installed version. The context-window card offers 1M / 500K presets plus a custom input.
 - `agents.qoder.permissionMode`: ACP-native camelCase values — `default` (per-action approval) / `acceptEdits` / `auto` / `dontAsk` / `yolo`. Legacy snake_case values from the earlier stream-json transport are still accepted and normalized on read; the old `plan` normalizes to `default`.
 - `agents.qoder.cli.binary`: the CN edition installs as `qodercn`, the international edition as `qoder`; defaults to CN.
 - `agents.qoder.configDir`: Qoder config root (session records live under `<configDir>/projects/`); when empty it auto-detects `~/.qoder-cn` → `~/.qoder`.
+
+Qoder 1.1.98 also supports:
+
+- **Interactive questions**: after `initialize` advertises `clientCapabilities.elicitation.form`, Qoder keeps `AskUserQuestion`. Questions arrive through `elicitation/create` and render in the run card with single-choice, multi-select, and skip controls; answers are encoded as `q0…qn`.
+- **Image prompts**: inbound attachments are sent as ACP `image` content blocks.
+- **`/compact` and `/stop`**: compaction writes a `compact_boundary` to the session jsonl; stop returns `interrupted`, and later turns continue normally.
+
+The CLI supports client-initiated session lifecycle operations such as `session/fork`, `session/close`, and `session/delete`, but the bridge does not expose commands for them or call these APIs proactively.
 
 The done card's usage area carries no cost: the Cost line (USD and credits forms) has been fully removed; `total_cost_usd` / `total_credits` from result events are neither captured nor rendered. Qoder's result carries no token breakdown (fields always 0, verified 2026-11-05) and its ACP `usage_update` does not arrive per turn (verified 2026-11-07), so its usage area may be empty.
 

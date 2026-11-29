@@ -130,14 +130,24 @@ export function parseQoderModelList(output: string): string[] {
   }
   const lines = trimmed
     .split(/\r?\n/)
-    .map((line) => line.replace(/^[\s*->]+/, '').trim())
-    .filter(
-      (line) =>
-        /^[A-Za-z0-9._:/-]+$/.test(line) &&
-        // 真机 1.1.72：输出首行是「MODEL」表头，后续行才是模型展示名。
-        !/^(model|usage|options|examples?):?$/i.test(line),
-    );
+    .map(parseQoderModelLine)
+    .filter((line): line is string => line !== undefined);
   return dedupe(lines);
+}
+
+/**
+ * Accept bare model names and `display · provider (id)` entries. The trailing
+ * id is dropped because narrow terminals can truncate it.
+ */
+function parseQoderModelLine(line: string): string | undefined {
+  const text = line.replace(/^[\s*->]+/, '').trim();
+  if (!text) return undefined;
+  if (/^(model|usage|options|examples?):?$/i.test(text)) return undefined;
+  const bare = text.replace(/\s+\([^()]*\)\s*$/, '').trim();
+  if (/^[A-Za-z0-9._:/-]+$/.test(bare)) return bare;
+  // `·` 是 U+00B7，不在 ASCII 区间，单独放行。
+  if (bare.includes(' · ') && /^[\x20-\x7E·]+$/.test(bare)) return bare;
+  return undefined;
 }
 
 function dedupe(names: string[]): string[] {

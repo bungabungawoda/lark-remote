@@ -76,6 +76,25 @@ describe('parseQoderModelList', () => {
     expect(parseQoderModelList(text)).toEqual(['Auto', 'Fast', 'Qwen3.8-Max', 'GLM-5.3']);
   });
 
+  it('parses the 1.1.98 display-name shape, dropping the trailing provider id', () => {
+    const text =
+      'MODEL\n' +
+      'DeepSeek-Flash · Qoder (example/qoder/deepseek-flash)\n' +
+      'DeepSeek-V4.1-Flash (Max) · Trae Global (example/trae-global/deepseek-v4.1-flash-…)\n' +
+      'Qwen3.8-Max · Qoder CN (example/qoder-cn/qwen3.8-max)\n';
+    expect(parseQoderModelList(text)).toEqual([
+      'DeepSeek-Flash · Qoder',
+      'DeepSeek-V4.1-Flash (Max) · Trae Global',
+      'Qwen3.8-Max · Qoder CN',
+    ]);
+  });
+
+  it('keeps prose lines out of the 1.1.98 shape', () => {
+    const text =
+      'MODEL\nAvailable models:\nDeepSeek-Flash · Qoder (example/qoder/deepseek-flash)\n';
+    expect(parseQoderModelList(text)).toEqual(['DeepSeek-Flash · Qoder']);
+  });
+
   it('returns empty for empty/garbage input', () => {
     expect(parseQoderModelList('')).toEqual([]);
     expect(parseQoderModelList('   \n')).toEqual([]);
