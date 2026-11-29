@@ -808,7 +808,7 @@ function wire(boot: BootstrapContext): WiredApp {
     configPath: path.join(configDir, 'config.yaml'),
     workspacePath: path.join(configDir, 'workspace.json'),
     ordersPath: path.join(configDir, 'orders.json'),
-    restartSpawner: () => spawnReplacementBridge(path.join(configDir, 'logs')),
+    restartSpawner: () => spawnReplacementBridge(path.join(configDir, 'logs'), configDir),
     sessionReaderRegistry,
     devMode: cliArgs.dev,
     updateCachePath: path.join(configDir, 'update-cache.json'),

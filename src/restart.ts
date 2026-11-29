@@ -32,23 +32,30 @@ const POLL_MS = 100;
  *   emits 'error' asynchronously (ENOENT/EACCES), and the synchronous pid
  *   check throws/returns first, so attaching after would leave the 'error'
  *   event unhandled → uncaughtException kills the parent.
+ * - cwd is explicit: the successor must not inherit the parent's launch cwd.
+ *   A deleted/renamed launch directory makes every inherited-cwd spawn fail
+ *   under Bun (ENOENT from posix_spawn), including the replacement itself.
  */
 export function spawnDetachedBridge(
   args: string[],
   logFilePath: string,
-  opts?: { env?: NodeJS.ProcessEnv },
+  opts?: { env?: NodeJS.ProcessEnv; cwd?: string },
 ): number | null {
   fs.mkdirSync(path.dirname(logFilePath), { recursive: true });
   const out = fs.openSync(logFilePath, 'a');
   try {
     const child = spawnProcess(process.execPath, args, {
-      cwd: process.cwd(),
+      cwd: opts?.cwd,
       env: opts?.env ?? process.env,
       detached: true,
       windowsHide: true,
       stdio: ['ignore', out, out],
     });
-    child.on('error', () => {});
+    child.on('error', (err: Error) => {
+      // 同步 pid 检查只能看到 undefined；真因（ENOENT/EACCES/EMFILE）只在
+      // 这个异步事件里，必须落日志，否则 /restart 只剩一句 "no pid"。
+      getLogger().warn(`[restart] detached spawn failed: ${err.message}`);
+    });
     if (child.pid === undefined) return null;
     child.unref();
     return child.pid;
@@ -63,14 +70,15 @@ export function spawnDetachedBridge(
  * exit right after. stdio is redirected to restart-child.log so early
  * startup failures (before the file logger initializes) are not lost.
  */
-export function spawnReplacementBridge(logsDir: string): number {
+export function spawnReplacementBridge(logsDir: string, cwd: string): number {
   const pid = spawnDetachedBridge(process.argv.slice(1), path.join(logsDir, 'restart-child.log'), {
+    cwd,
     // env 注入统一走 mergeProcessEnv：Windows env 键大小写不敏感，
     // 覆盖注入必须先按不区分大小写删旧键，避免双键
     env: mergeProcessEnv(process.env, { [RESTART_WAIT_PID_ENV]: String(process.pid) }),
   });
   if (pid === null) {
-    throw new Error('spawn replacement lark-remote failed: no pid');
+    throw new Error(`spawn replacement lark-remote failed: no pid (cwd=${cwd})`);
   }
   return pid;
 }

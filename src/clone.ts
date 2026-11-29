@@ -123,6 +123,7 @@ function spawnDetachedCloneBridge(targetDir: string): number | undefined {
   const pid = spawnDetachedBridge(
     [entry, ...args],
     path.join(targetDir, 'logs', 'spawn-child.log'),
+    { cwd: targetDir },
   );
   return pid ?? undefined;
 }

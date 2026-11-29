@@ -1,10 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { SpawnSyncReturns } from 'child_process';
 
-const { mockCrossSpawn, mockCrossSpawnSync } = vi.hoisted(() => ({
+const { mockCrossSpawn, mockCrossSpawnSync, mockResolveUsableCwd } = vi.hoisted(() => ({
   mockCrossSpawn: vi.fn(),
   mockCrossSpawnSync: vi.fn(),
+  mockResolveUsableCwd: vi.fn(() => '/home/u'),
 }));
+
+vi.mock('./cwd.js', () => ({ resolveUsableCwd: mockResolveUsableCwd }));
 
 vi.mock('cross-spawn', () => {
   const mod = Object.assign(
@@ -27,9 +30,11 @@ describe('spawnProcess / spawnProcessSync（cross-spawn 收口）', () => {
   beforeEach(() => {
     mockCrossSpawn.mockReset();
     mockCrossSpawnSync.mockReset();
+    mockResolveUsableCwd.mockReset();
+    mockResolveUsableCwd.mockReturnValue('/home/u');
   });
 
-  it('args 原样透传给 cross-spawn（含选项），并默认注入 windowsHide', () => {
+  it('显式 cwd 原样透传，不再探测 cwd', () => {
     const proc = { pid: 123 };
     mockCrossSpawn.mockReturnValue(proc);
     expect(spawnProcess('claude', ['-p', 'hi'], { cwd: '/tmp' })).toBe(proc);
@@ -37,26 +42,34 @@ describe('spawnProcess / spawnProcessSync（cross-spawn 收口）', () => {
       windowsHide: true,
       cwd: '/tmp',
     });
+    expect(mockResolveUsableCwd).not.toHaveBeenCalled();
   });
 
-  it('args 缺省为空数组（仍注入 windowsHide 默认值）', () => {
+  it('args 缺省为空数组，并注入 windowsHide 与可用 cwd', () => {
     spawnProcess('bash');
-    expect(mockCrossSpawn).toHaveBeenCalledWith('bash', [], { windowsHide: true });
+    expect(mockCrossSpawn).toHaveBeenCalledWith('bash', [], {
+      windowsHide: true,
+      cwd: '/home/u',
+    });
   });
 
-  it('sync 版透传并返回结果（含 windowsHide 默认值）', () => {
+  it('sync 版透传并返回结果（含 windowsHide 与可用 cwd）', () => {
     const res = { status: 0, stdout: 'ok' } as unknown as SpawnSyncReturns<string | Buffer>;
     mockCrossSpawnSync.mockReturnValue(res);
     expect(spawnProcessSync('curl', ['-s', 'x'], { timeout: 1000 })).toBe(res);
     expect(mockCrossSpawnSync).toHaveBeenCalledWith('curl', ['-s', 'x'], {
       windowsHide: true,
       timeout: 1000,
+      cwd: '/home/u',
     });
   });
 
   it('调用方显式传 windowsHide: false 可覆盖默认值', () => {
     spawnProcess('foo', [], { windowsHide: false });
-    expect(mockCrossSpawn).toHaveBeenCalledWith('foo', [], { windowsHide: false });
+    expect(mockCrossSpawn).toHaveBeenCalledWith('foo', [], {
+      windowsHide: false,
+      cwd: '/home/u',
+    });
   });
 });
 

@@ -347,7 +347,7 @@ describe('/restart 命令', () => {
       const child = { pid: 7777, on: vi.fn(), unref: vi.fn() };
       spawnMock.mockReturnValue(child);
 
-      const pid = spawnReplacementBridge(logsDir);
+      const pid = spawnReplacementBridge(logsDir, logsDir);
 
       expect(pid).toBe(7777);
       expect(fs.existsSync(path.join(logsDir, 'restart-child.log'))).toBe(true);
@@ -364,7 +364,7 @@ describe('/restart 命令', () => {
       ];
       expect(exe).toBe(process.execPath);
       expect(args).toEqual(process.argv.slice(1));
-      expect(opts.cwd).toBe(process.cwd());
+      expect(opts.cwd).toBe(logsDir);
       expect(opts.detached).toBe(true);
       expect(opts.env[RESTART_WAIT_PID_ENV]).toBe(String(process.pid));
       expect(opts.stdio[0]).toBe('ignore');
@@ -375,7 +375,7 @@ describe('/restart 命令', () => {
 
       // pid undefined → 必须抛错（spawn 同步失败路径，ENOENT 红线）
       spawnMock.mockReturnValueOnce({ pid: undefined, on: vi.fn(), unref: vi.fn() });
-      expect(() => spawnReplacementBridge(logsDir)).toThrow(/no pid/);
+      expect(() => spawnReplacementBridge(logsDir, logsDir)).toThrow(/no pid/);
     } finally {
       fs.rmSync(logsDir, { recursive: true, force: true });
     }
@@ -395,7 +395,7 @@ describe('/restart 命令', () => {
       const child = { pid: undefined, on: vi.fn(), unref: vi.fn() };
       spawnMock.mockReturnValueOnce(child);
 
-      expect(() => spawnReplacementBridge(logsDir)).toThrow(/no pid/);
+      expect(() => spawnReplacementBridge(logsDir, logsDir)).toThrow(/no pid/);
       // 抛错后 error handler 也必须已注册（必须在 pid check / throw 之前挂上）
       expect(child.on).toHaveBeenCalledWith('error', expect.any(Function));
     } finally {
@@ -414,7 +414,7 @@ describe('/restart 命令', () => {
     const logsDir = path.join(parent, 'nested', 'logs');
     fs.chmodSync(parent, 0o555);
     try {
-      expect(() => spawnReplacementBridge(logsDir)).toThrow();
+      expect(() => spawnReplacementBridge(logsDir, logsDir)).toThrow();
     } finally {
       fs.chmodSync(parent, 0o755);
       fs.rmSync(parent, { recursive: true, force: true });

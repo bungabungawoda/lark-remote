@@ -8,6 +8,8 @@
  * - mergeProcessEnv：Windows env 键大小写不敏感，直接 `{...process.env, PATH:x}`
  *   在键为 `Path` 的机器上产生双键、子进程行为未定义——任何 env 覆盖注入点
  *   必须经它合并（先按不区分大小写删旧键再设新值）；
+ * - 缺省 cwd 一律经 resolveUsableCwd：进程 cwd 被删/改名/卷卸载后，Bun 会把
+ *   缓存的旧路径传给 posix_spawn，未显式指定 cwd 的子进程全部 ENOENT；
  * - isWindowsCommandNotFoundLine：win32 经 cmd 垫片启动失败不是 spawn 的
  *   error 事件 ENOENT，而是子进程往 stderr 打
  *   "'xxx' is not recognized as an internal or external command"（见本文件 command-not-found 嗅探）。
@@ -15,7 +17,14 @@
 import crossSpawn from 'cross-spawn';
 import type { ChildProcess, SpawnOptions, SpawnSyncOptions } from 'node:child_process';
 import type { SpawnSyncReturns } from 'child_process';
+import { resolveUsableCwd } from './cwd.js';
 import { currentPlatform, isWin32 } from './select.js';
+
+/** 调用方未显式指定 cwd 时注入可解析的 cwd（失效回退 home）。 */
+function withDefaultCwd<T extends { cwd?: string | URL }>(options: T): T {
+  if (options.cwd !== undefined) return options;
+  return { ...options, cwd: resolveUsableCwd() };
+}
 
 /**
  * cross-spawn 包装：posix 直通，win32 PATHEXT + 垫片 cmd.exe 受控执行。
@@ -30,7 +39,7 @@ export function spawnProcess(
   args: readonly string[] = [],
   options: SpawnOptions = {},
 ): ChildProcess {
-  return crossSpawn(command, [...args], { windowsHide: true, ...options });
+  return crossSpawn(command, [...args], withDefaultCwd({ windowsHide: true, ...options }));
 }
 
 /** cross-spawn 同步版（一次性命令探测/目录查询用）。默认注入同 {@link spawnProcess}。 */
@@ -39,7 +48,7 @@ export function spawnProcessSync(
   args: readonly string[] = [],
   options: SpawnSyncOptions = {},
 ): SpawnSyncReturns<string | Buffer> {
-  return crossSpawn.sync(command, [...args], { windowsHide: true, ...options });
+  return crossSpawn.sync(command, [...args], withDefaultCwd({ windowsHide: true, ...options }));
 }
 
 /**

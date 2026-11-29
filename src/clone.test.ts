@@ -10,7 +10,9 @@ vi.mock('./logger/index.js', async () =>
 
 // 阻断真实 detached 进程启动：默认 spawn 路径只观察启动参数与用户回执。
 const { spawnDetachedBridgeMock } = vi.hoisted(() => ({
-  spawnDetachedBridgeMock: vi.fn((_args: string[], _logFilePath: string): number | null => 7777),
+  spawnDetachedBridgeMock: vi.fn(
+    (_args: string[], _logFilePath: string, _opts?: { cwd?: string }): number | null => 7777,
+  ),
 }));
 
 vi.mock('./restart.js', async (importOriginal) => {
@@ -711,9 +713,10 @@ describe('CloneSession default detached spawn', () => {
     expect(notice).toContain('分身创建完成');
     expect(notice).toContain('pid=2468');
     expect(notice).toContain('启动通知');
-    const [command, logPath] = spawnDetachedBridgeMock.mock.calls[0];
+    const [command, logPath, opts] = spawnDetachedBridgeMock.mock.calls[0];
     expect(command).toEqual(['/app/dist/cli.js', '--verbose', '--config-dir', targetDir]);
     expect(logPath).toBe(path.join(targetDir, 'logs', 'spawn-child.log'));
+    expect(opts).toEqual({ cwd: targetDir });
   });
 
   it('keeps a following flag when --config-dir has no value', async () => {
