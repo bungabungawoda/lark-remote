@@ -1,0 +1,2 @@
+# Keep checkout line endings stable across macOS, Linux, and Windows.
+* text=auto eol=lf
