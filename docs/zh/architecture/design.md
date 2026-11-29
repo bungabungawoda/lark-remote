@@ -983,7 +983,11 @@ run 卡片 done 统计与 `/resume` 末尾统计共用 `formatUsageStats`（src/
   `event_msg.task_started`；app-server 链路在 `turn/started` 清零累加器，并用通知的
   `turnId` 归属闸门挡掉 resume 重放的上一 turn 用量。旧数据（无 `task_started`）
   退回末条 `last_token_usage`，再缺失时 `total − prev_total` 推导。累计用主线程文件
-  最后一条 `total_token_usage`。**不能**用"最后一个 `token_count` 事件的
+  最后一条真实 `total_token_usage`（拒绝 `{分量全 0, total=model_context_window}`
+  的窗口哨兵）。**不是每条 `token_count` 都代表新请求**：turn/压缩边界会重发同一份
+  用量（`last` 与 `total` 逐字段相同、total 未前进），压缩后还有一条分量全 0、
+  只有 total 的窗口水位；两者不计入 flow，否则本 run 会大于会话累计并触发
+  「累计异常」。**不能**用"最后一个 `token_count` 事件的
   `total_token_usage` 代表末 turn"——那是会话累计值，resume 长会话下会把整个会话
   的历史消耗当成单次 run（实测虚高约 240 倍）。
 - **DSH 同样按 turn 汇总**：`assistant/message.usage` 每次模型调用（step）一条，
@@ -1376,3 +1380,27 @@ respawn-and-retry-once 只是重发同一个 `thread/resume`，于是再次撞�
 （普通 run 的 resume 参数）与
 `runs a compact operation to completion via thread/compact/start`（compact 的
 resume 参数）。
+
+### 9.31 codex 上下文窗口打满：终态错误必须可操作，用量哨兵不得入账
+
+**故障形态**：上下文窗口打满后，turn 以 `status=failed` 收场，
+`TurnError.codexErrorInfo=contextWindowExceeded`（v2 wire 为
+`{type:'contextWindowExceeded'}`，旧版是裸字符串），原文是 "Codex ran out of
+room in the model's context window…"。同一条 `token_count` /
+`thread/tokenUsage/updated` 把用量写成哨兵
+`{input/cached/output 全 0, total=model_context_window}`。
+之后同一线程每次重试都立刻以同一错误失败。
+
+**约束**：
+
+1. 终态 error 文案改成可操作提示（压缩该会话或新建会话后重试）；subtype 仍是
+   `error`，卡片照常渲染 Compact（codex 走 `thread/compact/start`）。
+2. 哨兵不是消耗、也不是会话累计：flow 跳过，累计拒绝（见 §9.21）。
+3. 识别顺序：`codexErrorInfo` 的 tag 优先，缺失时才按 codex 原文兜底；不要
+   只靠 message 文案作为唯一判据。
+
+**守卫**：`src/runner/codex/app-server/app-server-runner.test.ts` 的
+`test_anchor_appserver_maps_context_window_error_to_actionable_message` 与
+`test_anchor_appserver_turn_completed_context_window_exceeded_is_actionable`
+（字符串与 tagged object 两种形态）；`src/session/codex/rollout-reader.test.ts`
+的 `test_anchor_codex_ignores_context_window_sentinel_total`。

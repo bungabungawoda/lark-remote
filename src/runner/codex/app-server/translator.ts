@@ -68,6 +68,76 @@ type ToolItemMeta = {
   toolHint?: ToolHint;
 };
 
+type UsageBreakdown = {
+  inputTokens: number;
+  outputTokens: number;
+  cachedInputTokens?: number;
+  totalTokens?: number;
+};
+
+function sameUsageBreakdown(a: UsageBreakdown, b: UsageBreakdown): boolean {
+  return (
+    a.inputTokens === b.inputTokens &&
+    a.outputTokens === b.outputTokens &&
+    (a.cachedInputTokens ?? 0) === (b.cachedInputTokens ?? 0) &&
+    (a.totalTokens ?? 0) === (b.totalTokens ?? 0)
+  );
+}
+
+/**
+ * 上下文窗口哨兵：分量全 0、total 却是非 0（codex 会把它写成 model_context_window），
+ * 表示窗口已打满，不是一次模型调用的用量。
+ */
+function isContextWindowSentinel(usage: UsageBreakdown): boolean {
+  return (
+    usage.inputTokens === 0 &&
+    (usage.cachedInputTokens ?? 0) === 0 &&
+    usage.outputTokens === 0 &&
+    (usage.totalTokens ?? 0) > 0
+  );
+}
+
+const CONTEXT_WINDOW_EXCEEDED_MESSAGE =
+  '上下文窗口已满，本轮未执行（codex: context_window_exceeded）。请先压缩该会话（卡片上的 Compact 按钮）或新建会话后重试。';
+
+/**
+ * codex 的上下文窗口错误。`codexErrorInfo` 在 v2 wire 里是 internally tagged
+ * enum（`{type:'contextWindowExceeded'}`），也兼容旧版直接给字符串的形态；
+ * 老数据只有 message 时按 codex 原文兜底识别。
+ */
+function isContextWindowExceededError(error: {
+  message?: string;
+  codexErrorInfo?: unknown;
+}): boolean {
+  const tag = codexErrorInfoTag(error.codexErrorInfo);
+  if (tag !== undefined) {
+    return tag === 'contextWindowExceeded' || tag === 'context_window_exceeded';
+  }
+  return (error.message ?? '').includes('ran out of room in the model');
+}
+
+/** v2 是 internally tagged enum（`{type:'...'}`），旧版可能是裸字符串。 */
+function codexErrorInfoTag(info: unknown): string | undefined {
+  if (typeof info === 'string') return info;
+  if (info && typeof info === 'object') {
+    const type = (info as { type?: unknown }).type;
+    if (typeof type === 'string') return type;
+  }
+  return undefined;
+}
+
+/**
+ * 终态错误文案：窗口打满给出可操作的中文提示，其余错误保持上游原文。
+ * 不改 subtype —— 该错误仍是 error 终态，卡片照常展示 Compact 按钮。
+ */
+function turnErrorMessage(
+  error: { message?: string; codexErrorInfo?: unknown } | null | undefined,
+): string | undefined {
+  if (!error) return undefined;
+  if (isContextWindowExceededError(error)) return CONTEXT_WINDOW_EXCEEDED_MESSAGE;
+  return error.message;
+}
+
 // =============================================================================
 // Translator
 // =============================================================================
@@ -265,7 +335,7 @@ function resultEventOf(
     subtype,
     session_id: state.threadId,
     usage,
-    errorMessage: turn?.error?.message,
+    errorMessage: turnErrorMessage(turn?.error),
   } as AgentEvent;
 }
 
@@ -486,6 +556,11 @@ export class CodexAppServerTranslator {
     totalTokens?: number;
     contextLimit?: number;
   } = { inputTokens: 0, outputTokens: 0 };
+  /**
+   * 上一条被接受的采样（last + 会话累计 total）。codex 在 turn/压缩边界会把
+   * 同一份用量重发一次，靠它识别并跳过。
+   */
+  private lastSampling?: { last: UsageBreakdown; total: UsageBreakdown };
   private operationKind: 'exec' | 'compact' = 'exec';
 
   /**
@@ -748,6 +823,25 @@ export class CodexAppServerTranslator {
       return [];
     }
     const last = params.tokenUsage.last;
+    const total = params.tokenUsage.total;
+    this.usage.contextLimit = params.tokenUsage.modelContextWindow ?? this.usage.contextLimit;
+
+    // 一条通知不一定是新的模型请求：
+    // - 重复上报：last 与 total 都和上一条逐字段相同（total 没有前进），重发。
+    // - 压缩水位：分量全 0、只有 total（压缩后的窗口占用），不是模型调用。
+    // 两者都不是新的模型调用，计入会让本 run 大于会话累计。
+    const repeated =
+      this.lastSampling !== undefined &&
+      sameUsageBreakdown(last, this.lastSampling.last) &&
+      total !== undefined &&
+      sameUsageBreakdown(total, this.lastSampling.total);
+    const watermark =
+      last.inputTokens === 0 && (last.cachedInputTokens ?? 0) === 0 && last.outputTokens === 0;
+    if (repeated || watermark) return [];
+    if (total !== undefined && !isContextWindowSentinel(total)) {
+      this.lastSampling = { last: { ...last }, total: { ...total } };
+    }
+
     // 协议原生 inputTokens 含 cached（total = input + output），而 lark-remote 的
     // 卡片契约是 ccusage 口径「input_tokens 表示未命中缓存的输入」（design §9.21）。
     // 在入口归一，否则 done 卡 Input 会等于 Context、cache% 分母重复计数、
@@ -767,7 +861,6 @@ export class CodexAppServerTranslator {
     if (last.totalTokens !== undefined) {
       this.usage.totalTokens = (this.usage.totalTokens ?? 0) + last.totalTokens;
     }
-    this.usage.contextLimit = params.tokenUsage.modelContextWindow ?? this.usage.contextLimit;
     return [];
   }
 
@@ -822,7 +915,7 @@ export class CodexAppServerTranslator {
         type: 'result',
         subtype: 'error',
         session_id: this.threadId,
-        errorMessage: params.error?.message ?? 'Codex app-server error',
+        errorMessage: turnErrorMessage(params.error) ?? 'Codex app-server error',
       } as AgentEvent,
     ];
   }

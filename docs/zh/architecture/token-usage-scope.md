@@ -24,7 +24,7 @@
 1. **flow = 末个 turn 的采样之和**。一条 `assistant` 消息 / 一条 `step-finish` / 一条 `usage.record` 通常只是**一次模型请求**；带工具往返的 turn 会有多条。只取最后一条会把多步 run 系统性低报。
 2. **context = 末次采样的窗口水位**。contextLength 表达“这一轮结束后窗口里有多少 token”，对采样求和无意义（会按 turn 数放大）。
 3. **cumulative = 会话全量之和**。子 agent 的消耗只能进累计，不能进“本 run”（除非该子 agent 的 turn 边界可归属）。
-4. **本 run ≤ 累计**。违反说明两侧 scope 混用；`formatUsageStats` 只标记「⚠️ 累计异常」，不修正数字。
+4. **本 run ≤ 累计**。违反说明两侧 scope 混用；`formatUsageStats` 只标记「⚠️ 累计异常」，不修正数字。上游重发的同一份用量、压缩后的零输入水位采样都不代表新的模型调用，两条链路必须先剔除再求和/取累计（见 §4 codex）。
 5. **live 有 input/output 时 flow 用 live，否则 reader 兜底**；context/compactCount 始终 reader 优先。同一张卡禁止混 scope。
 
 ---
@@ -71,6 +71,7 @@ run 卡不进这个模式，首行与结果行行为不变。
 | 2026-10-30 | opencode v1/v2 + kimi reader 改为「末个 turn 内所有采样之和」 | 第二次修复，补上 anchor 测试 |
 | 2026-11-01 | claude/pi/dsh reader 同样按末个真人 turn 汇总；kimi 与 opencode v2 的空 turn 归零；`usageAuthority` 拆出 `usesLiveResultEvents()` | 六个 reader 汇齐同一契约，scope 断言集中到 `tests/lib/usage-scope-contract.ts` |
 | 2026-11-08 | codebuddy runner 的 flow 权威切到 live；reader 用 CodeBuddy 逐请求日志重建 flow/cumulative（jsonl 每 turn 只落末次请求） | 新增日志读取；日志不可用时仍回退 jsonl（下界） |
+| 2026-11-29 | codex 双链路剔除重复上报与零输入水位采样；累计拒绝窗口哨兵 `total_token_usage` | 本 run 与累计同源，不再误报累计异常 |
 
 ### 为什么会复发
 
@@ -93,7 +94,7 @@ run 卡不进这个模式，首行与结果行行为不变。
 | opencode v1 | 最后一条 user 消息 | 末 turn 内所有 `step-finish` 之和 | 末条 `step-finish` 窗口占用 | 整个文件所有 `step-finish` 求和 | 按末 turn 汇总（2026-10-30） |
 | opencode v2 | 末条采样之后还有 user 时，该 user 就是边界（空 turn）；否则取最后一个“其后仍有采样”的 `idle`；无 `idle` 退回最后一个 `user/synthetic/system` | 末 turn 内所有 assistant 消息之和；空 turn = 0 | 末条 assistant 采样窗口占用 | 整个文件所有 assistant 采样求和 | 空 turn 归零 |
 | kimi | `turn.prompt` | 末个 turn 内主 wire 的 `usage.record` 之和；空 turn = 0，不退回上一轮 | 末条主 wire usage 的窗口占用 | 主 wire + 所有子 agent wire 求和 | 空 turn 归零 |
-| codex | `event_msg.task_started` | 末 turn 内所有 `token_count` 采样之和 | 末条 raw `input_tokens`（含 cache，**不含 output**，既有约定） | 最后一条 `total_token_usage` | 按末 turn 汇总（2026-10-12） |
+| codex | `event_msg.task_started` | 末 turn 内所有**真实** `token_count` 采样之和（跳过重发与零输入水位） | 末条 raw `input_tokens`（含 cache，**不含 output**，既有约定） | 最后一条**真实** `total_token_usage`（拒绝分量全 0 的窗口哨兵） | 按末 turn 汇总（2026-10-12，2026-11-29 剔除假采样） |
 | dsh | `turn/start` – `turn/end`；在途 turn（有 `turn/start` 无 `turn/end`）就是当前边界 | `turnUsage ?? lastTurnUsage ?? 末条兜底`，在途优先 | `input + 末次 output + cacheRead + cacheWrite`：只取末次采样的 output，整 turn 的 output 求和会重复计数 | 所有 usage 求和 | 在途优先 + context 去重复计数 |
 | codebuddy | 日志行的 `conversation_request_id`（与 jsonl 的 `providerData.conversationRequestId` 同源） | 末个 turn 内所有 `agent.model_call.completed` 行之和；日志不可用回退 jsonl 末次请求 | 末条请求 `input+output+cache`（input 已扣缓存） | 所有 turn 的日志行求和；日志不可用回退 jsonl | 日志优先 + 回退（2026-11-08） |
 
@@ -105,6 +106,7 @@ run 卡不进这个模式，首行与结果行行为不变。
 - 无从划分 turn 时的兜底分两类：claude / pi / dsh 退回末条采样；kimi 的整份 wire 没有 `turn.prompt`（旧数据/截断）时沿用「整份文件 = 一个 turn」。
 - codex 的 context 不含末轮 output 是既有文档约定，与其他 reader 不一致；改口径时需要同步 §9.21 与所有 reader。
 - 子 agent：kimi 的子 agent wire 进累计、不进 flow；codex 的 subagent rollout 文件在列表和读取时整体排除；claude 的 `isSidechain` 目前只挡 turn 边界，usage 聚合仍不过滤，见 §5。
+- codex 的 `token_count` 不全是新请求：turn/压缩边界会重发同一份用量（`last` 与 `total` 逐字段相同、total 未前进），压缩后还有一条分量全 0、只有 total 的窗口水位。两者都从 flow 剔除。`total_token_usage` 在窗口打满时会被写成 `{分量全 0, total=model_context_window}` 的哨兵，累计必须拒绝它。
 - `AgentSessionReader.supportsCompactCount` 声明该 reader 能否产出压缩统计；不支持的（opencode / dsh）在 compact 收尾整块不展示用量：读到的只是压缩前末次采样，与上一张 run 卡逐字相同，展示会被读成「压缩后的数字」；也不再为拿不到的数据读取一次完整 export。
 - dsh 的 live translator 一次 run 创建一个、只累加 durable usage，turnUsage 不跨 run，live 路径本身没有 scope 问题。
 

@@ -770,3 +770,15 @@ Every agent's config-card model catalog loader (pi/codex/opencode/kimi, plus qod
 **Constraint**: both `thread/resume` call sites in `CodexAppServerRunner` (a normal run and `/compact`) must build params through `buildResumeParams` with `excludeTurns: true`. The bridge never consumes `thread.turns`, so dropping the full history is lossless. Read history through the pagination endpoints; do not make the resume path carry the entire session back.
 
 **Guards**: `src/runner/codex/app-server/app-server-integration.test.ts` — `excludes full-history hydration on thread/resume for an existing session` (normal-run resume params) and `runs a compact operation to completion via thread/compact/start` (compact resume params).
+
+### 9.31 codex Context-Window Exhaustion: Terminal Errors Must Be Actionable, Usage Sentinels Must Not Be Accounted
+
+**Failure shape**: once the context window is exhausted, the turn ends with `status=failed` and `TurnError.codexErrorInfo=contextWindowExceeded` (the v2 wire form is `{type:'contextWindowExceeded'}`; older versions send a bare string). The message is "Codex ran out of room in the model's context window…". The same `token_count` / `thread/tokenUsage/updated` record writes the usage as a sentinel `{input/cached/output all 0, total=model_context_window}`. Every retry on that thread then fails immediately with the same error.
+
+**Constraints**:
+
+1. Rewrite the terminal error into an actionable message (compact the session or start a new one, then retry). The subtype stays `error` so the card still renders Compact (codex uses `thread/compact/start`).
+2. The sentinel is neither consumption nor session cumulative: skip it in flow and reject it for cumulative (see §9.21).
+3. Match the `codexErrorInfo` tag first and fall back to the codex message text only when the tag is absent; never rely on the message alone.
+
+**Guards**: `src/runner/codex/app-server/app-server-runner.test.ts` — `test_anchor_appserver_maps_context_window_error_to_actionable_message` and `test_anchor_appserver_turn_completed_context_window_exceeded_is_actionable` (string and tagged-object forms); `src/session/codex/rollout-reader.test.ts` — `test_anchor_codex_ignores_context_window_sentinel_total`.

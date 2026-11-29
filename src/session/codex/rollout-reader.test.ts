@@ -428,6 +428,64 @@ not valid json
       expect(content.usage!.cumulativeTotalTokens).toBe(3250);
     });
 
+    it('test_anchor_codex_skips_repeated_sampling_and_post_compact_watermark', () => {
+      // 回归：codex 在 turn/压缩边界会把同一份用量重发（last 与 total 逐字段相同、
+      // total 未前进），压缩后还会写一条分量全 0、只有 total 的窗口水位。两者都不是
+      // 新的模型调用；重复计入会让本 run 大于会话累计，并触发「累计异常」。
+      const sessionsDir = path.join(tmpDir, 'sessions', '2026', '11', '29');
+      fs.mkdirSync(sessionsDir, { recursive: true });
+      const file = path.join(sessionsDir, 'rollout-019f-usage-repeat.jsonl');
+      fs.writeFileSync(
+        file,
+        `{"type":"session_meta","payload":{"session_id":"019f-usage-repeat","cwd":"/tmp"}}
+{"type":"event_msg","payload":{"type":"task_started","turn_id":"tn-1"}}
+{"type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":1000,"cached_input_tokens":900,"output_tokens":50,"total_tokens":1050},"total_token_usage":{"input_tokens":1000,"cached_input_tokens":900,"output_tokens":50,"total_tokens":1050}}}}
+{"type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":1000,"cached_input_tokens":900,"output_tokens":50,"total_tokens":1050},"total_token_usage":{"input_tokens":1000,"cached_input_tokens":900,"output_tokens":50,"total_tokens":1050}}}}
+{"type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":200,"cached_input_tokens":0,"output_tokens":100,"total_tokens":300},"total_token_usage":{"input_tokens":1200,"cached_input_tokens":900,"output_tokens":150,"total_tokens":1350}}}}
+{"type":"compacted","payload":{}}
+{"type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":0,"cached_input_tokens":0,"output_tokens":0,"total_tokens":20588},"total_token_usage":{"input_tokens":1200,"cached_input_tokens":900,"output_tokens":150,"total_tokens":1350},"model_context_window":950000}}}
+{"type":"event_msg","payload":{"type":"task_complete","turn_id":"tn-1"}}
+`,
+        'utf-8',
+      );
+      const content = readCodexSessionContent('019f-usage-repeat', { codexHome: tmpDir });
+      expect(content.usage).toBeDefined();
+      // 本 run = 两条真实请求之和；重发与压缩水位都不计。
+      expect(content.usage!.inputTokens).toBe(300); // (1000-900) + (200-0)
+      expect(content.usage!.cacheReadTokens).toBe(900);
+      expect(content.usage!.outputTokens).toBe(150);
+      expect(content.usage!.totalTokens).toBe(1350);
+      // 累计取最后一条真实 total_token_usage，与 flow 一致。
+      expect(content.usage!.cumulativeInputTokens).toBe(300);
+      expect(content.usage!.cumulativeCacheReadTokens).toBe(900);
+      expect(content.usage!.cumulativeOutputTokens).toBe(150);
+      expect(content.usage!.cumulativeTotalTokens).toBe(1350);
+      // 压缩水位仍用于 Context（压缩后窗口），不参与 flow 求和。
+      expect(content.usage!.contextLength).toBe(20588);
+    });
+
+    it('test_anchor_codex_ignores_context_window_sentinel_total', () => {
+      // 回归：codex 在窗口打满时会写 total_token_usage = {分量全 0, total=950000}
+      // 的哨兵。它不是累计消耗，不能覆盖会话累计。
+      const sessionsDir = path.join(tmpDir, 'sessions', '2026', '11', '14');
+      fs.mkdirSync(sessionsDir, { recursive: true });
+      const file = path.join(sessionsDir, 'rollout-019f-window-sentinel.jsonl');
+      fs.writeFileSync(
+        file,
+        `{"type":"session_meta","payload":{"session_id":"019f-window-sentinel","cwd":"/tmp"}}
+{"type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":1000,"cached_input_tokens":900,"output_tokens":50,"total_tokens":1050},"total_token_usage":{"input_tokens":1000,"cached_input_tokens":900,"output_tokens":50,"total_tokens":1050},"model_context_window":950000}}}
+{"type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":0,"cached_input_tokens":0,"output_tokens":0,"total_tokens":0},"total_token_usage":{"input_tokens":0,"cached_input_tokens":0,"output_tokens":0,"total_tokens":950000},"model_context_window":950000}}}
+`,
+        'utf-8',
+      );
+      const content = readCodexSessionContent('019f-window-sentinel', { codexHome: tmpDir });
+      expect(content.usage).toBeDefined();
+      expect(content.usage!.cumulativeTotalTokens).toBe(1050);
+      expect(content.usage!.cumulativeInputTokens).toBe(100);
+      expect(content.usage!.cumulativeCacheReadTokens).toBe(900);
+      expect(content.usage!.cumulativeOutputTokens).toBe(50);
+    });
+
     it('keeps last-token_count semantics for legacy files without task_started', () => {
       // 旧 rollout（无 task_started）没有 turn 边界可用，不能臆造：退回末条
       // token_count 语义，与改动前一致（兼容路径）。

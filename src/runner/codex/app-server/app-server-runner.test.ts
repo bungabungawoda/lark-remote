@@ -222,6 +222,131 @@ describe('Codex App Server Runner', () => {
         }
       });
 
+      it('test_anchor_appserver_skips_repeated_sampling_and_compact_watermark', () => {
+        // 回归：同一份用量会被重发（last 与 total 逐字段相同、total 未前进），
+        // 压缩后还会发一条分量全 0、只有 total 的窗口水位。两者都不是新的模型
+        // 调用，计入会让本 run 大于会话累计。
+        const translator = new CodexAppServerTranslator();
+        translator.handleNotification('turn/started', {
+          threadId: 'th-aaa-115',
+          turn: { id: 'tn-115', items: [], status: 'inProgress' },
+        });
+
+        const last = {
+          inputTokens: 1000,
+          outputTokens: 50,
+          cachedInputTokens: 900,
+          totalTokens: 1050,
+        };
+        const total = {
+          inputTokens: 1000,
+          outputTokens: 50,
+          cachedInputTokens: 900,
+          totalTokens: 1050,
+        };
+        for (const sample of [
+          { last, total },
+          { last, total }, // 同一份用量重发
+          {
+            last: { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, totalTokens: 20588 },
+            total,
+          }, // 压缩后窗口水位
+        ]) {
+          translator.handleNotification('thread/tokenUsage/updated', {
+            threadId: 'th-aaa-115',
+            turnId: 'tn-115',
+            tokenUsage: { ...sample, modelContextWindow: 950000 },
+          });
+        }
+
+        const events = translator.handleTurnCompleted({
+          threadId: 'th-aaa-115',
+          turn: { id: 'tn-115', items: [], status: 'completed' },
+        });
+        const resultEvent = events.find((e) => (e as AgentEvent).type === 'result') as
+          AgentEvent | undefined;
+        expect(resultEvent).toBeDefined();
+        if (resultEvent && resultEvent.type === 'result') {
+          expect(resultEvent.usage?.input_tokens).toBe(100);
+          expect(resultEvent.usage?.cache_read_tokens).toBe(900);
+          expect(resultEvent.usage?.output_tokens).toBe(50);
+          expect(resultEvent.usage?.total_tokens).toBe(1050);
+          expect(resultEvent.usage?.context_limit).toBe(950000);
+        }
+      });
+
+      it('test_anchor_appserver_ignores_context_window_sentinel_total', () => {
+        // total = {分量全 0, total=950000} 是窗口打满哨兵，不是累计值；它既不能
+        // 破坏后续累加，也不能被当成下一次重复判定的基准。
+        const translator = new CodexAppServerTranslator();
+        translator.handleNotification('turn/started', {
+          threadId: 'th-aaa-116',
+          turn: { id: 'tn-116', items: [], status: 'inProgress' },
+        });
+
+        translator.handleNotification('thread/tokenUsage/updated', {
+          threadId: 'th-aaa-116',
+          turnId: 'tn-116',
+          tokenUsage: {
+            last: {
+              inputTokens: 1000,
+              outputTokens: 50,
+              cachedInputTokens: 900,
+              totalTokens: 1050,
+            },
+            total: {
+              inputTokens: 1000,
+              outputTokens: 50,
+              cachedInputTokens: 900,
+              totalTokens: 1050,
+            },
+            modelContextWindow: 950000,
+          },
+        });
+        translator.handleNotification('thread/tokenUsage/updated', {
+          threadId: 'th-aaa-116',
+          turnId: 'tn-116',
+          tokenUsage: {
+            last: { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, totalTokens: 0 },
+            total: { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, totalTokens: 950000 },
+            modelContextWindow: 950000,
+          },
+        });
+        translator.handleNotification('thread/tokenUsage/updated', {
+          threadId: 'th-aaa-116',
+          turnId: 'tn-116',
+          tokenUsage: {
+            last: {
+              inputTokens: 2000,
+              outputTokens: 80,
+              cachedInputTokens: 1900,
+              totalTokens: 2080,
+            },
+            total: {
+              inputTokens: 3000,
+              outputTokens: 130,
+              cachedInputTokens: 2800,
+              totalTokens: 3130,
+            },
+            modelContextWindow: 950000,
+          },
+        });
+
+        const events = translator.handleTurnCompleted({
+          threadId: 'th-aaa-116',
+          turn: { id: 'tn-116', items: [], status: 'completed' },
+        });
+        const resultEvent = events.find((e) => (e as AgentEvent).type === 'result') as
+          AgentEvent | undefined;
+        expect(resultEvent).toBeDefined();
+        if (resultEvent && resultEvent.type === 'result') {
+          expect(resultEvent.usage?.input_tokens).toBe(200);
+          expect(resultEvent.usage?.cache_read_tokens).toBe(2800);
+          expect(resultEvent.usage?.output_tokens).toBe(130);
+          expect(resultEvent.usage?.total_tokens).toBe(3130);
+        }
+      });
+
       it('test_anchor_appserver_ignores_token_usage_from_another_turn', () => {
         // 验证行为：resume 后服务端可能重放上一 turn 的用量（turnId 不同），
         // 计入会把上一 turn 的消耗算进本 run。本轮 turnId 之外的用量必须丢弃。
@@ -300,6 +425,29 @@ describe('Codex App Server Runner', () => {
         });
         // 服务端会重试该 turn：不能提前结束 run（否则桥与 server 状态脱节）。
         expect(events).toHaveLength(0);
+      });
+
+      it('test_anchor_appserver_maps_context_window_error_to_actionable_message', () => {
+        // 回归：窗口打满时 codex 返回 context_window_exceeded，此后每次重试都
+        // 立即失败。错误文案必须告诉用户先压缩会话（卡片 Compact）或新建会话，
+        // 不能只透传英文原文。
+        const translator = new CodexAppServerTranslator();
+        const events = translator.handleNotification('error', {
+          threadId: 'th-aaa-555',
+          turnId: 'tn-555',
+          error: {
+            message: "Codex ran out of room in the model's context window.",
+            codexErrorInfo: { type: 'contextWindowExceeded' },
+          },
+          willRetry: false,
+        });
+        const event = events[0] as AgentEvent;
+        expect(event.type).toBe('result');
+        if (event.type === 'result') {
+          expect(event.subtype).toBe('error');
+          expect(event.errorMessage).toContain('上下文窗口已满');
+          expect(event.errorMessage).toContain('Compact');
+        }
       });
     });
 
@@ -824,6 +972,40 @@ describe('Codex App Server Runner', () => {
         if (resultEvent && resultEvent.type === 'result') {
           expect(resultEvent.subtype).toBe('error');
           expect(resultEvent.errorMessage).toBe('Failed');
+        }
+      });
+
+      it('test_anchor_appserver_turn_completed_context_window_exceeded_is_actionable', () => {
+        // 回归：app-server 的 TurnError.codexErrorInfo 在 v2 是 internally
+        // tagged enum（{type:'contextWindowExceeded'}），旧数据可能是裸字符串。
+        // 两种形态都必须映射成可操作提示，subtype 仍是 error（卡片保留
+        // Compact 按钮，压缩后会话可继续）。
+        for (const codexErrorInfo of ['contextWindowExceeded', { type: 'contextWindowExceeded' }]) {
+          const translator = new CodexAppServerTranslator();
+          translator.handleNotification('turn/started', {
+            threadId: 'th-aaa-117',
+            turn: { id: 'tn-117', items: [], status: 'inProgress' },
+          });
+          const events = translator.handleTurnCompleted({
+            threadId: 'th-aaa-117',
+            turn: {
+              id: 'tn-117',
+              items: [],
+              status: 'failed',
+              error: {
+                message: "Codex ran out of room in the model's context window.",
+                codexErrorInfo,
+              },
+            },
+          });
+          const resultEvent = events.find((e) => (e as AgentEvent).type === 'result') as
+            AgentEvent | undefined;
+          expect(resultEvent).toBeDefined();
+          if (resultEvent && resultEvent.type === 'result') {
+            expect(resultEvent.subtype).toBe('error');
+            expect(resultEvent.errorMessage).toContain('上下文窗口已满');
+            expect(resultEvent.errorMessage).toContain('Compact');
+          }
         }
       });
 

@@ -324,12 +324,34 @@ function normalizeTotalUsage(value: RawTokenUsage | undefined): RawTokenUsage | 
   if (input === undefined || cached === undefined || output === undefined || total === undefined) {
     return undefined;
   }
-  return {
+  const normalized = {
     input_tokens: input,
     cached_input_tokens: cached,
     output_tokens: output,
     total_tokens: total,
   };
+  // 上下文窗口哨兵：分量全 0、total 却非 0（codex 写成 model_context_window）。
+  // 它不是会话累计消耗，不能接受为累计值。
+  if (isContextWindowSentinel(normalized)) return undefined;
+  return normalized;
+}
+
+function isContextWindowSentinel(usage: RawTokenUsage): boolean {
+  return (
+    usage.input_tokens === 0 &&
+    usage.cached_input_tokens === 0 &&
+    usage.output_tokens === 0 &&
+    usage.total_tokens > 0
+  );
+}
+
+function sameRawUsage(a: RawTokenUsage, b: RawTokenUsage): boolean {
+  return (
+    a.input_tokens === b.input_tokens &&
+    a.cached_input_tokens === b.cached_input_tokens &&
+    a.output_tokens === b.output_tokens &&
+    a.total_tokens === b.total_tokens
+  );
 }
 
 function resolveRawUsage(
@@ -374,10 +396,20 @@ function updateCompactPostContext(state: ScanState, raw: RawTokenUsage | undefin
 function handleTokenCount(state: ScanState, payload: Record<string, unknown>): void {
   const info = payload.info as Record<string, unknown> | undefined;
   const { raw, total } = resolveRawUsage(info, state.previousTotals);
+  // 重复上报：last 与 total 都和上一条逐字段相同（total 没有前进）——codex 在
+  // turn/压缩边界会重发同一份用量。它不是新的模型请求，不能重复累加。
+  const repeated =
+    raw !== undefined &&
+    total !== undefined &&
+    state.lastRawUsage !== undefined &&
+    state.lastTotalUsage !== undefined &&
+    sameRawUsage(raw, state.lastRawUsage) &&
+    sameRawUsage(total, state.lastTotalUsage);
   if (total) {
     state.previousTotals = total;
     state.lastTotalUsage = total;
   }
+  if (repeated) return;
   if (raw && (raw.input_tokens || raw.cached_input_tokens || raw.output_tokens)) {
     state.previousRawUsage = state.lastRawUsage;
     state.lastRawUsage = raw;
