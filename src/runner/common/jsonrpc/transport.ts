@@ -8,6 +8,7 @@
  */
 
 import type { ChildProcess } from 'node:child_process';
+import { accessSync, constants, statSync } from 'node:fs';
 import { StringDecoder } from 'node:string_decoder';
 import {
   spawnProcess,
@@ -34,6 +35,26 @@ function describeErr(err: unknown): string {
 /** Max bytes retained from stderr for diagnostics (64KB). */
 const MAX_STDERR_BYTES = 64 * 1024;
 
+/**
+ * spawn 前检查 cwd 可用性。posix 上「cwd 不存在/不可访问」与「二进制不存在」
+ * 都表现为 spawn ENOENT/ENOTDIR；不先分辨就会把挂载盘掉线误报成 binary
+ * missing。返回 null 表示可用，否则返回可直接展示/落日志的原因。
+ */
+function inspectCwd(cwd: string): string | null {
+  try {
+    if (!statSync(cwd).isDirectory()) {
+      return `cwd is not a directory: ${cwd}`;
+    }
+    accessSync(cwd, constants.X_OK);
+    return null;
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT') return `cwd not found: ${cwd}`;
+    if (code === 'EACCES' || code === 'EPERM') return `cwd not accessible: ${cwd}`;
+    return `cwd not usable (${code ?? 'unknown error'}): ${cwd}`;
+  }
+}
+
 interface TransportEvents {
   onMessage(msg: unknown): void;
   onClose(reason: string): void;
@@ -42,6 +63,7 @@ interface TransportEvents {
 export class JsonlRpcTransport {
   private proc: ChildProcess | null = null;
   private _closed = false;
+  private _closeReason: string | undefined;
   private events: TransportEvents | null = null;
   private terminator: Terminator;
   private readonly binary: string;
@@ -103,6 +125,11 @@ export class JsonlRpcTransport {
     return this._closed;
   }
 
+  /** 关闭原因（稳定分类码），启动失败时供调用方拼进错误信息。 */
+  get closeReason(): string | undefined {
+    return this._closeReason;
+  }
+
   /**
    * Spawn the child process and start reading its stdout.
    * Resolves once the process has spawned and listeners are wired — it does
@@ -116,6 +143,15 @@ export class JsonlRpcTransport {
     // 任何白名单收窄都会打断认证或网络。调用方 this.env 覆盖 process.env 同名键。
     // env 覆盖必须大小写不敏感合并（win32 PATH/Path 双键防护）
     const childEnv: NodeJS.ProcessEnv = mergeProcessEnv(process.env, this.env);
+
+    const cwdProblem = inspectCwd(this.cwd);
+    if (cwdProblem) {
+      this._closed = true;
+      this._closeReason = cwdProblem;
+      getLogger().error(`[jsonrpc-transport] ${cwdProblem} (binary=${this.binary})`);
+      events.onClose(cwdProblem);
+      return;
+    }
 
     const proc = spawnProcess(this.binary, this.args, {
       cwd: this.cwd,
@@ -132,6 +168,7 @@ export class JsonlRpcTransport {
       const err = await awaitSpawnError(proc);
       this._closed = true;
       const reason = err ? `ENOENT: ${this.binary} not found` : `spawn failed: ${this.binary}`;
+      this._closeReason = reason;
       events.onClose(reason);
       return;
     }
@@ -235,7 +272,7 @@ export class JsonlRpcTransport {
         }
       }
       // 双条件定性：嫌疑标记 + 非零正常退出 → command-not-found。
-      // reason 仅供日志/诊断，消费方不解析该字符串（baseOnClose 无参）。
+      // reason 仅供日志/诊断，消费方不解析该字符串（启动失败时原样附在错误信息里）。
       let reason = signal ? `signal:${signal}` : `exit:${code}`;
       if (this.commandNotFoundSeen && signal === null && code !== null && code !== 0) {
         getLogger().error(
@@ -243,6 +280,7 @@ export class JsonlRpcTransport {
         );
         reason = `command_not_found:${reason}`;
       }
+      this._closeReason = reason;
       events.onClose(reason);
       getLogger().info(
         `[jsonrpc-transport] process exited pid=${proc.pid} code=${code} signal=${signal}`,
@@ -355,6 +393,7 @@ export class JsonlRpcTransport {
   private handleClose(reason: string, detail?: string): void {
     if (this._closed) return;
     this._closed = true;
+    this._closeReason = reason;
     const dropped = this.writeQueue.length;
     this.writeQueue = [];
     // Remove the exit listener to avoid double-firing

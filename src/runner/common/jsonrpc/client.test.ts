@@ -418,6 +418,36 @@ describe('JsonRpcClient request/response id matching', () => {
     await expect(client.request('session/new', {})).rejects.toThrow(ConnectionLostError);
   });
 
+  it('surfaces unusable cwd instead of "binary missing or crashed"', async () => {
+    // cwd 不存在时 spawn 报 ENOENT，旧实现统一说成二进制缺失；启动失败信息
+    // 必须带 transport 给出的原因，否则排查会朝错误方向走。
+    const missingCwd = join(tmpDir, 'unmounted-volume');
+    const transport = new JsonlRpcTransport({
+      binary: process.execPath,
+      args: [],
+      cwd: missingCwd,
+    });
+    const client = new JsonRpcClient(
+      transport,
+      {
+        onNotification: () => {},
+        onServerRequest: () => {},
+        onClose: () => {},
+      },
+      60_000,
+      ACP_INITIALIZE_PARAMS,
+    );
+
+    const err = await client.connect().then(
+      () => null,
+      (e: unknown) => e as Error,
+    );
+
+    expect(err).toBeInstanceOf(ConnectionLostError);
+    expect(err?.message).toContain(`cwd not found: ${missingCwd}`);
+    expect(err?.message).not.toContain('binary missing');
+  });
+
   it('sends literal initialize params: protocolVersion 1 + all-false clientCapabilities', async () => {
     const capturePath = join(tmpDir, 'init-capture.jsonl');
     const server = join(tmpDir, 'capture-server.mjs');

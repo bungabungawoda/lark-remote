@@ -221,7 +221,12 @@ export class JsonRpcClient<InitializeResult = unknown> {
     // ENOENT/启动失败时 transport 已在 start() 内触发 onClose 并置 closed；
     // 直接 fail-fast，避免 initialize 请求挂满 requestTimeoutMs 才报错。
     if (this.transport.closed) {
-      throw new ConnectionLostError('JSON-RPC server failed to start (binary missing or crashed)');
+      const detail = this.transport.closeReason;
+      throw new ConnectionLostError(
+        detail
+          ? `JSON-RPC server failed to start: ${detail}`
+          : 'JSON-RPC server failed to start (binary missing or crashed)',
+      );
     }
 
     // Send initialize request (shape injected by the caller)

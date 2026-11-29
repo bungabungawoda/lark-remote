@@ -1,6 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { currentPlatform, isWin32 } from '../../../platform/select.js';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { JsonlRpcTransport } from './transport.js';
@@ -338,6 +345,69 @@ describe('JsonlRpcTransport safety and cleanup', () => {
     expect(reason).toContain('ENOENT');
     expect(transport.closed).toBe(true);
   }, 10000);
+
+  it('test_anchor_transport_reports_cwd_missing_before_spawn', async () => {
+    // posix 上 spawn 的 cwd 不存在与二进制不存在同样返回 ENOENT：必须在
+    // spawn 前分辨，否则挂载盘掉线会被误报成 binary missing（真实故障形态）。
+    const missingCwd = join(tmpDir, 'unmounted-volume', 'workspace');
+    const transport = new JsonlRpcTransport({
+      binary: process.execPath,
+      args: [],
+      cwd: missingCwd,
+    });
+
+    const reason = await new Promise<string>((resolve) => {
+      void transport.start({ onMessage: () => {}, onClose: resolve });
+    });
+
+    expect(reason).toBe(`cwd not found: ${missingCwd}`);
+    expect(transport.closed).toBe(true);
+    expect(transport.pid).toBeUndefined();
+  }, 10000);
+
+  it('test_anchor_transport_reports_cwd_not_directory', async () => {
+    const fileCwd = join(tmpDir, 'not-a-directory');
+    writeFileSync(fileCwd, 'x');
+    const transport = new JsonlRpcTransport({
+      binary: process.execPath,
+      args: [],
+      cwd: fileCwd,
+    });
+
+    const reason = await new Promise<string>((resolve) => {
+      void transport.start({ onMessage: () => {}, onClose: resolve });
+    });
+
+    expect(reason).toBe(`cwd is not a directory: ${fileCwd}`);
+    expect(transport.closed).toBe(true);
+  }, 10000);
+
+  // 0o000 chmod 是 POSIX 权限原语；Windows 上 chmod 不拦访问，skipIf 门控
+  it.skipIf(isWin32(currentPlatform))(
+    'test_anchor_transport_reports_cwd_not_accessible',
+    async () => {
+      const lockedCwd = join(tmpDir, 'locked');
+      mkdirSync(lockedCwd);
+      chmodSync(lockedCwd, 0o000);
+      try {
+        const transport = new JsonlRpcTransport({
+          binary: process.execPath,
+          args: [],
+          cwd: lockedCwd,
+        });
+
+        const reason = await new Promise<string>((resolve) => {
+          void transport.start({ onMessage: () => {}, onClose: resolve });
+        });
+
+        expect(reason).toBe(`cwd not accessible: ${lockedCwd}`);
+        expect(transport.closed).toBe(true);
+      } finally {
+        chmodSync(lockedCwd, 0o755);
+      }
+    },
+    10000,
+  );
 
   it('test_anchor_transport_flushes_complete_json_line_without_trailing_newline_on_exit', async () => {
     // 子进程最后一行不带尾部换行直接退出：onExit 必须 flush 残留 remainder，
