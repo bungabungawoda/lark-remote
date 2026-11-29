@@ -283,7 +283,7 @@ InboundTurnAssembler               ← 装配层（§7）
    - 命令消息不改变窗口内装配结果。
 3. `router` 命令安全：`![image](img_x)`、`<file key="x"/>`、`[unsupported message]` **不得**触发 `executeBash` / 命令分发。
 4. 矩阵集成：22 类消息逐个走一遍 assembler，断言 `texts/attachments/rejected` 结构（表驱动，防回归）。
-5. `bun run typecheck` + `bun run test` 全量门禁；新测试文件必须登记进 `test-classification.json`。
+5. `bun run typecheck` + `bun run lint` + `bun run format:check` + `bun run test` 全量门禁；新测试文件必须登记进 `test-classification.json`。
 
 ## 9. 落地位置
 

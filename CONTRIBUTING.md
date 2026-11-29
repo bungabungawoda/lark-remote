@@ -20,6 +20,7 @@ Thank you for your interest in contributing to lark-remote! This document provid
 git clone https://github.com/bungabungawoda/lark-remote.git
 cd lark-remote
 bun install
+bun run hooks:install   # points core.hooksPath at .githooks, so the lint gate actually runs
 ```
 
 ### Commands
@@ -35,7 +36,9 @@ bun install
 | `bun run build` | Build (`rm -rf dist && tsc`) |
 | `bun run dev` | Start lark-remote in dev mode |
 
-**After any code change, you must run `typecheck` then `test`. Both must pass.**
+**Before committing, run `bun run typecheck && bun run lint && bun run format:check && bun run test`. All four must pass.**
+
+Lint is a blocking gate, not a suggestion: `bun run lint` passes `--max-warnings 0`, and no rule is left at `warn` (`prettier/prettier`, `no-unused-vars`, `no-explicit-any`, `no-require-imports` are all `error`). `.githooks/pre-commit` runs `lint:fix` and **aborts the commit on failure** — it only works after `bun run hooks:install`, so check `git config core.hooksPath` on a fresh clone. Bypassing the gate (`--no-verify`, downgrading rules to `warn`/`off`, widening `ignores`, sprinkling `eslint-disable`) is not acceptable; fix the code, not the gate.
 
 ### Pull Request Process
 
@@ -84,6 +87,7 @@ bun install
 git clone https://github.com/bungabungawoda/lark-remote.git
 cd lark-remote
 bun install
+bun run hooks:install   # 把 core.hooksPath 指向 .githooks，lint 门禁才会真的跑
 ```
 
 ### 命令
@@ -99,7 +103,9 @@ bun install
 | `bun run build` | 构建 (`rm -rf dist && tsc`) |
 | `bun run dev` | 开发模式启动 lark-remote |
 
-**改代码后必须先 `typecheck` 再 `test`，都过才算完成。**
+**commit 前必须 `bun run typecheck && bun run lint && bun run format:check && bun run test` 全过。**
+
+lint 是阻断式门禁，不是建议项：`bun run lint` 带 `--max-warnings 0`，规则级别里也没有 `warn`（`prettier/prettier`、`no-unused-vars`、`no-explicit-any`、`no-require-imports` 全为 `error`）。`.githooks/pre-commit` 跑 `lint:fix`，**失败即中止提交**；它靠 `bun run hooks:install` 生效，新 clone 先用 `git config core.hooksPath` 确认。绕过门禁（`--no-verify`、把规则降级成 `warn`/`off`、放宽 `ignores`、加 `eslint-disable`）都不接受——修代码，不修门禁。
 
 ### Pull Request 流程
 

@@ -55,11 +55,15 @@ jobs:
 
       - run: bun run typecheck
 
+      - run: bun run lint
+
       - run: bun run test --coverage
 
       - run: npx tsx scripts/verify-test-classification.ts
 
       - run: bun run build
+
+      - run: bun run format:check
 
       # 冒烟：build 产物 --version / --help 可执行
       - run: node dist/cli.js --version

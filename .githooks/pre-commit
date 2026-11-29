@@ -1,0 +1,29 @@
+#!/bin/sh
+# 提交前运行 ESLint 自动修复；失败时中止提交。
+set -eu
+
+# bun 可能不在非交互 shell 的 PATH 中。
+PATH="$HOME/.bun/bin:$PATH"
+export PATH
+
+if ! command -v bun >/dev/null 2>&1; then
+  echo "pre-commit: 找不到 bun，lint 门禁无法执行（装 bun 或补 PATH）" >&2
+  exit 1
+fi
+
+# 只重新暂存本次已暂存文件的修复，避免带入其他工作区改动。
+staged=$(git diff --cached --name-only --diff-filter=ACMR)
+if [ -z "$staged" ]; then
+  exit 0
+fi
+
+bun run lint:fix
+
+# 逐行读取路径，保留包含空格的文件名。
+git diff --cached --name-only --diff-filter=ACMR | while IFS= read -r f; do
+  [ -n "$f" ] || continue
+  if ! git diff --quiet -- "$f"; then
+    git add -- "$f"
+    echo "pre-commit: lint:fix 更新了 ${f}，已重新暂存"
+  fi
+done

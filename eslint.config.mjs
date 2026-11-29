@@ -13,15 +13,16 @@ export default tseslint.config(
       prettier,
     },
     rules: {
-      'prettier/prettier': 'warn',
+      // 警告不参与退出码，阻断门禁要求这些规则报 error。
+      'prettier/prettier': 'error',
       '@typescript-eslint/no-unused-vars': [
-        'warn',
+        'error',
         { argsIgnorePattern: '^_', varsIgnorePattern: '^_' },
       ],
-      '@typescript-eslint/no-explicit-any': 'warn',
+      '@typescript-eslint/no-explicit-any': 'error',
       '@typescript-eslint/no-empty-object-type': 'off',
       'require-yield': 'off',
-      '@typescript-eslint/no-require-imports': 'warn',
+      '@typescript-eslint/no-require-imports': 'error',
       '@typescript-eslint/no-unused-expressions': 'off',
       'no-useless-assignment': 'off',
       // Allow empty catch blocks without a filler comment (`/* ignore */`).
