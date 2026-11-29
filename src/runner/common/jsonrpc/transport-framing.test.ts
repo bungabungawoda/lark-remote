@@ -64,7 +64,11 @@ interface Harness {
 async function startTransport(onMessage?: (msg: unknown) => void): Promise<Harness> {
   const messages: unknown[] = [];
   const closes: string[] = [];
-  const transport = new JsonlRpcTransport({ binary: 'fake-agent', args: [], cwd: '/tmp' });
+  const transport = new JsonlRpcTransport({
+    binary: 'fake-agent',
+    args: [],
+    cwd: process.cwd(),
+  });
   // start() 在第一个 await 之前就同步接好 stdout 监听器
   void transport.start({
     onMessage: (msg) => (onMessage ? onMessage(msg) : messages.push(msg)),

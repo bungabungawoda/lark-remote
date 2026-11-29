@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import type { AgentEvent } from '../../types.js';
 import { OpencodeAcpRunner, type OpencodeAcpRunnerOptions } from './runner.js';
 import {
@@ -783,7 +784,7 @@ describe('OpencodeAcpRunner', () => {
     const blocks = (prompt?.params as { prompt?: Array<Record<string, unknown>> }).prompt ?? [];
     expect(blocks).toEqual([
       { type: 'text', text: '看这个视频' },
-      { type: 'resource_link', uri: `file://${videoPath}`, name: 'clip.mp4' },
+      { type: 'resource_link', uri: pathToFileURL(videoPath).href, name: 'clip.mp4' },
     ]);
 
     await runner.dispose();
