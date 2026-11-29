@@ -98,7 +98,7 @@ function isContextWindowSentinel(usage: UsageBreakdown): boolean {
 }
 
 const CONTEXT_WINDOW_EXCEEDED_MESSAGE =
-  '上下文窗口已满，本轮未执行（codex: context_window_exceeded）。请先压缩该会话（卡片上的 Compact 按钮）或新建会话后重试。';
+  '上下文窗口已满，本轮未执行（codex: context_window_exceeded）。请先压缩该会话或新建会话后重试。';
 
 /**
  * codex 的上下文窗口错误。`codexErrorInfo` 在 v2 wire 里是 internally tagged
@@ -128,7 +128,7 @@ function codexErrorInfoTag(info: unknown): string | undefined {
 
 /**
  * 终态错误文案：窗口打满给出可操作的中文提示，其余错误保持上游原文。
- * 不改 subtype —— 该错误仍是 error 终态，卡片照常展示 Compact 按钮。
+ * 不改 subtype —— 该错误仍是 error 终态，普通 run 卡仍保留 Compact 入口。
  */
 function turnErrorMessage(
   error: { message?: string; codexErrorInfo?: unknown } | null | undefined,

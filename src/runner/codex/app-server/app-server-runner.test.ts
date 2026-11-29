@@ -429,8 +429,7 @@ describe('Codex App Server Runner', () => {
 
       it('test_anchor_appserver_maps_context_window_error_to_actionable_message', () => {
         // 回归：窗口打满时 codex 返回 context_window_exceeded，此后每次重试都
-        // 立即失败。错误文案必须告诉用户先压缩会话（卡片 Compact）或新建会话，
-        // 不能只透传英文原文。
+        // 立即失败。错误文案必须告诉用户先压缩会话或新建会话，不能只透传英文原文。
         const translator = new CodexAppServerTranslator();
         const events = translator.handleNotification('error', {
           threadId: 'th-aaa-555',
@@ -446,7 +445,8 @@ describe('Codex App Server Runner', () => {
         if (event.type === 'result') {
           expect(event.subtype).toBe('error');
           expect(event.errorMessage).toContain('上下文窗口已满');
-          expect(event.errorMessage).toContain('Compact');
+          expect(event.errorMessage).toContain('请先压缩该会话或新建会话后重试');
+          expect(event.errorMessage).not.toContain('Compact 按钮');
         }
       });
     });
@@ -1004,7 +1004,8 @@ describe('Codex App Server Runner', () => {
           if (resultEvent && resultEvent.type === 'result') {
             expect(resultEvent.subtype).toBe('error');
             expect(resultEvent.errorMessage).toContain('上下文窗口已满');
-            expect(resultEvent.errorMessage).toContain('Compact');
+            expect(resultEvent.errorMessage).toContain('请先压缩该会话或新建会话后重试');
+            expect(resultEvent.errorMessage).not.toContain('Compact 按钮');
           }
         }
       });

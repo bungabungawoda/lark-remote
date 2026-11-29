@@ -258,6 +258,10 @@ Each agent's (claude/codex/opencode/pi/kimi/dsh/codebuddy/qoder) conversation ha
 
 > `/cd`, `/ws use`, and clicking to switch directories in `/ls` all clear the session (start a new conversation, section 9.1), because `--resume` restores Claude's memory of the old cwd, and resuming a session across directories causes file read/write confusion. To resume an old session, switch to the corresponding directory first, then use `/resume`. When Claude uses `EnterWorktree` within a session, it relocates to the worktree; `/s` displays the "Session directory" to show the actual location, and `/new` returns to the working directory.
 
+#### ACP Capabilities (Automatic)
+
+For ACP agents (kimi / opencode / codebuddy / qoder), the runner reads the capabilities returned by `initialize` and uses them only when advertised. No user command is added. Images and embedded context are sent according to the declared capabilities. Slash commands advertised by the agent (such as opencode's `/review`) are forwarded only when explicitly advertised; unadvertised commands remain unknown. Server-initiated interactions (approvals, questions, and status notifications) are supported directly. Operations that require the bridge to initiate a request (session fork/close/delete and authentication) are not implemented or exposed by default; confirm the intended interaction before adding support. Image attachments are sent as native image blocks when `promptCapabilities.image` is declared; other attachments are sent as resource links when `embeddedContext` is declared.
+
 #### `/config`: the Configuration Card
 
 - Dropdowns and inputs on the card only change a **draft**; click the 💾 save button to write it to disk. Re-opening the card with `/config` reuses the same draft.

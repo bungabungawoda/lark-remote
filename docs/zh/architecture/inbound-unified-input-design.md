@@ -176,8 +176,8 @@ InboundTurnAssembler               ← 装配层（§7）
 <用户文本，按原顺序、原样>
 
 <attachments>
-  <file path="/Users/…/.lark-remote-temp/20260915/image_220934_1.png" kind="image"/>
-  <file path="/Users/…/.lark-remote-temp/20260915/1755000000.mp4" kind="video" duration="80.9s" name="1755000000.mp4"/>
+  <file path="/Users/you/.lark-remote-temp/image.png" kind="image"/>
+  <file path="/Users/you/.lark-remote-temp/video.mp4" kind="video" duration="80.9s" name="video.mp4"/>
 </attachments>
 ```
 
