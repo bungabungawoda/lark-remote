@@ -5,6 +5,32 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.8] - 2026-11-29
+
+### 新增
+
+- **ACP 能力按声明接入**：kimi / opencode / codebuddy / qoder 支持 `additionalDirectories`，并按 agent 声明转发斜杠命令、图片与嵌入附件；未声明的能力不会下发
+
+### 修复
+
+- **启动目录失效后的子进程启动**：进程 cwd 被删除、改名或卷卸载时，未显式指定 cwd 的 spawn 回退到家目录；`/restart` 与克隆启动不再继承失效目录
+- **Qoder 模型清单兼容**：支持 `展示名 · 提供方 (provider/model-id)` 新格式，保留展示名并丢弃可能被截断的 id
+- **JSON-RPC 启动错误保留真实原因**：cwd 不存在或不可访问时直接报告 cwd 问题，不再误报为二进制缺失
+- **Codex 用量统计去重**：跳过重复采样、压缩水位和窗口占位值，避免本 run 用量高于会话累计
+- **Codex 上下文窗口错误可操作**：窗口打满时提示先压缩会话或新建会话，不再透传英文原文
+
+### 变更
+
+- **提交与 CI 门禁**：lint 与格式检查升为阻断门禁，新增 pre-commit hook 安装命令
+
+### 测试
+
+- 新增启动目录回退、ACP 能力门控、Qoder 模型清单、JSON-RPC 启动原因与 Codex 用量/错误回归用例
+
+### 文档
+
+- 中英文 usage 补齐 ACP 能力与 Qoder 1.1.98 说明；架构文档补充 Codex 用量与上下文窗口错误约束
+
 ## [0.7.7] - 2026-11-21
 
 ### 修复
