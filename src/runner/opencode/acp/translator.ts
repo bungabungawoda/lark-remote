@@ -27,8 +27,11 @@
  *   session/request_permission     → approval_requested (optionId echo)
  */
 
-import type { AgentEvent, ApprovalView } from '../../types.js';
+import type { AgentEvent, ApprovalView, UserQuestion } from '../../types.js';
 import type {
+  ElicitationCreateParams,
+  ElicitationEnumOption,
+  ElicitationPropertySchema,
   RequestPermissionParams,
   ToolCallUpdateEvent,
 } from '../../common/acp/protocol-types.js';
@@ -174,4 +177,36 @@ export class OpencodeAcpTranslator extends BaseAcpTranslator {
 
     return this.approvalRequestedEvents(requestId, params.sessionId, view);
   }
+
+  /**
+   * AskUserQuestion form (initialize declared `elicitation.form`). opencode
+   * uses the standard schema: enum values in `oneOf[].const` /
+   * `items.anyOf[].const`, `title` as the short header. When a description is
+   * present its first line is the full question (qoder/kimi shape); otherwise
+   * the title is the question. Unparseable forms are answered `cancel` by the
+   * runner.
+   */
+  protected override handleElicitationCreate(
+    requestId: number | string,
+    params: ElicitationCreateParams,
+  ): AcpTranslatorEvent[] {
+    return this.buildElicitationQuestionEvent(requestId, params, opencodeQuestionFromProperty);
+  }
+}
+
+function opencodeQuestionFromProperty(prop: ElicitationPropertySchema): UserQuestion | null {
+  const title = prop.title?.trim();
+  if (!title) return null;
+  const multiSelect = prop.type === 'array';
+  const rawOptions = multiSelect ? prop.items?.anyOf : prop.oneOf;
+  const options = (rawOptions ?? [])
+    .filter((opt): opt is ElicitationEnumOption => typeof opt?.const === 'string')
+    .map((opt) => ({
+      label: opt.title?.trim() || opt.const,
+      ...(opt.description ? { description: opt.description } : {}),
+    }));
+  if (options.length === 0) return null;
+  const firstLine = prop.description?.split('\n')[0]?.trim();
+  const question = firstLine && firstLine !== title ? firstLine : title;
+  return { question, header: title, multiSelect, isOther: false, options };
 }

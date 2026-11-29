@@ -386,6 +386,7 @@ function opencodeRunnerOptions(deps: RunnerFactoryDeps) {
     requestTimeoutMs: ocConfig?.acp?.requestTimeoutMs,
     idleTtlMs: ocConfig?.acp?.idleTtlMs,
     turnIdleTimeoutMs: minutesToMs(ocConfig?.acp?.turnIdleTimeoutMinutes),
+    additionalDirectories: ocConfig?.additionalDirectories,
   };
 }
 
@@ -424,6 +425,7 @@ function kimiRunnerOptions(deps: RunnerFactoryDeps) {
     model: kimiConf?.model ?? KIMI_DEFAULTS.model,
     thinkingEffort: kimiConf?.thinkingEffort,
     permissionMode: kimiConf?.permissionMode ?? 'manual',
+    additionalDirectories: kimiConf?.additionalDirectories,
   };
 }
 
@@ -446,6 +448,7 @@ function codebuddyRunnerOptions(deps: RunnerFactoryDeps) {
     permissionMode: conf?.permissionMode ?? CODEBUDDY_DEFAULTS.permissionMode,
     thinkingLevel: conf?.thinkingLevel,
     sandbox: conf?.sandbox,
+    additionalDirectories: conf?.additionalDirectories,
   };
 }
 
@@ -462,6 +465,7 @@ function qoderRunnerOptions(deps: RunnerFactoryDeps) {
     contextWindow: conf?.contextWindow,
     permissionMode: conf?.permissionMode ?? QODER_DEFAULTS.permissionMode,
     turnIdleTimeoutMs: minutesToMs(conf?.idleTtlMinutes),
+    additionalDirectories: conf?.additionalDirectories,
   };
 }
 

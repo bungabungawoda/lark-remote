@@ -654,6 +654,11 @@ export class CommandRouter {
     this.flushInbound = flush;
   }
 
+  /** Whether a slash command is built into the bridge (case-insensitive). */
+  hasCommand(name: string): boolean {
+    return COMMAND_SPECS.has(name.toLowerCase());
+  }
+
   /**
    * Route a message: if it starts with /, handle as command; if it starts with !, execute as bash; otherwise forward to Claude.
    *
@@ -691,6 +696,19 @@ export class CommandRouter {
     }
 
     if (startsWithSlash) {
+      // Unknown /command may belong to the agent (ACP available_commands_update).
+      // Forward only when the agent explicitly advertised it; otherwise keep the
+      // "未知命令" reply so typos are not sent to the model.
+      const commandName = guard.clean.slice(1).split(/\s+/, 1)[0] ?? '';
+      if (
+        commandName &&
+        !COMMAND_SPECS.has(commandName.toLowerCase()) &&
+        typeof this.bridge.hasAgentSlashCommand === 'function' &&
+        this.bridge.hasAgentSlashCommand(commandName, ctx)
+      ) {
+        await this.bridge.forwardToClaude(guard.clean, ctx, opts);
+        return null;
+      }
       const result = await this.executeCommand(guard.clean, ctx);
       if (result) {
         // 只有 /config 卡需要登记：其他命令保持两参数调用，避免改变

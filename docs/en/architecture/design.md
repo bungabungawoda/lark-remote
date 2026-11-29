@@ -137,6 +137,38 @@ Full command usage (parameter details and examples) see `docs/en/usage.md` §5; 
 | `/order save\|list\|edit\|alias` | Save, list, or edit frequent prompts (aliases and usage stats preserved; `$name` expansion)                                                                                  |
 | `!<cmd>`                         | Execute bash command with streaming output to card (bypasses serial queue)                                                                                                   |
 
+### 5.1 ACP Capability Gating
+
+The runner parses the `agentCapabilities` returned by `initialize` into a capability snapshot (`src/runner/common/acp/capabilities.ts`). Integration is divided by request direction:
+
+- **Server-initiated (agent → client)**: supported directly. Approvals, questions, delegate tools, and command/config/compaction notifications are requested or pushed by the server; the client only responds and renders them, without adding a user command.
+- **Client-initiated (client → server)**: not connected by default. `session/list|fork|close|delete` and `authenticate/logout` must be called by the bridge. Confirm support and the intended interaction with the user before exposing them; they are currently unimplemented and have no user command.
+
+Each optional call is gated on its advertised capability:
+
+| Capability | Landing point | Gate |
+|---|---|---|
+| `sessionCapabilities.resume` | Use `session/resume` when a sessionId exists | Same retry policy as `session/new` |
+| `sessionCapabilities.list/close/delete/fork` | Not connected (client-initiated) | Confirm with the user before adding |
+| `sessionCapabilities.additionalDirectories` | `additionalDirectories` on `session/new\|resume` | Ignore with a debug log when configured but not advertised |
+| `promptCapabilities.image` | Inbound image → `{type:'image'}` content block | Text `<attachments>` blocks are always retained |
+| `promptCapabilities.embeddedContext` | Non-image attachment → `{type:'resource_link'}` | Same as above |
+| `authMethods` / `auth.logout` | Capability snapshot logging only | Does not trigger authentication |
+| `delegateToolsSupport` | CodeBuddy `send_file_to_feishu` injection | Not registered unless advertised; no MCP required |
+| `available_commands_update` | Allowlisted `/command` forwarding | Only command names explicitly advertised by the agent |
+| `compaction_update` / `child-session-updates` | Card notice + child-session tool panel | Corresponding frames are not requested unless advertised |
+
+Declarations outside the capability table are intentionally not connected: `mcpCapabilities.*` (this project does not use MCP), `loadSession` (would replay history as a new turn), and `_meta.steering` (conflicts with the bridge's serial queue). CodeBuddy's `multitaskSupport` and `metaPromptSupport` are Web UI product settings that the client cannot toggle.
+
+CodeBuddy's delegate-tool channel does not require MCP:
+
+1. After a new connection is established, the client calls `_codebuddy.ai/delegateToolsChanged` with `{changeType:'added', providerId:'lark-remote', tools:[…]}` to register `send_file_to_feishu` (its only input is `path`).
+2. When the model calls the tool, the server first sends `session/request_permission`. CodeBuddy 2.187 still requests permission for every delegate call in `default` mode despite `requiresApproval:false`; the runner answers `allow_once` only when `rawInput.toolId=lark_remote_send_file_to_feishu`. Other tools, including unknown delegate tools, still require manual approval.
+3. After approval, the server sends `_codebuddy.ai/delegateTool` with `{sessionId, toolCallId, toolId, input, timeout}`.
+4. The runner uses the current turn's `SpawnOptions.deliverFile` (the bridge-injected `connector.sendFile(chatId, path)`) and returns `{status:'success', output}` or `{status:'error', error:{message}}`.
+
+`deliverFile` is a per-turn closure; the runner holds neither the connector nor chatId, so tests can inject a fake implementation and assert the tool round trip.
+
 ---
 
 ## 6. Card Interaction

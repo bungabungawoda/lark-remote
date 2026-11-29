@@ -957,6 +957,38 @@ describe('KimiSessionReader', () => {
     expect(records).toEqual([]);
   });
 
+  it('cwd guard resolves symlinked workDir (/tmp vs /private/tmp)', () => {
+    const realWorkDir = makeWorkDir('real-project');
+    const alias = path.join(tmpDir, 'alias-project');
+    fs.symlinkSync(realWorkDir, alias, 'dir');
+    const state: KimiSessionState = {
+      version: 2,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      cwd: alias,
+    };
+
+    expect(checkCwdGuard(state, realWorkDir)).toBe('verified');
+  });
+
+  it('readCompactionRecords/listSessions accept a symlinked stored workDir', () => {
+    const realWorkDir = makeWorkDir('real-project');
+    const alias = path.join(tmpDir, 'alias-project');
+    fs.symlinkSync(realWorkDir, alias, 'dir');
+    const sessionId = 'sess-symlink';
+    createSession(sessionId, alias, {
+      stateSchema: 'v2',
+      wireLines: [
+        '{"type":"context.apply_compaction","summary":"placeholder","compactedCount":1,"tokensBefore":100,"tokensAfter":50,"time":2000}',
+      ],
+    });
+    addIndexEntry(sessionId, path.join(kimiDir, 'sessions', sessionId), alias);
+    const reader = new KimiSessionReader(kimiDir);
+
+    expect(reader.readCompactionRecords(sessionId, realWorkDir)).toHaveLength(1);
+    expect(reader.listSessions(realWorkDir).sessions.map((s) => s.sessionId)).toContain(sessionId);
+  });
+
   it('createCompactionRecordTracker: 首调全量，之后增量只读新增字节', () => {
     const workDir = makeWorkDir('project');
     const sessionId = 'sess-tracker';

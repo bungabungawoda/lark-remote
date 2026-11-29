@@ -21,7 +21,8 @@ import { agentDisplayName, resumeUseButton } from '../card/card-shared.js';
 import { enforceCardBudget } from '../card/card-budget.js';
 import { RunUsageCollector } from './run-usage.js';
 import type { AgentKind } from '../agent-kinds.js';
-import type { StopOutcome } from '../runner/types.js';
+import type { SpawnAttachment, StopOutcome } from '../runner/types.js';
+import { asAcpOps, type AcpOps } from '../runner/acp-ops.js';
 import { CompactLifecycle, runnerSupportsCompact, terminalReactionEmoji } from './compact.js';
 import { HostTurnStop, type HostStopCardOutcome, type HostTurnStopResult } from './host-stop.js';
 import { JobWatchLifecycle } from './job-watch.js';
@@ -217,6 +218,12 @@ export interface CommandContext {
    * `messageId`。缺它会导致合并轮次里先到的消息挂着 Typing 不撤。
    */
   turnMessageIds?: string[];
+  /**
+   * 本轮入站附件（已落盘）。仅入站装配器路径填；ACP runner 用它将图片
+   * 作为原生 content block 下发，其他 runner 继续依赖 prompt 里的
+   * `<attachments>` 文本块。
+   */
+  turnAttachments?: SpawnAttachment[];
 }
 
 /** A sendable result payload returned by a command handler. */
@@ -602,6 +609,45 @@ export class Bridge {
   /** Whether the given agent kind declares runCompact capability. */
   hasRunCompact(kind: AgentKind = this.config.defaultAgent): boolean {
     return runnerSupportsCompact(kind);
+  }
+
+  /** Agent kinds that speak ACP (long-lived JSON-RPC connection). */
+  private static readonly ACP_AGENT_KINDS: ReadonlySet<AgentKind> = new Set([
+    'kimi',
+    'opencode',
+    'codebuddy',
+    'qoder',
+  ]);
+
+  /**
+   * Internal ACP surface for the current user/agent, or undefined when the
+   * active agent is not ACP. Used by slash-command forwarding; not a user
+   * command. Creating the runner instance is enough — no connection is opened
+   * until a turn needs it.
+   */
+  getAcpOps(
+    ctx: Pick<CommandContext, 'userId'>,
+    agent: AgentKind = this.config.defaultAgent,
+  ): AcpOps | undefined {
+    if (!Bridge.ACP_AGENT_KINDS.has(agent)) return undefined;
+    const cwd = this.resolveCwd(ctx.userId);
+    if (!cwd) return undefined;
+    return asAcpOps(this.getRunner(cwd, agent));
+  }
+
+  /**
+   * Whether the current agent advertised a slash command (e.g. `/review`).
+   * Unknown `/…` messages are forwarded to the agent only when this is true;
+   * otherwise the router keeps its "未知命令" reply.
+   */
+  hasAgentSlashCommand(name: string, ctx: Pick<CommandContext, 'userId'>): boolean {
+    const normalized = name.replace(/^\//, '').toLowerCase();
+    if (!normalized) return false;
+    const ops = this.getAcpOps(ctx);
+    return (
+      ops?.getAdvertisedCommands().some((command) => command.name.toLowerCase() === normalized) ??
+      false
+    );
   }
 
   /** 入队时刻快照：当前 defaultAgent + 该 agent 的 sessionId（无 session 则 undefined）。
@@ -2073,7 +2119,17 @@ export class Bridge {
 
     // Extract agent-specific options from config
     const agentOpts = this.getAgentRunOptions(agentKind);
-    const runOpts = { cwd, sessionId, ...agentOpts };
+    const chatId = ctx.chatId;
+    const runOpts = {
+      cwd,
+      sessionId,
+      ...agentOpts,
+      ...(ctx.turnAttachments && ctx.turnAttachments.length > 0
+        ? { attachments: ctx.turnAttachments }
+        : {}),
+      // Per-run Feishu delivery capability (CodeBuddy send_file_to_feishu).
+      deliverFile: (filePath: string) => this.connector.sendFile(chatId, filePath),
+    };
     // Track whether system.init has been received for this run.
     // Claude CLI --resume emits a stale result (from the previous turn)
     // before sending system.init; bridge must not treat that as the run

@@ -58,6 +58,11 @@ import {
   type AcpPlanEvent,
   type SessionInfoUpdateEvent,
   type CurrentModeUpdateEvent,
+  type AvailableCommand,
+  type AvailableCommandsUpdateEvent,
+  type ConfigOptionUpdateEvent,
+  type CompactionUpdateEvent,
+  type NoticeSessionEvent,
 } from './protocol-types.js';
 import { getLogger } from '../../../logger/index.js';
 
@@ -256,6 +261,14 @@ export abstract class BaseAcpTranslator {
   protected currentTurnId = '';
 
   /**
+   * Agent-advertised slash commands (available_commands_update). Kept off the
+   * content stream: slash-command forwarding reads it, the card does not.
+   */
+  private availableCommands: AvailableCommand[] = [];
+  /** Latest agent config snapshot (config_option_update). Used for /status. */
+  private configOptions: unknown[] | undefined;
+
+  /**
    * Latest streaming-args text per tool call (keyed by wire toolCallId).
    * kimi ACP sends the permission request BEFORE tool.call.started (verified
    * against kimi 0.42.0): the request_permission toolCall
@@ -316,6 +329,16 @@ export abstract class BaseAcpTranslator {
       case SessionEventType.SESSION_INFO_UPDATE: {
         // 会话标题更新 → session_info 事件（title 缺省时不发，避免空事件噪声）。
         const info = update as SessionInfoUpdateEvent;
+        // opencode reports cancelled/failed compactions on this channel
+        // instead of compaction_update (`_meta['opencode/compaction']`).
+        const meta = (info as { _meta?: Record<string, unknown> })._meta;
+        const compaction = meta?.['opencode/compaction'];
+        if (compaction && typeof compaction === 'object') {
+          const status = (compaction as { status?: unknown }).status;
+          if (typeof status === 'string') {
+            return this.handleCompactionUpdate({ sessionUpdate: 'compaction_update', status });
+          }
+        }
         if (!info.title) return [];
         const event: SessionInfoEvent = {
           type: 'session_info',
@@ -334,12 +357,80 @@ export abstract class BaseAcpTranslator {
         };
         return [event];
       }
+      case SessionEventType.AVAILABLE_COMMANDS_UPDATE: {
+        // Control-plane data, not content: keep it for slash-command forwarding.
+        const commands = (update as AvailableCommandsUpdateEvent).availableCommands;
+        this.availableCommands = Array.isArray(commands) ? commands : [];
+        return [];
+      }
+      case SessionEventType.CONFIG_OPTION_UPDATE: {
+        // Same: an updated option list is surfaced through /status, not the card.
+        const options = (update as ConfigOptionUpdateEvent).configOptions;
+        this.configOptions = Array.isArray(options) ? options : undefined;
+        return [];
+      }
+      case SessionEventType.COMPACTION_UPDATE:
+        return this.handleCompactionUpdate(update as CompactionUpdateEvent);
+      case SessionEventType.NOTICE: {
+        const notice = update as NoticeSessionEvent;
+        const text = notice.message ?? notice.text;
+        if (!text) return [];
+        return [
+          {
+            type: 'notice',
+            level: notice.level ?? 'info',
+            text,
+            timestamp: new Date().toISOString(),
+          },
+        ];
+      }
       default:
-        // Control-plane noise (config echoes, user replay) — not content.
-        // available_commands_update / config_option_update 维持丢弃：
-        // 控制面回显，无用户价值。
+        // user_message_chunk / plan_update / plan_removed / subagent_update /
+        // session_message* are replay/control-plane frames with no card
+        // projection here. Log at debug so a new kind is discoverable without
+        // flooding production logs.
+        getLogger().debug(
+          `[${this.logTag}] unhandled session update kind=${String(
+            (update as { sessionUpdate?: unknown }).sessionUpdate,
+          )}`,
+        );
         return [];
     }
+  }
+
+  /**
+   * opencode compaction progress (client announced session.compaction).
+   * Settled states become notices; in_progress is intentionally silent so a
+   * long compaction does not add a permanent line to the card.
+   */
+  protected handleCompactionUpdate(event: CompactionUpdateEvent): AcpTranslatorEvent[] {
+    const settled: Record<string, { level: 'info' | 'warn' | 'error'; text: string }> = {
+      completed: { level: 'info', text: '上下文压缩完成' },
+      cancelled: { level: 'warn', text: '上下文压缩已取消' },
+      failed: { level: 'error', text: '上下文压缩失败' },
+    };
+    const notice = settled[event.status];
+    if (!notice) return [];
+    const summary = compactionSummaryText(event.summary);
+    return [
+      {
+        type: 'notice',
+        level: notice.level,
+        code: 'compaction',
+        text: summary ? `${notice.text}：${truncateWithEllipsis(summary, 120)}` : notice.text,
+        timestamp: new Date().toISOString(),
+      },
+    ];
+  }
+
+  /** Latest agent-advertised slash commands (empty when none seen yet). */
+  getAvailableCommands(): readonly AvailableCommand[] {
+    return this.availableCommands;
+  }
+
+  /** Latest agent config option snapshot (undefined when none seen). */
+  getConfigOptions(): readonly unknown[] | undefined {
+    return this.configOptions;
   }
 
   /**
@@ -828,4 +919,24 @@ export abstract class BaseAcpTranslator {
     requestId: number | string,
     params: RequestPermissionParams,
   ): AcpTranslatorEvent[];
+}
+
+/**
+ * opencode 的 compaction summary 是 `[{type:'text', text:'…'}]`；旧版/其他
+ * agent 可能给纯字符串。只接受这两种形状，其他一律视为无摘要，避免把对象
+ * 插值成 `[object Object]`。
+ */
+function compactionSummaryText(summary: unknown): string | undefined {
+  if (typeof summary === 'string') return summary.trim() || undefined;
+  if (!Array.isArray(summary)) return undefined;
+  const text = summary
+    .map((part) =>
+      part && typeof part === 'object' && typeof (part as { text?: unknown }).text === 'string'
+        ? (part as { text: string }).text
+        : '',
+    )
+    .filter(Boolean)
+    .join('\n')
+    .trim();
+  return text || undefined;
 }

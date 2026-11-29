@@ -50,6 +50,7 @@ function makeHarness(opts: { cloneActive?: boolean } = {}) {
     }),
     cmdHelp: vi.fn(() => ({ card: { schema: '2.0' } })),
     mintQueueTaskKey: vi.fn((kind: string, cmd: string) => `${kind}:${cmd}:1`),
+    hasCommand: vi.fn((name: string) => ['help', 'stop', 'new', 'cd'].includes(name)),
   };
   const bridge = {
     currentBinding: vi.fn((): unknown => undefined),
@@ -65,6 +66,7 @@ function makeHarness(opts: { cloneActive?: boolean } = {}) {
     interruptCurrentRunDetailed: vi.fn().mockResolvedValue({ stopped: false }),
     stopCurrentHostTurn: vi.fn().mockResolvedValue(undefined),
     saveInboundMedia: vi.fn().mockResolvedValue({ attachments: [], rejected: [] }),
+    hasAgentSlashCommand: vi.fn(() => false),
   };
   const binder = {
     authorize: vi.fn(() => ({ kind: 'owner' })),
@@ -384,6 +386,36 @@ describe('setupMessageHandlers 分支口径（ub characterization）', () => {
     await vi.waitFor(() =>
       expect(h.router.handle).toHaveBeenCalledWith(
         '!status',
+        expect.objectContaining({ messageId: 'm1' }),
+        { allowCommandPrefix: true },
+      ),
+    );
+  });
+
+  it('agent 声明的斜杠命令 → 作为普通 turn 入队转发（不走内置命令）', async () => {
+    const h = makeHarness();
+    h.bridge.hasAgentSlashCommand.mockReturnValue(true);
+
+    h.handlers.message?.(message('/review HEAD'));
+    const flush = h.router.setInboundFlusher.mock.calls[0]?.[0] as () => Promise<void>;
+    await flush();
+
+    await vi.waitFor(() =>
+      expect(h.router.handle).toHaveBeenCalledWith(
+        '/review HEAD',
+        expect.objectContaining({ messageId: 'm1' }),
+        expect.objectContaining({ allowCommandPrefix: false }),
+      ),
+    );
+    expect(h.order).toContain('enqueue:text');
+  });
+
+  it('未通告的未知斜杠命令仍走内置分发（未知命令提示）', async () => {
+    const h = makeHarness();
+    h.handlers.message?.(message('/nope'));
+    await vi.waitFor(() =>
+      expect(h.router.handle).toHaveBeenCalledWith(
+        '/nope',
         expect.objectContaining({ messageId: 'm1' }),
         { allowCommandPrefix: true },
       ),

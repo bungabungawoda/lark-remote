@@ -12,7 +12,7 @@
  */
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Runner, AgentEvent } from '../../src/runner/index.js';
+import type { Runner, AgentEvent, SpawnOptions } from '../../src/runner/index.js';
 
 /** Protocol-specific agent name echoed in the initialize result. */
 export type AcpProtocol = 'kimi' | 'opencode' | 'codebuddy' | 'qoder';
@@ -69,6 +69,18 @@ export interface MockAcpScenarioOpts {
   resumeOmitsSessionId?: boolean;
   /** Fail the first N session/new requests with a v2 ServiceUnavailableError. */
   failNewTimes?: number;
+  /** Advertised agentCapabilities (omit to mimic a server that declares none). */
+  agentCapabilities?: Record<string, unknown>;
+  /** (codebuddy) Send a `_codebuddy.ai/delegateTool` request during the prompt. */
+  sendDelegateTool?: boolean;
+  /** (codebuddy) Delegate tool request params. */
+  delegateToolParams?: unknown;
+  /** (codebuddy) Send a DelegateTool permission request before the delegate tool call. */
+  sendDelegateToolPermission?: boolean;
+  /** (codebuddy) Override DelegateTool permission params (foreign-tool tests). */
+  delegateToolPermissionParams?: unknown;
+  /** Notifications emitted immediately after session/new (before session/prompt). */
+  prePromptNotifications?: Array<{ method: string; params: unknown }>;
 }
 
 const DEFAULT_SESSION_ID = 'aaaaaaaa-1111-2222-3333-444444444444';
@@ -135,7 +147,15 @@ rl.on('line', (line) => {
     const agentInfo = config.agentName
       ? { name: config.agentName, version: '0.0.0-test' }
       : { name: 'mock-acp', version: '1.0.0' };
-    send({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: 1, agentInfo } });
+    send({
+      jsonrpc: '2.0',
+      id: msg.id,
+      result: {
+        protocolVersion: 1,
+        agentInfo,
+        ...(config.agentCapabilities ? { agentCapabilities: config.agentCapabilities } : {}),
+      },
+    });
     return;
   }
   if (msg.method === 'session/new') {
@@ -161,7 +181,12 @@ rl.on('line', (line) => {
       });
       return;
     }
-    const respondNew = () => send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: config.sessionId, configOptions: config.configOptions ?? [] } });
+    const respondNew = () => {
+      send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: config.sessionId, configOptions: config.configOptions ?? [] } });
+      for (const notif of (config.prePromptNotifications || [])) {
+        send({ jsonrpc: '2.0', method: notif.method, params: notif.params });
+      }
+    };
     if (config.delayNewMs) setTimeout(respondNew, config.delayNewMs); else respondNew();
     return;
   }
@@ -376,6 +401,51 @@ rl.on('line', (line) => {
       }, delay);
       delay += 60;
     }
+    if (config.sendDelegateToolPermission) {
+      setTimeout(() => {
+        send({
+          jsonrpc: '2.0', id: 48, method: 'session/request_permission',
+          params: config.delegateToolPermissionParams ?? {
+            sessionId: config.sessionId,
+            options: [
+              { optionId: 'allow_always', name: 'Always Allow', kind: 'allow_always' },
+              { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
+              { optionId: 'reject', name: 'Reject', kind: 'reject_once' },
+            ],
+            toolCall: {
+              toolCallId: 'call_delegate',
+              title: 'DelegateTool',
+              kind: 'other',
+              status: 'pending',
+              rawInput: {
+                toolId: 'lark_remote_send_file_to_feishu',
+                input: { path: '/home/user/project/report.md' },
+              },
+              _meta: { 'codebuddy.ai/toolName': 'DelegateTool' },
+            },
+          },
+        });
+      }, delay);
+      delay += 60;
+    }
+    if (config.sendDelegateTool) {
+      setTimeout(() => {
+        send({
+          jsonrpc: '2.0',
+          id: 47,
+          method: '_codebuddy.ai/delegateTool',
+          params:
+            config.delegateToolParams ?? {
+              sessionId: config.sessionId,
+              toolCallId: 'call_delegate',
+              toolId: 'lark_remote_send_file_to_feishu',
+              input: { path: '/home/user/project/report.md' },
+              timeout: 30000,
+            },
+        });
+      }, delay);
+      delay += 60;
+    }
     if (config.sendFsWrite) {
       setTimeout(() => {
         send({
@@ -482,6 +552,12 @@ export function writeScenario(
       holdPromptUntilCancel: opts.holdPromptUntilCancel ?? false,
       failNewTimes: opts.failNewTimes ?? 0,
       resumeOmitsSessionId: opts.resumeOmitsSessionId ?? false,
+      agentCapabilities: opts.agentCapabilities ?? null,
+      sendDelegateTool: opts.sendDelegateTool ?? false,
+      delegateToolParams: opts.delegateToolParams ?? null,
+      sendDelegateToolPermission: opts.sendDelegateToolPermission ?? false,
+      delegateToolPermissionParams: opts.delegateToolPermissionParams ?? null,
+      prePromptNotifications: opts.prePromptNotifications ?? [],
       kimiApprovalShape: protocol === 'kimi',
       agentName:
         protocol === 'kimi'
@@ -529,7 +605,7 @@ export function writeScenario(
 export async function collectEvents(
   runner: Runner,
   message: string,
-  opts: { cwd: string; sessionId?: string },
+  opts: Pick<SpawnOptions, 'cwd' | 'sessionId' | 'attachments' | 'deliverFile'>,
   onEvent?: (ev: AgentEvent) => Promise<void>,
 ): Promise<AgentEvent[]> {
   const events: AgentEvent[] = [];

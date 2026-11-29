@@ -67,6 +67,12 @@ export interface InitializeParams {
   clientCapabilities: {
     fs: { readTextFile: boolean; writeTextFile: boolean };
     terminal: boolean;
+    /** AskUserQuestion form channel (kimi/opencode/qoder). */
+    elicitation?: { form: Record<string, never> };
+    /** Client-side session features (opencode: compaction progress). */
+    session?: { compaction?: Record<string, never> };
+    /** Vendor gates (opencode child-session updates, codebuddy question). */
+    _meta?: Record<string, unknown>;
   };
 }
 
@@ -81,9 +87,19 @@ export interface InitializeResult {
   /** Agent info — NOTE: field is `agentInfo`, NOT `serverInfo`. */
   agentInfo: AgentInfo;
   /** Authentication methods the server supports. */
-  authMethods?: string[];
+  authMethods?: Array<{
+    id: string;
+    name?: string;
+    type?: string;
+    description?: string;
+    args?: string[];
+    env?: Record<string, string>;
+    _meta?: Record<string, unknown>;
+  }>;
   /** Agent capabilities declared by the server. */
   agentCapabilities?: Record<string, unknown>;
+  /** Vendor metadata (opencode: `{steering:{supported:true}}`). */
+  _meta?: Record<string, unknown>;
 }
 
 // =============================================================================
@@ -111,6 +127,8 @@ export interface SessionNewParams {
   cwd: string;
   /** MCP servers config — REQUIRED (can be empty array). */
   mcpServers: unknown[];
+  /** Extra roots the agent may access (advertised via sessionCapabilities). */
+  additionalDirectories?: string[];
 }
 
 export interface SessionNewResult {
@@ -121,6 +139,9 @@ export interface SessionNewResult {
 export interface SessionResumeParams {
   sessionId: string;
   cwd: string;
+  /** MCP servers config (optional on resume; omitted keeps existing servers). */
+  mcpServers?: unknown[];
+  additionalDirectories?: string[];
 }
 
 export interface SessionResumeResult {
@@ -130,8 +151,19 @@ export interface SessionResumeResult {
 
 export interface SessionPromptParams {
   sessionId: string;
-  prompt: Array<{ type: 'text'; text: string }>;
+  prompt: SessionPromptContentBlock[];
 }
+
+/**
+ * ACP prompt content blocks. Text is the only required channel; image is
+ * advertised through `promptCapabilities.image` (kimi/opencode/codebuddy/
+ * qoder handshakes all report true). Other block types are passed through
+ * untouched when we have nothing better to do with them.
+ */
+export type SessionPromptContentBlock =
+  | { type: 'text'; text: string }
+  | { type: 'image'; data: string; mimeType: string }
+  | { type: 'resource_link'; uri: string; name?: string; mimeType?: string };
 
 export interface SessionPromptResult {
   stopReason: 'end_turn' | 'cancelled' | string;
@@ -180,11 +212,20 @@ export const SessionEventType = {
   TOOL_CALL: 'tool_call',
   TOOL_CALL_UPDATE: 'tool_call_update',
   PLAN: 'plan',
+  PLAN_UPDATE: 'plan_update',
+  PLAN_REMOVED: 'plan_removed',
+  USER_MESSAGE_CHUNK: 'user_message_chunk',
   AVAILABLE_COMMANDS_UPDATE: 'available_commands_update',
   SESSION_INFO_UPDATE: 'session_info_update',
   CURRENT_MODE_UPDATE: 'current_mode_update',
   CONFIG_OPTION_UPDATE: 'config_option_update',
   USAGE_UPDATE: 'usage_update',
+  NOTICE: 'notice',
+  COMPACTION_UPDATE: 'compaction_update',
+  COMPACTION_SUMMARY_CHUNK: 'compaction_summary_chunk',
+  SUBAGENT_UPDATE: 'subagent_update',
+  SESSION_MESSAGE: 'session_message',
+  SESSION_MESSAGE_CHUNK: 'session_message_chunk',
 } as const;
 
 // =============================================================================
@@ -246,9 +287,17 @@ export interface AcpPlanEvent {
   [key: string]: unknown;
 }
 
-interface AvailableCommandsUpdateEvent {
+export interface AvailableCommand {
+  name: string;
+  description?: string;
+  /** kimi: `{hint}` for commands that accept free-form input. */
+  input?: { hint?: string };
+  [key: string]: unknown;
+}
+
+export interface AvailableCommandsUpdateEvent {
   sessionUpdate: 'available_commands_update';
-  availableCommands?: unknown[];
+  availableCommands?: AvailableCommand[];
   [key: string]: unknown;
 }
 
@@ -264,9 +313,28 @@ export interface CurrentModeUpdateEvent {
   [key: string]: unknown;
 }
 
-interface ConfigOptionUpdateEvent {
+export interface ConfigOptionUpdateEvent {
   sessionUpdate: 'config_option_update';
   configOptions?: unknown[];
+  [key: string]: unknown;
+}
+
+/** opencode compaction progress (requires clientCapabilities.session.compaction). */
+export interface CompactionUpdateEvent {
+  sessionUpdate: 'compaction_update';
+  compactionId?: string;
+  status: 'in_progress' | 'completed' | 'cancelled' | 'failed' | string;
+  /** opencode 1.0+：文本片段数组；旧版本/其他 agent 可能是纯字符串或 null。 */
+  summary?: string | Array<{ type?: string; text?: string }> | null;
+  [key: string]: unknown;
+}
+
+/** Generic notice frame (some agents forward warning/reroute messages). */
+export interface NoticeSessionEvent {
+  sessionUpdate: 'notice';
+  level?: 'info' | 'warn' | 'error';
+  message?: string;
+  text?: string;
   [key: string]: unknown;
 }
 
@@ -290,7 +358,9 @@ type SessionUpdateEvent =
   | SessionInfoUpdateEvent
   | CurrentModeUpdateEvent
   | ConfigOptionUpdateEvent
-  | UsageUpdateEvent;
+  | UsageUpdateEvent
+  | CompactionUpdateEvent
+  | NoticeSessionEvent;
 
 export interface SessionUpdateNotification {
   method: 'session/update';

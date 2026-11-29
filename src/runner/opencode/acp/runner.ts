@@ -33,8 +33,15 @@ import {
   type SessionNewResult,
   type SessionResumeResult,
   type SessionSetModeParams,
+  type ElicitationCreateResponse,
+  ServerRequestMethod,
 } from '../../common/acp/protocol-types.js';
-import { OPENCODE_APPROVAL_KINDS, type AcpApprovalKinds } from '../../common/acp/acp-approval.js';
+import {
+  OPENCODE_APPROVAL_KINDS,
+  type AcpApprovalKinds,
+  type AcpPendingApproval,
+} from '../../common/acp/acp-approval.js';
+import { encodeAnswersByIndex } from '../../question-common.js';
 import { getLogger } from '../../../logger/index.js';
 import { BaseAcpRunner } from '../../common/acp/base-acp-runner.js';
 import { OpencodeLogErrorMonitor, resolveOpencodeLogPath } from './error-monitor.js';
@@ -67,7 +74,12 @@ export interface OpencodeAcpRunnerOptions {
   errorMonitorLogPath?: string;
   /** Tail poll interval for the opencode log error monitor. Defaults to 2000ms. */
   errorMonitorPollIntervalMs?: number;
+  /** Extra roots the agent may access (advertised via sessionCapabilities). */
+  additionalDirectories?: string[];
 }
+
+/** opencode extension notification for subagent (child session) updates. */
+const OPENCODE_CHILD_UPDATE_METHOD = 'opencode/session/child_update';
 
 /** Minimal configOption shape we read back for the current session mode. */
 interface SessionConfigOptionLike {
@@ -94,6 +106,8 @@ export class OpencodeAcpRunner extends BaseAcpRunner<OpencodeAcpTranslator> {
   /** Tails opencode's own log to surface LLM stream errors the ACP protocol
    *  never forwards (quota/limit errors back off for ~1h → turn would hang). */
   private readonly errorMonitor: OpencodeLogErrorMonitor;
+  /** Child sessions seen this turn: id → announced (avoid a notice per update). */
+  private readonly announcedChildSessions = new Set<string>();
 
   constructor(opts: OpencodeAcpRunnerOptions) {
     const managerOpts: ConnectionManagerOptions = {
@@ -105,14 +119,21 @@ export class OpencodeAcpRunner extends BaseAcpRunner<OpencodeAcpTranslator> {
       // ACP handshake: declare no fs/terminal capabilities — opencode only
       // reads _meta['terminal-auth'] (service.ts:102) and gates edit-apply on
       // the client's fs capability (permission.ts:99-115), which we refuse.
+      // elicitation.form opens AskUserQuestion (form === null/absent disables
+      // the tool and the server cancels the question).
       initializeParams: {
         protocolVersion: 1,
         clientCapabilities: {
           fs: { readTextFile: false, writeTextFile: false },
           terminal: false,
+          elicitation: { form: {} },
+          // opencode emits compaction_update only when the client declares it.
+          session: { compaction: {} },
+          _meta: { 'opencode/child-session-updates': true },
         },
       },
       onConnected: (result) => {
+        this.captureInitializeResult(result);
         const version = (result as { agentInfo?: { version?: string } } | undefined)?.agentInfo
           ?.version;
         if (version) {
@@ -125,6 +146,7 @@ export class OpencodeAcpRunner extends BaseAcpRunner<OpencodeAcpTranslator> {
         kind: opts.kind,
         sessionReader: opts.sessionReader,
         turnIdleTimeoutMs: opts.turnIdleTimeoutMs,
+        additionalDirectories: opts.additionalDirectories,
       },
       new ConnectionManager(managerOpts),
     );
@@ -222,6 +244,58 @@ export class OpencodeAcpRunner extends BaseAcpRunner<OpencodeAcpTranslator> {
   /** opencode 的 option kind 候选表；默认 buildApprovalOutcome 消费它。 */
   protected override get approvalKinds(): AcpApprovalKinds {
     return OPENCODE_APPROVAL_KINDS;
+  }
+
+  /**
+   * AskUserQuestion replies: the form channel expects
+   * `{action:'accept', content:{q0..qn}}`; decline/cancel/超时 map to the
+   * corresponding action. Non-question approvals keep the optionId mapping.
+   */
+  protected override buildApprovalOutcome(
+    action: string,
+    pending: AcpPendingApproval,
+    response: unknown,
+  ): unknown {
+    if (pending.kind !== 'question') {
+      return super.buildApprovalOutcome(action, pending, response);
+    }
+    if (action === 'answer') {
+      const answers =
+        (response as { answers?: Record<string, string | string[]> } | null)?.answers ?? {};
+      return {
+        action: 'accept',
+        content: encodeAnswersByIndex(pending.view.questions ?? [], answers, (i) => `q${i}`),
+      } satisfies ElicitationCreateResponse;
+    }
+    return {
+      action: action === 'decline' ? 'decline' : 'cancel',
+    } satisfies ElicitationCreateResponse;
+  }
+
+  /**
+   * Unparseable elicitation frames must still be answered (otherwise the
+   * server keeps the question tool pending forever); answer `cancel` and let
+   * the model continue without an answer.
+   */
+  protected override handleServerRequest(
+    id: number | string,
+    method: string,
+    params: unknown,
+  ): void {
+    if (method !== ServerRequestMethod.ELICITATION_CREATE) {
+      super.handleServerRequest(id, method, params);
+      return;
+    }
+    const events = this.currentTranslator?.handleServerRequest(id, method, params) ?? [];
+    if (events.length === 0) {
+      this.currentClient?.respond(id, { action: 'cancel' });
+      getLogger().info(
+        `[${this.logTag}] auto-responded cancel to unparseable elicitation requestId=${id}`,
+      );
+      return;
+    }
+    this.registerApprovalEvents(events, [], 'elicitation');
+    this.pushEvents(events);
   }
 
   /**
@@ -330,10 +404,74 @@ export class OpencodeAcpRunner extends BaseAcpRunner<OpencodeAcpTranslator> {
 
   protected override onClearTurnState(): void {
     this.errorMonitor.stop();
+    this.announcedChildSessions.clear();
   }
 
   protected override handleNotification(method: string, params: unknown): void {
-    const events = this.currentTranslator?.handleNotification(method, params) ?? [];
-    this.pushEvents(events);
+    if (method === OPENCODE_CHILD_UPDATE_METHOD) {
+      this.handleChildSessionUpdate(params);
+      return;
+    }
+    this.dispatchNotification(method, params);
+    // config_option_update (agent-driven model/mode changes) is kept by the
+    // translator; sync it into the local view so the next turn does not
+    // re-send a stale set_mode/set_config_option.
+    if (this.configOptions) {
+      this.trackConfigOptions({ configOptions: this.configOptions });
+    }
+  }
+
+  /**
+   * opencode subagent activity (declared via
+   * `_meta['opencode/child-session-updates']`). Child tool calls are forwarded
+   * into the parent card with the child id prefixed, so a subagent's work is
+   * visible without polluting the parent transcript; text deltas are ignored
+   * (they belong to the child transcript). The first frame of each child adds
+   * one notice line so the panel has a title.
+   */
+  private handleChildSessionUpdate(params: unknown): void {
+    if (typeof params !== 'object' || params === null) return;
+    const envelope = params as {
+      rootSessionId?: string;
+      childSessionId?: string;
+      title?: string;
+      update?: unknown;
+    };
+    const childSessionId = envelope.childSessionId;
+    const raw = envelope.update;
+    if (!childSessionId || typeof raw !== 'object' || raw === null) return;
+    const update =
+      (raw as { type?: string; update?: unknown }).type === 'update'
+        ? (raw as { update?: unknown }).update
+        : raw;
+    if (typeof update !== 'object' || update === null) return;
+
+    if (!this.announcedChildSessions.has(childSessionId)) {
+      this.announcedChildSessions.add(childSessionId);
+      const title = envelope.title?.trim();
+      this.pushEvents([
+        {
+          type: 'notice',
+          level: 'info',
+          code: 'child-session',
+          text: title ? `子会话「${title}」开始` : '子会话开始',
+          timestamp: new Date().toISOString(),
+        },
+      ]);
+    }
+
+    const sessionUpdate = (update as { sessionUpdate?: unknown }).sessionUpdate;
+    if (sessionUpdate !== 'tool_call' && sessionUpdate !== 'tool_call_update') return;
+    const normalized = {
+      ...(update as Record<string, unknown>),
+      toolCallId: `${childSessionId}:${String((update as { toolCallId?: unknown }).toolCallId ?? '')}`,
+      ...(typeof (update as { title?: unknown }).title === 'string'
+        ? { title: `[子会话] ${(update as { title: string }).title}` }
+        : {}),
+    };
+    this.dispatchNotification('session/update', {
+      sessionId: envelope.rootSessionId ?? '',
+      update: normalized,
+    });
   }
 }

@@ -579,6 +579,23 @@ export interface SpawnOptions {
   /** Codex reasoning effort override (per-run, takes precedence over constructor default). */
   reasoningEffort?: string;
   settings?: string;
+  /**
+   * Inbound attachments for this turn. ACP runners with
+   * `promptCapabilities.image` embed images as native content blocks; every
+   * other runner keeps relying on the `<attachments>` text block.
+   */
+  attachments?: SpawnAttachment[];
+  /**
+   * Deliver a local file to the user's Feishu chat. Injected per run by the
+   * bridge; enables the CodeBuddy `send_file_to_feishu` delegate tool without
+   * giving the runner any connector/session state.
+   */
+  deliverFile?: (filePath: string) => Promise<string>;
+}
+
+export interface SpawnAttachment {
+  path: string;
+  kind: 'image' | 'file' | 'video' | 'audio' | 'sticker';
 }
 
 /**

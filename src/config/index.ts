@@ -154,6 +154,8 @@ const OpencodeConfigSchema = z.object({
   modelID: z.string().default('big-pickle'),
   /** Session mode (opencode agent name): 'build' (default) or 'plan'. */
   mode: z.enum(['build', 'plan']).default('build'),
+  /** Extra roots passed to session/new|resume (ACP additionalDirectories). */
+  additionalDirectories: z.array(z.string().min(1)).optional(),
   /** ACP sub-configuration. Structurally mirrors kimi: the card exposes
    *  turnIdleTimeoutMinutes; binary/requestTimeoutMs/idleTtlMs are YAML-only
    *  engineering params. */
@@ -207,6 +209,8 @@ const KimiConfigSchema = z.object({
   thinkingEffort: z.enum(KIMI_THINKING_EFFORTS).default('max'),
   /** Permission mode: 'manual' (approve each), 'auto' (engine decides), 'yolo' (allow all). */
   permissionMode: z.enum(['manual', 'auto', 'yolo']).default('manual'),
+  /** Extra roots passed to session/new|resume (ACP additionalDirectories). */
+  additionalDirectories: z.array(z.string().min(1)).optional(),
   /** ACP sub-configuration. */
   acp: z
     .object({
@@ -315,6 +319,8 @@ const CodebuddyConfigSchema = z.object({
   model: z.string().optional(),
   /** Permission mode（官方 --permission-mode 枚举；'default' = 省略该参数）。 */
   permissionMode: z.enum(CODEBUDDY_PERMISSION_MODES).default(CODEBUDDY_DEFAULTS.permissionMode),
+  /** Extra roots passed to session/new|resume (ACP additionalDirectories). */
+  additionalDirectories: z.array(z.string().min(1)).optional(),
   /** ACP sub-configuration. Structurally mirrors kimi/opencode. */
   acp: z
     .object({
@@ -410,6 +416,8 @@ const QoderConfigSchema = z.object({
   permissionMode: z
     .enum([...QODER_PERMISSION_MODES, 'accept_edits', 'bypass_permissions', 'dont_ask', 'plan'])
     .default(QODER_DEFAULTS.permissionMode),
+  /** Extra roots passed to session/new|resume (ACP additionalDirectories). */
+  additionalDirectories: z.array(z.string().min(1)).optional(),
   /** 显式上下文窗口（--context-window，正整数 tokens）。缺省 = 跟随 CLI/模型默认。 */
   contextWindow: z.number().int().min(1).optional(),
   /** CLI 子配置。 */

@@ -29,6 +29,8 @@ import type { AgentEvent, SpawnOptions } from '../../types.js';
 import { ConnectionManager } from '../jsonrpc/connection-manager.js';
 import { JsonRpcClient } from '../jsonrpc/client.js';
 import {
+  type AvailableCommand,
+  type SessionPromptContentBlock,
   type SessionNewParams,
   type SessionNewResult,
   type SessionResumeParams,
@@ -50,9 +52,30 @@ import {
 import { getLogger } from '../../../logger/index.js';
 import { ConnectionBasedRunner, type TurnAnchor } from '../connection-based-runner.js';
 import { BaseAcpTranslator, type AcpTranslatorEvent } from './base-translator.js';
+import {
+  EMPTY_ACP_AGENT_CAPABILITIES,
+  describeAgentCapabilities,
+  parseAgentCapabilities,
+  type AcpAgentCapabilities,
+} from './capabilities.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 // Re-export for subclass convenience (kimi/opencode runners import from here).
 export type { AcpTranslatorEvent } from './base-translator.js';
+
+/** Largest inbound image embedded into a prompt (avoids multi-MB JSON lines). */
+const MAX_PROMPT_IMAGE_BYTES = 20 * 1024 * 1024;
+
+const IMAGE_MIME_BY_EXT: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  bmp: 'image/bmp',
+};
 
 export abstract class BaseAcpRunner<
   TTranslator extends BaseAcpTranslator,
@@ -67,6 +90,17 @@ export abstract class BaseAcpRunner<
    */
   protected authFailureCwd: string | null = null;
   protected model?: string;
+  /** Extra roots the agent may access (config; gated by server capability). */
+  protected readonly additionalDirectories: string[];
+
+  /** Initialize-result snapshot; gates the optional wire calls still in use. */
+  protected agentCaps: AcpAgentCapabilities = EMPTY_ACP_AGENT_CAPABILITIES;
+  /** Latest agent-advertised slash commands (available_commands_update). */
+  protected advertisedCommands: readonly AvailableCommand[] = [];
+  /** Latest agent config snapshot (config_option_update). */
+  protected configOptions: readonly unknown[] | undefined;
+  /** Per-turn file delivery capability (CodeBuddy delegate tool). */
+  protected turnDeliverFile?: (filePath: string) => Promise<string>;
 
   /** Pending approval requests: requestId → kind + view + options. */
   protected pendingApprovals = new Map<number | string, AcpPendingApproval>();
@@ -77,15 +111,74 @@ export abstract class BaseAcpRunner<
   protected promptSent = false;
 
   protected constructor(
-    opts: { kind: AgentKind; sessionReader: AgentSessionReader; turnIdleTimeoutMs?: number },
+    opts: {
+      kind: AgentKind;
+      sessionReader: AgentSessionReader;
+      turnIdleTimeoutMs?: number;
+      additionalDirectories?: string[];
+    },
     connectionManager: ConnectionManager,
   ) {
     super(opts);
     this.connectionManager = connectionManager;
+    this.additionalDirectories = opts.additionalDirectories ?? [];
     // 协议停止通道：ACP 的 cancel 就是 `session/cancel`，已由
     // cancelCurrentTurn 实现。这里只做登记接线——manager 建在 super() 实参里，
     // 那时 this 不可用，所以只能等 super() 返回后再赋值。
     connectionManager.stopper = ({ client }) => this.buildCooperativeStop(client);
+  }
+
+  // =========================================================================
+  // Capability capture & gating
+  // =========================================================================
+
+  /**
+   * Record the initialize result (call from each subclass's `onConnected`).
+   * Kept in the base so every gated operation reads the same snapshot.
+   */
+  protected captureInitializeResult(result: unknown): void {
+    this.agentCaps = parseAgentCapabilities(result);
+    getLogger().info(
+      `[${this.logTag}] agent capabilities ${describeAgentCapabilities(this.agentCaps)}`,
+    );
+  }
+
+  /** Capability snapshot. Safe to call while a turn runs. */
+  getCapabilities(): AcpAgentCapabilities {
+    return this.agentCaps;
+  }
+
+  /**
+   * Capabilities are captured on the first `initialize`. Open (or reuse) the
+   * connection once so a caller can read the snapshot before any turn; a no-op
+   * afterwards.
+   */
+  async ensureCapabilities(cwd: string): Promise<AcpAgentCapabilities> {
+    if (!this.agentCaps.raw) {
+      await this.withIdleConnection(cwd, async () => undefined);
+    }
+    return this.agentCaps;
+  }
+
+  getAdvertisedCommands(): readonly AvailableCommand[] {
+    return this.advertisedCommands;
+  }
+
+  getConfigOptions(): readonly unknown[] | undefined {
+    return this.configOptions;
+  }
+
+  /** Acquire a connection for a non-turn capability probe and always go idle. */
+  private async withIdleConnection<T>(cwd: string, fn: (client: JsonRpcClient) => Promise<T>) {
+    if (this._isRunning) {
+      throw new Error('当前有 agent 轮次正在运行，请先用 /stop 停止');
+    }
+    const client = await this.connectionManager.acquire(cwd);
+    try {
+      return await fn(client);
+    } finally {
+      this.connectionManager.notifyIdle(cwd);
+    }
   }
 
   /** failTurn message when the ACP connection drops mid-turn. */
@@ -231,6 +324,34 @@ export abstract class BaseAcpRunner<
     }
   }
 
+  /**
+   * Attach configured extra roots to session/new|resume. Only agents that
+   * advertise `sessionCapabilities.additionalDirectories` get the field —
+   * sending it to a server that did not advertise it can fail the whole
+   * session setup (strict zod schemas reject unknown keys in some versions).
+   */
+  private applySessionRootParams(params: {
+    additionalDirectories?: string[];
+    mcpServers?: unknown[];
+  }): void {
+    if (this.additionalDirectories.length === 0) return;
+    if (!this.agentCaps.session.additionalDirectories) {
+      getLogger().debug(
+        `[${this.logTag}] agent lacks additionalDirectories capability; config ignored`,
+      );
+      return;
+    }
+    params.additionalDirectories = [...this.additionalDirectories];
+  }
+
+  /** Capture session/new|resume configOptions for status display. */
+  private captureSessionConfig(result: unknown): void {
+    const options = (result as { configOptions?: unknown } | null)?.configOptions;
+    if (Array.isArray(options)) {
+      this.configOptions = options;
+    }
+  }
+
   protected currentSessionId(): string | null {
     return this.activeSessionId;
   }
@@ -252,6 +373,7 @@ export abstract class BaseAcpRunner<
     this.promptSettled = false;
     this.promptSent = false;
     this.activeSessionId = null;
+    this.turnDeliverFile = undefined;
     // 未答的审批随轮次一起作废：连接是按工作区长驻的，请求 id 会从 1 重新
     // 计数，留着旧条目等于让下一轮的迟到的卡片点击回信到一条无关请求上。
     this.pendingApprovals.clear();
@@ -427,6 +549,7 @@ export abstract class BaseAcpRunner<
     );
     this.onConnectionAcquired(opts);
     this.installTurnHooks(anchor);
+    await this.onClientReady(anchor.client, opts);
     return { anchor, client: anchor.client };
   }
 
@@ -443,15 +566,81 @@ export abstract class BaseAcpRunner<
     client: JsonRpcClient,
     sessionId: string,
     text: string,
+    opts?: SpawnOptions,
   ): Promise<SessionPromptResult> {
     this.promptSettled = false;
+    const prompt = this.buildPromptBlocks(text, opts);
     const promptPromise = client.request<SessionPromptParams, SessionPromptResult>(
       'session/prompt',
-      { sessionId, prompt: [{ type: 'text', text }] },
+      { sessionId, prompt },
       Number.POSITIVE_INFINITY, // response held for the whole turn; idle watchdog guards liveness
     );
     this.promptSent = true;
     return promptPromise;
+  }
+
+  /**
+   * User text plus native image blocks when the agent advertises
+   * `promptCapabilities.image`. The `<file path>` reference from the text
+   * prompt stays in place: it remains the stable handle for non-image files
+   * and for agents without the capability.
+   *
+   * Reading is best-effort: a missing/oversized/unreadable image logs a warn
+   * and is skipped, never failing the turn (the text path still works).
+   */
+  private buildPromptBlocks(text: string, opts?: SpawnOptions): SessionPromptContentBlock[] {
+    const blocks: SessionPromptContentBlock[] = [{ type: 'text', text }];
+    const attachments = opts?.attachments ?? [];
+    if (attachments.length === 0) return blocks;
+    for (const attachment of attachments) {
+      if (attachment.kind === 'image' && this.agentCaps.promptImage) {
+        const block = this.readImageBlock(attachment.path);
+        if (block) {
+          blocks.push(block);
+          continue;
+        }
+      }
+      // Non-image (or unsupported image) files: declare them as resource
+      // links when the agent advertises embeddedContext. The `<file path>`
+      // text reference remains either way.
+      if (this.agentCaps.promptEmbeddedContext) {
+        blocks.push({
+          type: 'resource_link',
+          uri: pathToFileURL(attachment.path).href,
+          name: path.basename(attachment.path),
+        });
+      }
+    }
+    if (blocks.length === 1) {
+      getLogger().debug(
+        `[${this.logTag}] agent lacks image/embeddedContext prompt capabilities; attachments stay text-only`,
+      );
+    }
+    return blocks;
+  }
+
+  private readImageBlock(filePath: string): SessionPromptContentBlock | undefined {
+    const ext = filePath.split('.').pop()?.toLowerCase() ?? '';
+    const mimeType = IMAGE_MIME_BY_EXT[ext];
+    if (!mimeType) {
+      getLogger().warn(`[${this.logTag}] skipped image prompt block: unknown extension ${ext}`);
+      return undefined;
+    }
+    try {
+      const stat = fs.statSync(filePath);
+      if (!stat.isFile() || stat.size === 0 || stat.size > MAX_PROMPT_IMAGE_BYTES) {
+        getLogger().warn(
+          `[${this.logTag}] skipped image prompt block: size=${stat.size} path=${filePath}`,
+        );
+        return undefined;
+      }
+      return { type: 'image', data: fs.readFileSync(filePath).toString('base64'), mimeType };
+    } catch (err) {
+      getLogger().warn(
+        `[${this.logTag}] skipped image prompt block: ${(err as Error).message} path=${filePath}`,
+      );
+      return undefined;
+    }
   }
 
   /**
@@ -460,9 +649,17 @@ export abstract class BaseAcpRunner<
    */
   protected async setupTurn(message: string, opts: SpawnOptions): Promise<void> {
     this.authFailureCwd = opts.cwd;
+    this.turnDeliverFile = opts.deliverFile;
     // 本轮回调归属锚点（代际 + client）由 acquireForTurn 捕获：旧轮迟到的
     // prompt 结果/通知在新轮开始时 stopRequested 已被重置，只有这对值能识别它。
     const { anchor, client } = await this.openTurnConnection(opts);
+
+    // Create the translator BEFORE session setup: opencode emits
+    // available_commands_update (and config_option_update) immediately after
+    // session/new, i.e. while setup is still running. A later assignment would
+    // silently drop that first command list.
+    const translator = this.createTranslator();
+    this.currentTranslator = translator;
 
     let sessionId: string;
     const plan = this.turnSessionPlan(opts);
@@ -471,10 +668,12 @@ export abstract class BaseAcpRunner<
         sessionId: plan.sessionId,
         cwd: opts.cwd,
       };
+      this.applySessionRootParams(resumeParams);
       const resumeResult = await this.setupSessionWithRetry(opts.cwd, () =>
         client.request<SessionResumeParams, SessionResumeResult>('session/resume', resumeParams),
       );
       this.onSessionEstablished(resumeResult);
+      this.captureSessionConfig(resumeResult);
       sessionId = plan.sessionId;
     } else if (plan.mode === 'reuse') {
       // 会话已在本连接 open：跳过建会话 RPC，直接沿用（qoder 的 already-open
@@ -482,10 +681,12 @@ export abstract class BaseAcpRunner<
       sessionId = plan.sessionId;
     } else {
       const newParams: SessionNewParams = { cwd: opts.cwd, mcpServers: [] };
+      this.applySessionRootParams(newParams);
       const newResult = await this.setupSessionWithRetry(opts.cwd, () =>
         client.request<SessionNewParams, SessionNewResult>('session/new', newParams),
       );
       this.onSessionEstablished(newResult);
+      this.captureSessionConfig(newResult);
       sessionId = newResult.sessionId;
     }
     this.activeSessionId = sessionId;
@@ -493,15 +694,12 @@ export abstract class BaseAcpRunner<
 
     await this.applyTurnSettings(client, sessionId);
 
-    const translator = this.createTranslator();
-    this.currentTranslator = translator;
-
     this.emitTurnStarted(translator, sessionId, 'turn');
 
     // Send the prompt. The prompt request races with notifications (the
     // server streams session/update before the prompt response); the
     // response settles the turn and is translated into the result event.
-    const promptPromise = this.startPrompt(client, sessionId, message);
+    const promptPromise = this.startPrompt(client, sessionId, message, opts);
 
     promptPromise.then(
       this.forCurrentTurn(anchor, 'late prompt result', (result) =>
@@ -519,6 +717,7 @@ export abstract class BaseAcpRunner<
    */
   async *runCompact(_message: string, opts: SpawnOptions): AsyncGenerator<AgentEvent> {
     this.authFailureCwd = opts.cwd;
+    this.turnDeliverFile = opts.deliverFile;
     yield* this.executeTurn(opts, async () => {
       // 同 setupTurn：acquireForTurn 捕获代际锚点，installTurnHooks 守卫 dispatch。
       const { client } = await this.openTurnConnection(opts);
@@ -527,6 +726,9 @@ export abstract class BaseAcpRunner<
       if (!sessionId) {
         throw new Error('compact requires a sessionId');
       }
+      const translator = this.createTranslator();
+      translator.setOperationKind('compact');
+      this.currentTranslator = translator;
       this.activeSessionId = sessionId;
       this.onTurnSessionReady(sessionId, opts);
 
@@ -541,15 +743,13 @@ export abstract class BaseAcpRunner<
           sessionId: compactPlan.sessionId,
           cwd: opts.cwd,
         };
+        this.applySessionRootParams(resumeParams);
         const resumeResult = await this.setupSessionWithRetry(opts.cwd, () =>
           client.request<SessionResumeParams, SessionResumeResult>('session/resume', resumeParams),
         );
         this.onSessionEstablished(resumeResult);
+        this.captureSessionConfig(resumeResult);
       }
-
-      const translator = this.createTranslator();
-      translator.setOperationKind('compact');
-      this.currentTranslator = translator;
 
       this.emitTurnStarted(translator, sessionId, 'compact');
 
@@ -570,6 +770,13 @@ export abstract class BaseAcpRunner<
   /** After the connection is acquired per turn (kimi: record active cwd). */
   protected onConnectionAcquired(_opts: SpawnOptions): void {}
 
+  /**
+   * After the turn hooks are installed and before session setup. Used for
+   * connection-scoped registration that must precede the first prompt
+   * (CodeBuddy delegate tools).
+   */
+  protected async onClientReady(_client: JsonRpcClient, _opts: SpawnOptions): Promise<void> {}
+
   /** When the ACP connection drops (kimi: kill live terminals). */
   protected onConnectionClosed(): void {}
 
@@ -578,6 +785,24 @@ export abstract class BaseAcpRunner<
 
   /** After session/new|resume resolves (opencode: track configOptions). */
   protected onSessionEstablished(_result: SessionResumeResult | SessionNewResult): void {}
+
+  /**
+   * Shared notification dispatch: translate, push, and refresh the
+   * control-plane snapshots (advertised commands, /status config). Subclasses with
+   * extra filtering call this after their own guard.
+   */
+  protected dispatchNotification(method: string, params: unknown): void {
+    const translator = this.currentTranslator;
+    if (!translator) return;
+    this.pushEvents(translator.handleNotification(method, params));
+    // Keep the last non-empty command list across turns: a translator is
+    // recreated per turn and starts empty, while the agent may only announce
+    // its commands on the first session/new.
+    const commands = translator.getAvailableCommands();
+    if (commands.length > 0) this.advertisedCommands = commands;
+    const options = translator.getConfigOptions();
+    if (options) this.configOptions = options;
+  }
 
   /** Compaction baseline record count, captured before the compact prompt (kimi). */
   protected compactBaseline(_sessionId: string, _opts: SpawnOptions): number {

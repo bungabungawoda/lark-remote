@@ -337,8 +337,17 @@ type CwdGuardResult = 'verified' | 'failed' | 'unverifiable';
 export function checkCwdGuard(state: KimiSessionState, realCwd: string): CwdGuardResult {
   const sessionWorkDir = extractWorkDir(state);
   if (sessionWorkDir === undefined) return 'unverifiable';
-  if (samePath(sessionWorkDir, realCwd)) return 'verified';
+  if (sameStoredPath(sessionWorkDir, realCwd)) return 'verified';
   return 'failed';
+}
+
+/**
+ * 会话侧保存的 cwd 可能是符号链接形态（典型：macOS 里 Kimi 记录 `/tmp`，
+ * 传入 cwd 已被 realpath 成 `/private/tmp`）。先按原值比较，失败再对会话侧
+ * 路径做一次 realpath 归一；正常路径不额外付出 syscall。
+ */
+function sameStoredPath(stored: string, realCwd: string): boolean {
+  return samePath(stored, realCwd) || samePath(safeRealpath(stored), realCwd);
 }
 
 // --- readSessionContent 装配函数（纯函数 / 只读：产生结果、依赖入参、不改外部状态） ---
@@ -904,7 +913,7 @@ export class KimiSessionReader implements AgentSessionReader {
     // different cwd when state.json is unavailable.
     if (!cwdGuardPassed) {
       const indexWorkDir = indexEntry?.workDir;
-      if (indexWorkDir && !samePath(indexWorkDir, realCwd)) {
+      if (indexWorkDir && !sameStoredPath(indexWorkDir, realCwd)) {
         return null;
       }
       // v2 sessions have empty index workDir (v1-only field) and may lack
@@ -1103,7 +1112,7 @@ function kimiSessionMtime(sessionDir: string): number | null {
 function collectKimiSession(entry: KimiSessionIndexEntry, realCwd: string): AgentSession | null {
   const read = readKimiState(entry.sessionDir, entry.sessionId);
   const entryWorkDir = resolveKimiEntryWorkDir(entry, read);
-  if (entryWorkDir === undefined || !samePath(entryWorkDir, realCwd)) {
+  if (entryWorkDir === undefined || !sameStoredPath(entryWorkDir, realCwd)) {
     return null;
   }
   const summary = kimiSessionSummary(entry.sessionDir, read);

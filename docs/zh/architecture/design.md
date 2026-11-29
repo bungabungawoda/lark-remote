@@ -177,6 +177,55 @@ const sessions = new Map<string, SessionEntry>();
 | `/order save\|list\|edit\|alias` | 保存、列出或编辑常用指令（保留别名/使用统计，`$name` 快捷展开）；>8 条分页（`order.page` 原地翻页，元素预算见 `docs/zh/cardkit-layout.md`） |
 | `!<cmd>`                  | 执行 bash 命令并流式输出到卡片（绕过串行队列）                                                                               |
 
+### 5.1 ACP 能力门控
+
+`initialize` 返回的 `agentCapabilities` 在 runner 侧解析成能力快照
+（`src/runner/common/acp/capabilities.ts`）。接入按发起方向分两类：
+
+- **服务端发起（agent → client）**：直接支持。审批、提问、委托工具、
+  命令/配置/压缩通知由服务端主动请求或推送，客户端只响应和渲染，不增加
+  用户入口。
+- **客户端发起（client → server）**：默认不接。`session/list|fork|close|delete`、
+  `authenticate/logout` 必须由桥主动调用；是否支持、以什么交互暴露，先和用户
+  沟通再定。当前未实现，也不提供用户命令。
+
+每次可选调用前都先判声明：
+
+| 能力 | 落点 | 门控 |
+|---|---|---|
+| `sessionCapabilities.resume` | 已有 sessionId 时走 `session/resume` | 失败与 `session/new` 同一重试策略 |
+| `sessionCapabilities.list/close/delete/fork` | 未接入（客户端主动发起） | 需要时先和用户确认 |
+| `sessionCapabilities.additionalDirectories` | `session/new\|resume` 的 `additionalDirectories` | 配置了但未声明时忽略并记 debug 日志 |
+| `promptCapabilities.image` | 入站图片 → `{type:'image'}` content block | 文本 `<attachments>` 块始终保留 |
+| `promptCapabilities.embeddedContext` | 非图片附件 → `{type:'resource_link'}` | 同上 |
+| `authMethods` / `auth.logout` | 仅记入能力快照日志 | 不触发认证；需要时先和用户确认 |
+| `delegateToolsSupport` | CodeBuddy `send_file_to_feishu` 工具注入 | 未声明不注册；不需要 MCP |
+| `available_commands_update` | 白名单转发 `/命令` | 只转发 agent 明确通告的命令名 |
+| `compaction_update` / `child-session-updates` | 卡片 notice + 子会话工具面板 | 未声明不请求对应帧 |
+
+不接入的声明写在能力表外：`mcpCapabilities.*`（本项目明确不走 MCP）、
+`loadSession`（会把历史重放成新一轮内容）、`_meta.steering`
+（与桥的串行队列语义冲突）。CodeBuddy 的 `multitaskSupport` /
+`metaPromptSupport` 属于其 Web UI 产品配置，客户端无法开关。
+
+CodeBuddy 的委托工具通道（不需要 MCP）：
+
+1. 新连接建立后，客户端调 `_codebuddy.ai/delegateToolsChanged`
+   `{changeType:'added', providerId:'lark-remote', tools:[…]}` 注册
+   `send_file_to_feishu`（入参只有 `path`）。
+2. 模型调用工具时，服务端先发 `session/request_permission`。CodeBuddy 2.187
+   在 `default` 模式下不认 delegate tool 的 `requiresApproval:false`，每次都会
+   请求审批；runner 只对 `rawInput.toolId=lark_remote_send_file_to_feishu`
+   的请求自动回 `allow_once`，其他工具（含未知 delegate tool）仍走人工审批。
+3. 审批通过后服务端反向请求 `_codebuddy.ai/delegateTool`
+   `{sessionId, toolCallId, toolId, input, timeout}`。
+4. runner 用本轮的 `SpawnOptions.deliverFile`（bridge 注入的
+   `connector.sendFile(chatId, path)`）发送文件，回
+   `{status:'success', output}` 或 `{status:'error', error:{message}}`。
+
+`deliverFile` 是每轮注入的闭包，runner 不持有 connector / chatId；测试
+直接注入假实现即可断言工具回路。
+
 ---
 
 ## 6. 卡片交互

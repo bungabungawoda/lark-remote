@@ -66,6 +66,8 @@ export interface QoderAcpRunnerOptions {
   contextWindow?: number;
   /** 权限模式（卡片词汇或 stream-json 旧值，下发前归一为 ACP modeId）。 */
   permissionMode?: string;
+  /** Extra roots the agent may access (advertised via sessionCapabilities). */
+  additionalDirectories?: string[];
 }
 
 /** ACP 标准审批 option kind（qoder 未真机验证，与 mock-acp-server 同形）。 */
@@ -149,6 +151,7 @@ export class QoderAcpRunner extends BaseAcpRunner<QoderAcpTranslator> {
         clientCapabilities: QODER_CLIENT_CAPABILITIES,
       },
       onConnected: (result) => {
+        this.captureInitializeResult(result);
         // 连接重建 = 全新进程，open 会话记录作废
         this.connectionSessionId = null;
         const version = (result as { agentInfo?: { version?: string } } | undefined)?.agentInfo
@@ -163,6 +166,7 @@ export class QoderAcpRunner extends BaseAcpRunner<QoderAcpTranslator> {
         kind: opts.kind,
         sessionReader: opts.sessionReader,
         turnIdleTimeoutMs: opts.turnIdleTimeoutMs,
+        additionalDirectories: opts.additionalDirectories,
       },
       new ConnectionManager(managerOpts),
     );
@@ -306,7 +310,6 @@ export class QoderAcpRunner extends BaseAcpRunner<QoderAcpTranslator> {
   // =========================================================================
 
   protected override handleNotification(method: string, params: unknown): void {
-    const events = this.currentTranslator?.handleNotification(method, params) ?? [];
-    this.pushEvents(events);
+    this.dispatchNotification(method, params);
   }
 }

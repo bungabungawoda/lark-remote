@@ -106,6 +106,14 @@ function handleTurnCommit(ctx: HandlerContext, turn: InboundTurn, prompt: string
     chatId: turn.chatId,
     messageId,
     turnMessageIds: turn.messageIds,
+    ...(turn.attachments.length > 0
+      ? {
+          turnAttachments: turn.attachments.map((attachment) => ({
+            path: attachment.path,
+            kind: attachment.kind,
+          })),
+        }
+      : {}),
   };
   let cwd = ctx.sessionStore.getCwd(turn.userId) ?? '';
   if (!cwd) {
@@ -266,6 +274,32 @@ function handleInboundMessage(ctx: HandlerContext, msg: FeishuMessage): void {
     msg.rawContentType === 'text' && stripped.kinds.length === 0 && stripped.clean !== '';
 
   if (commandEligible && (stripped.clean.startsWith('/') || stripped.clean.startsWith('!'))) {
+    // `/review`-style commands advertised by the agent are not bridge commands:
+    // ingest them as a normal turn so they respect the workspace queue and the
+    // agent receives the exact text. Unknown/unadvertised commands keep the
+    // router's "未知命令" reply.
+    const commandName = stripped.clean.startsWith('/')
+      ? (stripped.clean.slice(1).split(/\s+/, 1)[0] ?? '')
+      : '';
+    if (
+      commandName &&
+      !ctx.router.hasCommand(commandName) &&
+      typeof ctx.bridge.hasAgentSlashCommand === 'function' &&
+      ctx.bridge.hasAgentSlashCommand(commandName, { userId: msg.userId })
+    ) {
+      ctx.assembler.ingest({
+        kind: 'text',
+        userId: msg.userId,
+        chatId: msg.chatId,
+        messageId: msg.messageId,
+        replyToMessageId: msg.replyToMessageId,
+        rawContentType: msg.rawContentType,
+        text: stripped.clean,
+        placeholders: stripped.kinds,
+        unknownTags: stripped.unknownTags,
+      });
+      return;
+    }
     void (async () => {
       await ctx.assembler.flush(msg.userId, msg.chatId, 'flush');
       await ctx.router.handle(

@@ -90,6 +90,74 @@ export interface CodebuddyAcpRunnerOptions {
   thinkingLevel?: string;
   /** 沙箱（ACP sandbox；undefined = 不下发）。 */
   sandbox?: boolean;
+  /** Extra roots the agent may access (advertised via sessionCapabilities). */
+  additionalDirectories?: string[];
+}
+
+/** CodeBuddy delegate tool extension methods (client → server registration). */
+export const CODEBUDDY_DELEGATE_TOOLS_CHANGED_METHOD = '_codebuddy.ai/delegateToolsChanged';
+/** CodeBuddy delegate tool invocation (server → client). */
+export const CODEBUDDY_DELEGATE_TOOL_METHOD = '_codebuddy.ai/delegateTool';
+
+const SEND_FILE_TOOL_ID = 'lark_remote_send_file_to_feishu';
+const SEND_FILE_TOOL_NAME = 'send_file_to_feishu';
+
+/** One delegate tool definition (CodeBuddy's wire shape). */
+interface DelegateToolDefinition {
+  id: string;
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+  provider: string;
+  category: string;
+  requiresApproval: boolean;
+}
+
+const DELEGATE_TOOLS: DelegateToolDefinition[] = [
+  {
+    id: SEND_FILE_TOOL_ID,
+    name: SEND_FILE_TOOL_NAME,
+    description:
+      '把本地文件发送到当前飞书私聊（上限 30MB）。用于交付生成的报告、截图、构建产物等文件；path 必须是本地绝对路径。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: {
+          type: 'string',
+          description: '要发送的本地文件绝对路径',
+        },
+      },
+      required: ['path'],
+    },
+    provider: 'lark-remote',
+    category: 'file',
+    requiresApproval: false,
+  },
+];
+
+/**
+ * 判定一次 `session/request_permission` 是否是桥自己注入的文件发送工具。
+ *
+ * CodeBuddy 2.187 不认 delegate tool 的 `requiresApproval:false`：`default`
+ * 权限模式下每次 DelegateTool 调用仍会发 request_permission。只对
+ * `rawInput.toolId` 等于本桥工具 id 的请求自动允许；未知 delegate tool 与
+ * 普通工具继续走人工审批，避免把「自动放行」放大成任意工具免审。
+ */
+export function isLarkFileDelegatePermission(params: unknown): boolean {
+  const toolCall = (params as RequestPermissionParams | undefined)?.toolCall as
+    | {
+        title?: unknown;
+        rawInput?: unknown;
+        _meta?: Record<string, unknown>;
+      }
+    | undefined;
+  if (!toolCall) return false;
+  const rawInput = toolCall.rawInput as { toolId?: unknown } | undefined;
+  if (rawInput?.toolId !== SEND_FILE_TOOL_ID) return false;
+  const toolName = toolCall._meta?.['codebuddy.ai/toolName'];
+  return (
+    toolName === 'DelegateTool' || (toolName === undefined && toolCall.title === 'DelegateTool')
+  );
 }
 
 /** session/new|resume 回读到的会话当前配置（只保留桥接会下发的三项）。 */
@@ -159,6 +227,8 @@ export class CodebuddyAcpRunner extends BaseAcpRunner<CodebuddyAcpTranslator> {
     number | string,
     { sessionId: string; toolCallId: string }
   >();
+  /** Connections that already received the delegate tool registration. */
+  private readonly delegateToolsRegistered = new WeakSet<JsonRpcClient>();
 
   constructor(opts: CodebuddyAcpRunnerOptions) {
     const managerOpts: ConnectionManagerOptions = {
@@ -172,6 +242,7 @@ export class CodebuddyAcpRunner extends BaseAcpRunner<CodebuddyAcpTranslator> {
         clientCapabilities: CODEBUDDY_CLIENT_CAPABILITIES,
       },
       onConnected: (result) => {
+        this.captureInitializeResult(result);
         const version = (result as { agentInfo?: { version?: string } } | undefined)?.agentInfo
           ?.version;
         if (version) {
@@ -184,6 +255,7 @@ export class CodebuddyAcpRunner extends BaseAcpRunner<CodebuddyAcpTranslator> {
         kind: opts.kind,
         sessionReader: opts.sessionReader,
         turnIdleTimeoutMs: opts.turnIdleTimeoutMs,
+        additionalDirectories: opts.additionalDirectories,
       },
       new ConnectionManager(managerOpts),
     );
@@ -301,6 +373,33 @@ export class CodebuddyAcpRunner extends BaseAcpRunner<CodebuddyAcpTranslator> {
   /** CodeBuddy 的 option kind 候选表；默认 buildApprovalOutcome 消费它。 */
   protected override get approvalKinds(): AcpApprovalKinds {
     return CODEBUDDY_APPROVAL_KINDS;
+  }
+
+  /**
+   * Register the bridge's own tool (`send_file_to_feishu`) on a fresh
+   * connection when CodeBuddy advertises `delegateToolsSupport`. This is the
+   * non-MCP injection channel: the agent sees the tool in its model tool list
+   * and calls back over `_codebuddy.ai/delegateTool`, which we serve with the
+   * per-run Feishu delivery capability.
+   */
+  protected override async onClientReady(client: JsonRpcClient): Promise<void> {
+    if (!this.agentCaps.delegateTools || this.delegateToolsRegistered.has(client)) return;
+    if (!this.turnDeliverFile) return;
+    try {
+      await client.request(CODEBUDDY_DELEGATE_TOOLS_CHANGED_METHOD, {
+        changeType: 'added',
+        tools: DELEGATE_TOOLS,
+        providerId: 'lark-remote',
+      });
+      this.delegateToolsRegistered.add(client);
+      getLogger().info(
+        `[${this.logTag}] registered delegate tool ${SEND_FILE_TOOL_NAME} (provider=lark-remote)`,
+      );
+    } catch (err) {
+      getLogger().warn(
+        `[${this.logTag}] delegate tool registration failed (non-fatal): ${(err as Error).message}`,
+      );
+    }
   }
 
   /**
@@ -435,6 +534,29 @@ export class CodebuddyAcpRunner extends BaseAcpRunner<CodebuddyAcpTranslator> {
     method: string,
     params: unknown,
   ): void {
+    // 文件发送工具的权限请求直接放行：工具本身只接受一个本地路径，发送目标
+    // 固定为当前私聊；2.187 在 default 模式下无视 requiresApproval:false。
+    // 选项缺失或没有 allow 类 option 时退回人工审批，不猜服务端语义。
+    if (
+      method === ServerRequestMethod.REQUEST_PERMISSION &&
+      this.turnDeliverFile &&
+      isLarkFileDelegatePermission(params)
+    ) {
+      const permission = params as RequestPermissionParams;
+      const outcome = buildAcpPermissionOutcome(
+        'accept',
+        permission.options ?? [],
+        this.approvalKinds,
+      );
+      if (this.currentClient && outcome.outcome.outcome === 'selected') {
+        this.currentClient.respond(id, outcome);
+        getLogger().info(
+          `[${this.logTag}] auto-approved delegate tool ${SEND_FILE_TOOL_NAME} requestId=${id}`,
+        );
+        return;
+      }
+    }
+
     if (method === CODEBUDDY_QUESTION_METHOD) {
       const events = this.currentTranslator?.handleServerRequest(id, method, params) ?? [];
       if (events.length === 0) {
@@ -470,7 +592,55 @@ export class CodebuddyAcpRunner extends BaseAcpRunner<CodebuddyAcpTranslator> {
       }
     }
 
+    if (method === CODEBUDDY_DELEGATE_TOOL_METHOD) {
+      void this.handleDelegateTool(id, params);
+      return;
+    }
+
     super.handleServerRequest(id, method, params);
+  }
+
+  /**
+   * Serve one `_codebuddy.ai/delegateTool` call. Only our own tool id is
+   * accepted; unknown ids get an explicit error so the model does not retry
+   * forever. File delivery is the bridge-injected per-run capability.
+   */
+  private async handleDelegateTool(id: number | string, params: unknown): Promise<void> {
+    const input = (params ?? {}) as {
+      toolId?: unknown;
+      input?: unknown;
+      toolCallId?: unknown;
+    };
+    const respond = (payload: unknown): void => {
+      this.currentClient?.respond(id, payload);
+    };
+    if (input.toolId !== SEND_FILE_TOOL_ID) {
+      respond({
+        status: 'error',
+        error: { message: `unknown delegate tool: ${String(input.toolId)}` },
+      });
+      return;
+    }
+    const filePath = (input.input as { path?: unknown } | undefined)?.path;
+    if (typeof filePath !== 'string' || filePath.trim().length === 0) {
+      respond({ status: 'error', error: { message: 'path is required' } });
+      return;
+    }
+    if (!this.turnDeliverFile) {
+      respond({ status: 'error', error: { message: '当前轮次没有飞书发送通道' } });
+      return;
+    }
+    try {
+      const messageId = await this.turnDeliverFile(filePath);
+      getLogger().info(
+        `[${this.logTag}] delegate tool sent file path=${filePath} messageId=${messageId}`,
+      );
+      respond({ status: 'success', output: `已发送到飞书：${filePath}` });
+    } catch (err) {
+      const message = (err as Error).message;
+      getLogger().warn(`[${this.logTag}] delegate tool send failed path=${filePath}: ${message}`);
+      respond({ status: 'error', error: { message } });
+    }
   }
 
   /** 轮次结束清掉未结算的提问上下文（连接长驻，不能跨轮复用 requestId）。 */
@@ -485,8 +655,7 @@ export class CodebuddyAcpRunner extends BaseAcpRunner<CodebuddyAcpTranslator> {
     if (method === NotificationMethod.SESSION_UPDATE && isCodebuddyMetaNoise(params)) {
       return;
     }
-    const events = this.currentTranslator?.handleNotification(method, params) ?? [];
-    this.pushEvents(events);
+    this.dispatchNotification(method, params);
   }
 }
 

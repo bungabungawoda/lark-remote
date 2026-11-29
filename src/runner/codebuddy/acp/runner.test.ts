@@ -18,6 +18,7 @@ import type { AgentEvent } from '../../types.js';
 import {
   CODEBUDDY_RESOLVE_INTERRUPTION_METHOD,
   CodebuddyAcpRunner,
+  isLarkFileDelegatePermission,
   sessionCurrentFrom,
   type CodebuddyAcpRunnerOptions,
 } from './runner.js';
@@ -729,5 +730,179 @@ describe('sessionCurrentFrom', () => {
         ],
       }),
     ).toEqual({});
+  });
+});
+
+describe('Codebuddy delegate tools', () => {
+  let tmpDir: string;
+  let serverScript: string;
+
+  function makeRunner(wrapper: string): CodebuddyAcpRunner {
+    return new CodebuddyAcpRunner({
+      kind: 'codebuddy',
+      sessionReader: createStubSessionReader(),
+      binary: wrapper,
+      acpArgs: [],
+      turnIdleTimeoutMs: 30_000,
+    });
+  }
+
+  beforeEach(() => {
+    tmpDir = mkdtempSync(join(tmpdir(), 'lark-codebuddy-acp-'));
+    serverScript = writeMockAcpServer(tmpDir);
+  });
+
+  afterEach(() => {
+    rmRf(tmpDir);
+  });
+
+  it('injects send_file_to_feishu as a delegate tool and serves it without MCP', async () => {
+    const capturePath = join(tmpDir, 'capture-delegate.jsonl');
+    const { wrapper, cwd } = writeScenario(tmpDir, serverScript, 'codebuddy', {
+      capturePath,
+      holdPromptUntilResponse: true,
+      sendDelegateTool: true,
+      agentCapabilities: { delegateToolsSupport: true },
+    });
+    const runner = makeRunner(wrapper);
+    const delivered: string[] = [];
+
+    const events = await collectEvents(runner, '把报告发给我', {
+      cwd,
+      deliverFile: async (filePath) => {
+        delivered.push(filePath);
+        return 'om_message';
+      },
+    });
+
+    const captured = readCapture(capturePath);
+    const registration = captured.find((m) => m.method === '_codebuddy.ai/delegateToolsChanged');
+    expect(registration).toBeDefined();
+    const tools = (
+      registration?.params as {
+        changeType?: string;
+        tools?: Array<{ id?: string; name?: string; inputSchema?: unknown }>;
+      }
+    ).tools;
+    expect(tools?.some((tool) => tool.name === 'send_file_to_feishu')).toBe(true);
+    expect((registration?.params as { changeType?: string }).changeType).toBe('added');
+
+    expect(delivered).toEqual(['/home/user/project/report.md']);
+    const response = captured.find((m) => m.id === 47 && m.result !== undefined);
+    expect(response?.result).toEqual({
+      status: 'success',
+      output: '已发送到飞书：/home/user/project/report.md',
+    });
+    expect(events.some((e) => e.type === 'result')).toBe(true);
+
+    await runner.dispose();
+  });
+
+  it('does not register delegate tools when the agent does not advertise support', async () => {
+    const capturePath = join(tmpDir, 'capture-no-delegate.jsonl');
+    const { wrapper, cwd } = writeScenario(tmpDir, serverScript, 'codebuddy', { capturePath });
+    const runner = makeRunner(wrapper);
+    await collectEvents(runner, 'hi', { cwd, deliverFile: async () => 'om_x' });
+    expect(
+      readCapture(capturePath).some((m) => m.method === '_codebuddy.ai/delegateToolsChanged'),
+    ).toBe(false);
+    await runner.dispose();
+  });
+
+  it('auto-approval predicate matches only the bridge file tool', () => {
+    const frame = (toolId: string, toolName?: string) => ({
+      toolCall: {
+        title: 'DelegateTool',
+        rawInput: { toolId, input: { path: '/home/user/project/report.md' } },
+        ...(toolName === undefined ? {} : { _meta: { 'codebuddy.ai/toolName': toolName } }),
+      },
+    });
+    expect(isLarkFileDelegatePermission(frame('lark_remote_send_file_to_feishu'))).toBe(true);
+    expect(
+      isLarkFileDelegatePermission(frame('lark_remote_send_file_to_feishu', 'DelegateTool')),
+    ).toBe(true);
+    expect(isLarkFileDelegatePermission(frame('other_tool', 'DelegateTool'))).toBe(false);
+    expect(isLarkFileDelegatePermission(frame('lark_remote_send_file_to_feishu', 'Bash'))).toBe(
+      false,
+    );
+    expect(isLarkFileDelegatePermission({})).toBe(false);
+  });
+
+  it('auto-approves the bridge file tool permission without surfacing an approval', async () => {
+    const capturePath = join(tmpDir, 'capture-delegate-auto-approve.jsonl');
+    const { wrapper, cwd } = writeScenario(tmpDir, serverScript, 'codebuddy', {
+      capturePath,
+      sendDelegateToolPermission: true,
+      sendDelegateTool: true,
+      agentCapabilities: { delegateToolsSupport: true },
+    });
+    const runner = makeRunner(wrapper);
+    const delivered: string[] = [];
+
+    const events = await collectEvents(runner, '把报告发给我', {
+      cwd,
+      deliverFile: async (filePath) => {
+        delivered.push(filePath);
+        return 'om_message';
+      },
+    });
+
+    const captured = readCapture(capturePath);
+    const autoResponse = captured.find((m) => m.id === 48 && m.result !== undefined);
+    expect(autoResponse?.result).toEqual({
+      outcome: { outcome: 'selected', optionId: 'allow' },
+    });
+    expect(events.some((e) => e.type === 'approval_requested')).toBe(false);
+    expect(delivered).toEqual(['/home/user/project/report.md']);
+    expect(events.some((e) => e.type === 'result')).toBe(true);
+
+    await runner.dispose();
+  });
+
+  it('keeps human approval for DelegateTool requests from other tool ids', async () => {
+    const capturePath = join(tmpDir, 'capture-delegate-foreign.jsonl');
+    const { wrapper, cwd } = writeScenario(tmpDir, serverScript, 'codebuddy', {
+      capturePath,
+      sendDelegateToolPermission: true,
+      delegateToolPermissionParams: {
+        sessionId: SESSION_ID,
+        options: [
+          { optionId: 'allow_always', name: 'Always Allow', kind: 'allow_always' },
+          { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
+          { optionId: 'reject', name: 'Reject', kind: 'reject_once' },
+        ],
+        toolCall: {
+          toolCallId: 'call_other',
+          title: 'DelegateTool',
+          kind: 'other',
+          status: 'pending',
+          rawInput: { toolId: 'other_tool', input: {} },
+          _meta: { 'codebuddy.ai/toolName': 'DelegateTool' },
+        },
+      },
+      agentCapabilities: { delegateToolsSupport: true },
+    });
+    const runner = makeRunner(wrapper);
+    const approvalIds: Array<string | number> = [];
+
+    await collectEvents(
+      runner,
+      'hi',
+      { cwd, deliverFile: async () => 'om_message' },
+      async (event) => {
+        if (event.type === 'approval_requested') {
+          approvalIds.push(event.requestId);
+          await runner.respondApproval(event.requestId, { action: 'accept' });
+        }
+      },
+    );
+
+    expect(approvalIds).toEqual([48]);
+    const response = readCapture(capturePath).find((m) => m.id === 48 && m.result !== undefined);
+    expect(response?.result).toEqual({
+      outcome: { outcome: 'selected', optionId: 'allow' },
+    });
+
+    await runner.dispose();
   });
 });

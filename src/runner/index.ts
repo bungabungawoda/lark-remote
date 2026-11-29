@@ -41,6 +41,8 @@ export type {
   FinalAnswerEvent,
   NoticeEvent,
   SessionInfoEvent,
+  SpawnOptions,
+  SpawnAttachment,
   ToolHint,
   ApprovalView,
   ApprovalRequestedEvent,

@@ -606,6 +606,9 @@ describe('OpencodeAcpRunner', () => {
       clientCapabilities: {
         fs: { readTextFile: false, writeTextFile: false },
         terminal: false,
+        elicitation: { form: {} },
+        session: { compaction: {} },
+        _meta: { 'opencode/child-session-updates': true },
       },
     });
 
@@ -679,5 +682,246 @@ describe('OpencodeAcpRunner', () => {
     // 对外契约不变；构造本身不 spawn、不轮询日志。
     expect(runner.getUsageAuthority()).toBe('jsonl');
     expect(runner.usesLiveResultEvents()).toBe(true);
+  });
+
+  it('surfaces elicitation form questions and encodes answers as q0..qn', async () => {
+    const capturePath = join(tmpDir, 'capture-elicitation.jsonl');
+    const { wrapper, cwd } = writeScenario(tmpDir, serverScript, 'opencode', {
+      sendElicitation: true,
+      holdPromptUntilResponse: true,
+      capturePath,
+    });
+    const runner = makeRunner(wrapper);
+
+    const events = await collectEvents(runner, 'ask me', { cwd }, async (ev) => {
+      if (ev.type === 'approval_requested' && ev.kind === 'question') {
+        expect(ev.view.questions).toHaveLength(2);
+        expect(ev.view.questions?.[1]?.multiSelect).toBe(true);
+        await runner.respondApproval(ev.requestId, {
+          action: 'answer',
+          answers: { Setup: 'PostgreSQL', Frameworks: ['React'] },
+        });
+      }
+    });
+
+    expect(events.some((e) => e.type === 'approval_requested')).toBe(true);
+    const frame = readCapture(capturePath).find((m) => m.id === 44 && m.result !== undefined);
+    expect(frame?.result).toEqual({
+      action: 'accept',
+      content: { q0: 'PostgreSQL', q1: ['React'] },
+    });
+
+    await runner.dispose();
+  });
+
+  it('embeds inbound images as native prompt blocks when promptCapabilities.image is advertised', async () => {
+    const capturePath = join(tmpDir, 'capture-image.jsonl');
+    const { wrapper, cwd } = writeScenario(tmpDir, serverScript, 'opencode', {
+      capturePath,
+      agentCapabilities: {
+        promptCapabilities: { image: true, embeddedContext: true },
+      },
+    });
+    const imagePath = join(cwd, 'photo.png');
+    writeFileSync(imagePath, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+    const runner = makeRunner(wrapper);
+
+    await collectEvents(runner, '看这张图', {
+      cwd,
+      attachments: [{ path: imagePath, kind: 'image' }],
+    });
+
+    const prompt = readCapture(capturePath).find((m) => m.method === 'session/prompt');
+    const blocks = (prompt?.params as { prompt?: Array<Record<string, unknown>> }).prompt ?? [];
+    expect(blocks).toHaveLength(2);
+    expect(blocks[0]).toEqual({ type: 'text', text: '看这张图' });
+    expect(blocks[1]).toEqual({
+      type: 'image',
+      mimeType: 'image/png',
+      data: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).toString('base64'),
+    });
+
+    await runner.dispose();
+  });
+
+  it('keeps attachments text-only when the agent does not advertise image prompts', async () => {
+    const capturePath = join(tmpDir, 'capture-image-off.jsonl');
+    const { wrapper, cwd } = writeScenario(tmpDir, serverScript, 'opencode', { capturePath });
+    const imagePath = join(cwd, 'photo.png');
+    writeFileSync(imagePath, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+    const runner = makeRunner(wrapper);
+
+    await collectEvents(runner, '看这张图', {
+      cwd,
+      attachments: [{ path: imagePath, kind: 'image' }],
+    });
+
+    const prompt = readCapture(capturePath).find((m) => m.method === 'session/prompt');
+    expect((prompt?.params as { prompt?: unknown[] }).prompt).toEqual([
+      { type: 'text', text: '看这张图' },
+    ]);
+
+    await runner.dispose();
+  });
+
+  it('passes non-image attachments as resource links when embeddedContext is advertised', async () => {
+    const capturePath = join(tmpDir, 'capture-resource-link.jsonl');
+    const { wrapper, cwd } = writeScenario(tmpDir, serverScript, 'opencode', {
+      capturePath,
+      agentCapabilities: { promptCapabilities: { image: true, embeddedContext: true } },
+    });
+    const videoPath = join(cwd, 'clip.mp4');
+    writeFileSync(videoPath, Buffer.from('placeholder'));
+    const runner = makeRunner(wrapper);
+
+    await collectEvents(runner, '看这个视频', {
+      cwd,
+      attachments: [{ path: videoPath, kind: 'video' }],
+    });
+
+    const prompt = readCapture(capturePath).find((m) => m.method === 'session/prompt');
+    const blocks = (prompt?.params as { prompt?: Array<Record<string, unknown>> }).prompt ?? [];
+    expect(blocks).toEqual([
+      { type: 'text', text: '看这个视频' },
+      { type: 'resource_link', uri: `file://${videoPath}`, name: 'clip.mp4' },
+    ]);
+
+    await runner.dispose();
+  });
+
+  it('captures advertised session capabilities', async () => {
+    const { wrapper, cwd } = writeScenario(tmpDir, serverScript, 'opencode', {
+      agentCapabilities: {
+        sessionCapabilities: {
+          list: {},
+          resume: {},
+          close: {},
+          delete: {},
+          fork: {},
+          additionalDirectories: {},
+        },
+        promptCapabilities: { image: true },
+      },
+    });
+    const runner = makeRunner(wrapper);
+
+    await runner.ensureCapabilities(cwd);
+    expect(runner.getCapabilities().session.fork).toBe(true);
+    expect(runner.getCapabilities().promptImage).toBe(true);
+    await runner.dispose();
+  });
+
+  it('passes configured additionalDirectories only when the agent advertises the capability', async () => {
+    const capturePath = join(tmpDir, 'capture-roots.jsonl');
+    const { wrapper, cwd } = writeScenario(tmpDir, serverScript, 'opencode', {
+      capturePath,
+      agentCapabilities: { sessionCapabilities: { additionalDirectories: {} } },
+    });
+    const runner = makeRunner(wrapper, { additionalDirectories: ['/home/user/shared'] });
+    await collectEvents(runner, 'go', { cwd });
+    const newReq = readCapture(capturePath).find((m) => m.method === 'session/new');
+    expect((newReq?.params as { additionalDirectories?: string[] }).additionalDirectories).toEqual([
+      '/home/user/shared',
+    ]);
+    await runner.dispose();
+
+    const secondDir = mkdtempSync(join(tmpdir(), 'lark-opencode-roots-'));
+    try {
+      const secondScript = writeMockAcpServer(secondDir);
+      const secondCapture = join(secondDir, 'capture.jsonl');
+      const scenario = writeScenario(secondDir, secondScript, 'opencode', {
+        capturePath: secondCapture,
+      });
+      const noCapsRunner = makeRunner(scenario.wrapper, {
+        additionalDirectories: ['/home/user/shared'],
+      });
+      await collectEvents(noCapsRunner, 'go', { cwd: scenario.cwd });
+      const request = readCapture(secondCapture).find((m) => m.method === 'session/new');
+      expect(
+        (request?.params as { additionalDirectories?: string[] }).additionalDirectories,
+      ).toBeUndefined();
+      await noCapsRunner.dispose();
+    } finally {
+      rmRf(secondDir);
+    }
+  });
+
+  it('keeps advertised commands/config and renders compaction + child session updates', async () => {
+    const { wrapper, cwd } = writeScenario(tmpDir, serverScript, 'opencode', {
+      // Real opencode emits these right after session/new, before the prompt.
+      prePromptNotifications: [
+        {
+          method: 'session/update',
+          params: {
+            sessionId: SESSION_ID,
+            update: {
+              sessionUpdate: 'available_commands_update',
+              availableCommands: [{ name: 'review', description: 'review changes' }],
+            },
+          },
+        },
+        {
+          method: 'session/update',
+          params: {
+            sessionId: SESSION_ID,
+            update: {
+              sessionUpdate: 'config_option_update',
+              configOptions: [{ id: 'model', currentValue: 'x/y' }],
+            },
+          },
+        },
+      ],
+      notifications: [
+        {
+          method: 'session/update',
+          params: {
+            sessionId: SESSION_ID,
+            update: {
+              sessionUpdate: 'compaction_update',
+              status: 'completed',
+              summary: [{ type: 'text', text: 'saved 4 turns' }],
+            },
+          },
+        },
+        {
+          method: 'opencode/session/child_update',
+          params: {
+            rootSessionId: SESSION_ID,
+            childSessionId: 'child-1',
+            title: 'Explorer',
+            update: {
+              type: 'update',
+              update: {
+                sessionUpdate: 'tool_call',
+                toolCallId: 'tc-1',
+                title: 'read file',
+                kind: 'read',
+                status: 'in_progress',
+                rawInput: { filePath: '/home/user/project/a.ts' },
+              },
+            },
+          },
+        },
+      ],
+    });
+    const runner = makeRunner(wrapper);
+
+    const events = await collectEvents(runner, 'go', { cwd });
+    expect(runner.getAdvertisedCommands().map((c) => c.name)).toEqual(['review']);
+    expect(runner.getConfigOptions()).toEqual([{ id: 'model', currentValue: 'x/y' }]);
+    const compactionNotice = events.find((e) => e.type === 'notice' && e.code === 'compaction');
+    expect(compactionNotice?.type === 'notice' ? compactionNotice.text : '').toContain(
+      '上下文压缩完成：saved 4 turns',
+    );
+    expect(compactionNotice?.type === 'notice' ? compactionNotice.text : '').not.toContain(
+      '[object Object]',
+    );
+    expect(events.some((e) => e.type === 'notice' && e.text.includes('Explorer'))).toBe(true);
+    const toolUse = events
+      .flatMap((e) => (e.type === 'assistant' ? e.message.content : []))
+      .find((c) => c.type === 'tool_use' && c.id === 'child-1:tc-1');
+    expect(toolUse).toBeDefined();
+
+    await runner.dispose();
   });
 });

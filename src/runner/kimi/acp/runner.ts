@@ -93,6 +93,8 @@ interface KimiAcpRunnerOptions {
   thinkingEffort?: string;
   /** Kimi permission mode (user-facing: manual/auto/yolo). */
   permissionMode?: 'manual' | 'auto' | 'yolo';
+  /** Extra roots the agent may access (advertised via sessionCapabilities). */
+  additionalDirectories?: string[];
 }
 
 /** §5.2: compaction 等待的默认沉默超时（10 分钟，独立于 turn idle 默认 30 分钟）。 */
@@ -388,12 +390,21 @@ export class KimiAcpRunner extends BaseAcpRunner<KimiAcpTranslator> {
           elicitation: { form: {} },
         },
       },
+      onConnected: (result) => {
+        this.captureInitializeResult(result);
+        const version = (result as { agentInfo?: { version?: string } } | undefined)?.agentInfo
+          ?.version;
+        if (version) {
+          getLogger().info(`[kimi-acp-runner] connected to Kimi ${version}`);
+        }
+      },
     };
     super(
       {
         kind: opts.kind,
         sessionReader: opts.sessionReader,
         turnIdleTimeoutMs: opts.turnIdleTimeoutMs,
+        additionalDirectories: opts.additionalDirectories,
       },
       new ConnectionManager(managerOpts),
     );
@@ -721,8 +732,7 @@ export class KimiAcpRunner extends BaseAcpRunner<KimiAcpTranslator> {
     if (method === NotificationMethod.SESSION_UPDATE && this.filterBashNotifications(params)) {
       return;
     }
-    const events = this.currentTranslator?.handleNotification(method, params) ?? [];
-    this.pushEvents(events);
+    this.dispatchNotification(method, params);
   }
 
   /**
