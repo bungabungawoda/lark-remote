@@ -110,7 +110,7 @@ Qoder 1.1.98 also supports:
 - **Image prompts**: inbound attachments are sent as ACP `image` content blocks.
 - **`/compact` and `/stop`**: compaction writes a `compact_boundary` to the session jsonl; stop returns `interrupted`, and later turns continue normally.
 
-The CLI supports client-initiated session lifecycle operations such as `session/fork`, `session/close`, and `session/delete`, but the bridge does not expose commands for them or call these APIs proactively.
+The CLI supports the client-initiated `session/fork` → `session/close` → `session/delete` lifecycle; a forked session does not appear in later `session/list` output. The bridge does not expose commands for these operations or call them proactively; confirm the intended interaction before adding support.
 
 The done card's usage area carries no cost: the Cost line (USD and credits forms) has been fully removed; `total_cost_usd` / `total_credits` from result events are neither captured nor rendered. Qoder's result carries no token breakdown (fields always 0, verified 2026-11-05) and its ACP `usage_update` does not arrive per turn (verified 2026-11-07), so its usage area may be empty.
 
