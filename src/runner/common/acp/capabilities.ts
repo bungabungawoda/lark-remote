@@ -2,8 +2,8 @@
  * ACP agent capability snapshot (initialize result → typed, gated).
  *
  * Why a separate module: optional wire features (image prompt blocks,
- * additionalDirectories, CodeBuddy delegate tools) and agent-advertised
- * commands must be gated by what the server actually advertised in
+ * additionalDirectories) and agent-advertised commands must be gated by what
+ * the server actually advertised in
  * `initialize`. Calling an unadvertised method either hangs or returns -32601.
  * Parsing the raw result once keeps that decision in one place and lets tests
  * pin the shape. Client-initiated session lifecycle/auth flags are still
@@ -14,7 +14,6 @@
  *                   additionalDirectories}, promptCapabilities.image
  *   opencode 2.4.2  same session set + promptCapabilities.image,
  *                   `_meta['opencode/child-session-updates']`
- *   codebuddy 2.187 delegateToolsSupport:true
  * Unknown/absent flags are false (fail closed).
  */
 
@@ -31,7 +30,6 @@ export interface AcpAgentCapabilities {
   mcpHttp: boolean;
   mcpSse: boolean;
   authLogout: boolean;
-  delegateTools: boolean;
   childSessionUpdates: boolean;
   /** Raw advertised object, for logging / future flags without a parser edit. */
   raw?: Record<string, unknown>;
@@ -53,7 +51,6 @@ export const EMPTY_ACP_AGENT_CAPABILITIES: AcpAgentCapabilities = {
   mcpHttp: false,
   mcpSse: false,
   authLogout: false,
-  delegateTools: false,
   childSessionUpdates: false,
 };
 
@@ -95,7 +92,6 @@ export function parseAgentCapabilities(init: unknown): AcpAgentCapabilities {
     mcpHttp: asBool(mcp.http),
     mcpSse: asBool(mcp.sse),
     authLogout: auth.logout !== undefined,
-    delegateTools: asBool(caps.delegateToolsSupport),
     childSessionUpdates: asBool(meta['opencode/child-session-updates']),
     raw: caps,
   };
@@ -109,7 +105,6 @@ export function describeAgentCapabilities(caps: AcpAgentCapabilities): string {
     caps.promptImage ? 'image' : undefined,
     caps.promptAudio ? 'audio' : undefined,
     caps.promptEmbeddedContext ? 'embedded' : undefined,
-    caps.delegateTools ? 'delegateTools' : undefined,
     caps.childSessionUpdates ? 'childSessions' : undefined,
     caps.authLogout ? 'logout' : undefined,
   ].filter((flag): flag is string => flag !== undefined);

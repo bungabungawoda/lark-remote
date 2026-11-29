@@ -71,14 +71,6 @@ export interface MockAcpScenarioOpts {
   failNewTimes?: number;
   /** Advertised agentCapabilities (omit to mimic a server that declares none). */
   agentCapabilities?: Record<string, unknown>;
-  /** (codebuddy) Send a `_codebuddy.ai/delegateTool` request during the prompt. */
-  sendDelegateTool?: boolean;
-  /** (codebuddy) Delegate tool request params. */
-  delegateToolParams?: unknown;
-  /** (codebuddy) Send a DelegateTool permission request before the delegate tool call. */
-  sendDelegateToolPermission?: boolean;
-  /** (codebuddy) Override DelegateTool permission params (foreign-tool tests). */
-  delegateToolPermissionParams?: unknown;
   /** Notifications emitted immediately after session/new (before session/prompt). */
   prePromptNotifications?: Array<{ method: string; params: unknown }>;
 }
@@ -401,51 +393,6 @@ rl.on('line', (line) => {
       }, delay);
       delay += 60;
     }
-    if (config.sendDelegateToolPermission) {
-      setTimeout(() => {
-        send({
-          jsonrpc: '2.0', id: 48, method: 'session/request_permission',
-          params: config.delegateToolPermissionParams ?? {
-            sessionId: config.sessionId,
-            options: [
-              { optionId: 'allow_always', name: 'Always Allow', kind: 'allow_always' },
-              { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
-              { optionId: 'reject', name: 'Reject', kind: 'reject_once' },
-            ],
-            toolCall: {
-              toolCallId: 'call_delegate',
-              title: 'DelegateTool',
-              kind: 'other',
-              status: 'pending',
-              rawInput: {
-                toolId: 'lark_remote_send_file_to_feishu',
-                input: { path: '/home/user/project/report.md' },
-              },
-              _meta: { 'codebuddy.ai/toolName': 'DelegateTool' },
-            },
-          },
-        });
-      }, delay);
-      delay += 60;
-    }
-    if (config.sendDelegateTool) {
-      setTimeout(() => {
-        send({
-          jsonrpc: '2.0',
-          id: 47,
-          method: '_codebuddy.ai/delegateTool',
-          params:
-            config.delegateToolParams ?? {
-              sessionId: config.sessionId,
-              toolCallId: 'call_delegate',
-              toolId: 'lark_remote_send_file_to_feishu',
-              input: { path: '/home/user/project/report.md' },
-              timeout: 30000,
-            },
-        });
-      }, delay);
-      delay += 60;
-    }
     if (config.sendFsWrite) {
       setTimeout(() => {
         send({
@@ -553,10 +500,6 @@ export function writeScenario(
       failNewTimes: opts.failNewTimes ?? 0,
       resumeOmitsSessionId: opts.resumeOmitsSessionId ?? false,
       agentCapabilities: opts.agentCapabilities ?? null,
-      sendDelegateTool: opts.sendDelegateTool ?? false,
-      delegateToolParams: opts.delegateToolParams ?? null,
-      sendDelegateToolPermission: opts.sendDelegateToolPermission ?? false,
-      delegateToolPermissionParams: opts.delegateToolPermissionParams ?? null,
       prePromptNotifications: opts.prePromptNotifications ?? [],
       kimiApprovalShape: protocol === 'kimi',
       agentName:
@@ -605,7 +548,7 @@ export function writeScenario(
 export async function collectEvents(
   runner: Runner,
   message: string,
-  opts: Pick<SpawnOptions, 'cwd' | 'sessionId' | 'attachments' | 'deliverFile'>,
+  opts: Pick<SpawnOptions, 'cwd' | 'sessionId' | 'attachments'>,
   onEvent?: (ev: AgentEvent) => Promise<void>,
 ): Promise<AgentEvent[]> {
   const events: AgentEvent[] = [];

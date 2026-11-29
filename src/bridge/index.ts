@@ -2119,7 +2119,6 @@ export class Bridge {
 
     // Extract agent-specific options from config
     const agentOpts = this.getAgentRunOptions(agentKind);
-    const chatId = ctx.chatId;
     const runOpts = {
       cwd,
       sessionId,
@@ -2127,8 +2126,6 @@ export class Bridge {
       ...(ctx.turnAttachments && ctx.turnAttachments.length > 0
         ? { attachments: ctx.turnAttachments }
         : {}),
-      // Per-run Feishu delivery capability (CodeBuddy send_file_to_feishu).
-      deliverFile: (filePath: string) => this.connector.sendFile(chatId, filePath),
     };
     // Track whether system.init has been received for this run.
     // Claude CLI --resume emits a stale result (from the previous turn)

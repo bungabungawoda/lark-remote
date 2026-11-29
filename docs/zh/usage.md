@@ -118,7 +118,6 @@ CodeBuddy 以官方 ACP 模式接入（`codebuddy --acp`，stdio 上的 JSON-RPC
 - **交互式提问（`AskUserQuestion`）**：ACP initialize 声明 `clientCapabilities._meta['codebuddy.ai'].question=true` 后，模型可调用 CodeBuddy 内置的 `AskUserQuestion`。2.181 的实际通道是工具审批 `session/request_permission`（题目在 `toolCall.rawInput.questions`）加 `_codebuddy.ai/resolveInterruption` 回传答案；题目广播只发给 CodeBuddy Web UI，stdio 连接收不到。飞书 run 卡渲染选项卡（选项 / Other 自定义答案 / 多选提交 / 跳过回答），答案按 `q_0…q_n` 回传，跳过或超时按 skip 处理。
 - `agents.codebuddy.thinkingLevel`：思考档位（ACP `thought_level`），可选 `enabled`（默认）/ `disabled` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max`；留空 = 不下发。
 - `agents.codebuddy.sandbox`：命令沙箱（ACP `sandbox`），`true` = Bash 跑在 sandbox-cli 隔离层；留空 = 不下发（跟随 CodeBuddy 默认 false）。
-- **自定义工具注入**：CodeBuddy 的 `initialize` 声明 `delegateToolsSupport=true` 时，lark-remote 在每条新连接上注册 `send_file_to_feishu`（`_codebuddy.ai/delegateToolsChanged`），agent 通过 `_codebuddy.ai/delegateTool` 回调把本地文件发到当前飞书私聊。这条通道不需要 MCP，也不暴露任意 shell；工具只接受一个本地文件路径。
 - `agents.codebuddy.acp.binary` / `requestTimeoutMs` / `idleTtlMs` / `turnIdleTimeoutMinutes`：连接参数，同 kimi/opencode 的 acp 子配置口径。
 - ACP 子进程固定以 `--acp --serve --port 0` 启动：CodeBuddy CLI 在 ACP 模式下仍会起一个本地 HTTP 服务，默认端口写死（CLI 2.181.0 实测 50403）。WorkBuddy 桌面端等其它 CodeBuddy 实例占着该端口时，进程直接 `EADDRINUSE` 退出——模型目录拿不到（`/config` 列表停在旧快照），会话也起不来。`--port 0` 让 CLI 自动分配，ACP 仍走 stdio。
 - `agents.codebuddy.env`：透传给 ACP 子进程的环境变量。区域由 `CODEBUDDY_INTERNET_ENVIRONMENT` 决定：中国版 `internal`，海外版 `external`。显式配置优先（`/config` 的「区域」字段可直接选 auto / internal / external，保存后写回该键）；不配时先读宿主已声明的区域——V3 产品配置（`ACC_PRODUCT_CONFIG_PATH` / `ACC_PRODUCT_CONFIG_V3` 的 `networkEnvironment`，缺失时看 endpoint 域名）优先于进程环境变量 `CODEBUDDY_INTERNET_ENVIRONMENT`（CLI 最终 endpoint 由 V3 裁决）。两者都没有时读 WorkBuddy 桌面端落盘的 V3 产品配置缓存（`~/.workbuddy/cache/acc-product-config-v3-*.json` 的 `networkEnvironment`，按 mtime 取最新）——从普通终端启动 lark-remote 时拿不到 WorkBuddy 注入给子进程的产品配置，这一步补上缺失的声明。命中即定区、只探一次目录；宿主完全没有声明时才用两个区域各跑一次目录探针，拿 `~/.codebuddy/settings.json` 的当前模型做唯一匹配。两种判据都得不出结论时保持宿主环境，不擅自接管。判定结果同时作用于 ACP 会话与 `/config` 的模型目录。每条消息开跑前会等判定完成（有超时上限，超时按宿主环境继续），所以刚启动就发消息也不会打错端点；上游返回 401 或未登录的认证错误后判定结果作废、旧会话与连接清除，随即在进程内重新判定（带冷却窗口，避免上游持续失败时反复探测），重新登录后无需重启。配置里的模型若已不属于当前账号，会自动换成账号清单内的模型。除交互式登录本身外没有需要手动执行的步骤。
@@ -301,15 +300,10 @@ lark-remote 运行期间会**阻止系统自动休眠**，以免远程连接不�
 ACP agent（kimi / opencode / codebuddy / qoder）的 `initialize` 能力由 runner
 读取后按声明使用，不提供用户命令。图片/嵌入上下文按声明下发；agent 通告的斜杠
 命令（如 opencode 的 `/review`）直接发送时由桥白名单转发，未通告的命令仍按
-未知命令处理。接入原则：服务端发起的交互（审批、提问、委托工具、状态通知）
-直接支持；需要桥主动发起的操作（会话分叉/关闭/删除、认证）默认不实现、不
-暴露，是否支持先和用户确认。
-
-CodeBuddy 在声明 `delegateToolsSupport` 时会自动获得一个
-`send_file_to_feishu` 工具：agent 可以直接把报告、截图等本地文件发到当前
-飞书私聊，不需要配置 MCP。该工具的权限请求自动放行，其他工具仍按 CodeBuddy
-权限模式走审批卡。图片附件在 agent 声明 `promptCapabilities.image`
-时以原生图片块下发，其余附件在声明 `embeddedContext` 时以资源链接下发。
+未知命令处理。接入原则：服务端发起的交互（审批、提问、状态通知）直接支持；
+需要桥主动发起的操作（会话分叉/关闭/删除、认证）默认不实现、不暴露，是否
+支持先和用户确认。图片附件在 agent 声明 `promptCapabilities.image` 时以原生
+图片块下发，其余附件在声明 `embeddedContext` 时以资源链接下发。
 
 #### `/config`：配置卡片
 

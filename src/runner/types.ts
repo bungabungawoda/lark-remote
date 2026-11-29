@@ -585,12 +585,6 @@ export interface SpawnOptions {
    * other runner keeps relying on the `<attachments>` text block.
    */
   attachments?: SpawnAttachment[];
-  /**
-   * Deliver a local file to the user's Feishu chat. Injected per run by the
-   * bridge; enables the CodeBuddy `send_file_to_feishu` delegate tool without
-   * giving the runner any connector/session state.
-   */
-  deliverFile?: (filePath: string) => Promise<string>;
 }
 
 export interface SpawnAttachment {

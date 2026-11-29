@@ -99,8 +99,6 @@ export abstract class BaseAcpRunner<
   protected advertisedCommands: readonly AvailableCommand[] = [];
   /** Latest agent config snapshot (config_option_update). */
   protected configOptions: readonly unknown[] | undefined;
-  /** Per-turn file delivery capability (CodeBuddy delegate tool). */
-  protected turnDeliverFile?: (filePath: string) => Promise<string>;
 
   /** Pending approval requests: requestId → kind + view + options. */
   protected pendingApprovals = new Map<number | string, AcpPendingApproval>();
@@ -373,7 +371,6 @@ export abstract class BaseAcpRunner<
     this.promptSettled = false;
     this.promptSent = false;
     this.activeSessionId = null;
-    this.turnDeliverFile = undefined;
     // 未答的审批随轮次一起作废：连接是按工作区长驻的，请求 id 会从 1 重新
     // 计数，留着旧条目等于让下一轮的迟到的卡片点击回信到一条无关请求上。
     this.pendingApprovals.clear();
@@ -649,7 +646,6 @@ export abstract class BaseAcpRunner<
    */
   protected async setupTurn(message: string, opts: SpawnOptions): Promise<void> {
     this.authFailureCwd = opts.cwd;
-    this.turnDeliverFile = opts.deliverFile;
     // 本轮回调归属锚点（代际 + client）由 acquireForTurn 捕获：旧轮迟到的
     // prompt 结果/通知在新轮开始时 stopRequested 已被重置，只有这对值能识别它。
     const { anchor, client } = await this.openTurnConnection(opts);
@@ -717,7 +713,6 @@ export abstract class BaseAcpRunner<
    */
   async *runCompact(_message: string, opts: SpawnOptions): AsyncGenerator<AgentEvent> {
     this.authFailureCwd = opts.cwd;
-    this.turnDeliverFile = opts.deliverFile;
     yield* this.executeTurn(opts, async () => {
       // 同 setupTurn：acquireForTurn 捕获代际锚点，installTurnHooks 守卫 dispatch。
       const { client } = await this.openTurnConnection(opts);
@@ -770,11 +765,7 @@ export abstract class BaseAcpRunner<
   /** After the connection is acquired per turn (kimi: record active cwd). */
   protected onConnectionAcquired(_opts: SpawnOptions): void {}
 
-  /**
-   * After the turn hooks are installed and before session setup. Used for
-   * connection-scoped registration that must precede the first prompt
-   * (CodeBuddy delegate tools).
-   */
+  /** After the turn hooks are installed and before session setup. */
   protected async onClientReady(_client: JsonRpcClient, _opts: SpawnOptions): Promise<void> {}
 
   /** When the ACP connection drops (kimi: kill live terminals). */
