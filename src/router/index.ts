@@ -130,7 +130,7 @@ function findMergedCommandTail(message: string): string | null {
  * resume.use  — set sessionId + agent for correct reader routing
  * help.*      — read-only help commands
  * order.delete — delete order only
- * order.exec is intercepted by index.ts at the enqueue boundary
+ * order.exec is intercepted by message-handlers.ts at the enqueue boundary
  * (resolveOrderExecForQueue → router.handle), never reaching this dispatcher.
  */
 export function isImmediateAction(cmd: string): boolean {
@@ -271,7 +271,7 @@ const APPROVAL_ACTION_SPECS: Record<string, ApprovalActionSpec> = {
 
 // ===========================================================================
 // 命令名单单一事实源
-// 直返语义（cardAction 同步返回 toast 给飞书回调，index.ts 控制层据此不经
+// 直返语义（cardAction 同步返回 toast 给飞书回调，message-handlers.ts 控制层据此不经
 // 队列直接处理）与即时语义（绕串行队列 enqueueImmediate，§9.6）正交，两个
 // 独立清单只共享审批命令名来源（APPROVAL_ACTION_SPECS keys）——历史上同一
 // 份知识四份拷贝曾两次漂移（order.textInput 漏 immediate、answer 家族漏直返）。
@@ -282,7 +282,7 @@ export const APPROVAL_ACTION_CMDS: readonly string[] = Object.keys(APPROVAL_ACTI
 
 /**
  * 直返命令：点击后同步返回 toast / card 给飞书回调，不经队列。
- * index.ts 控制层直返清单的唯一来源（勿在别处复制名单）。
+ * message-handlers.ts 控制层直返清单的唯一来源（勿在别处复制名单）。
  */
 export const DIRECT_RETURN_CMDS: ReadonlySet<string> = new Set([
   'queue.input',
@@ -346,12 +346,12 @@ const IMMEDIATE_ACTION_CMDS: ReadonlySet<string> = new Set([
 /**
  * 会话 / cwd / agent 变更类卡片动作（单源）。这些动作会改写 sessionStore 的
  * sessionId / cwd / defaultAgent，必须与入站装配器的 700ms 静默窗口定序：
- * 控制层（index.ts）在执行它们之前先 flush 该 user/chat 的装配窗口，保证窗口内
+ * 控制层（message-handlers.ts）在执行它们之前先 flush 该 user/chat 的装配窗口，保证窗口内
  * 先到的文本消息在本动作之前 commit（绑定动作前的旧状态）。否则窗口内消息会
  * 漂移到动作之后的新状态（输入「重新构建」后立即点「新会话」，
  * 消息落到新会话）。
  *
- * 文本命令（/new、/cd、/resume、/config）已由 index.ts 命令分支先 flush，
+ * 文本命令（/new、/cd、/resume、/config）已由 message-handlers.ts 命令分支先 flush，
  * 不在此列——只有卡片动作绕过了该分支。
  */
 export const SESSION_MUTATING_ACTION_CMDS: ReadonlySet<string> = new Set([
@@ -675,7 +675,7 @@ export class CommandRouter {
   ): Promise<CommandResult | null> {
     const trimmed = message.trim();
     // 双保险：任何调用点都必须先剥离结构占位符，再判命令前缀
-    //（index.ts 传 allowCommandPrefix = rawContentType === 'text'，但那层不是唯一入口）。
+    //（message-handlers.ts 传 allowCommandPrefix = rawContentType === 'text'，但那层不是唯一入口）。
     const guard = stripPlaceholders(trimmed);
     // 默认 true：order.exec 等既有内部调用点传的是用户已确认的指令文本，
     // 且剥离后无占位符 —— 默认放行不改变它们的语义（见 command-guard.test.ts）。
@@ -688,7 +688,7 @@ export class CommandRouter {
     );
 
     // 复制分身流程活跃期：一切消息（含命令）交给 clone 状态机处理，
-    // 不转发 coding agent、不进命令分发（index.ts 已在入队前拦截，这里
+    // 不转发 coding agent、不进命令分发（message-handlers.ts 已在入队前拦截，这里
     // 兜住 order.exec 等其他 router.handle 入口）。
     if (this.cloneSession?.isActive()) {
       await this.cloneSession.handleMessage(trimmed, ctx);

@@ -59,7 +59,7 @@ flowchart TD
 | `src/card/run-card-session.ts` | controller-ready、producer-release、stream-done 生命周期 |
 | `src/bridge/index.ts`          | active run、看门狗、session 同步、故障降级               |
 | `src/connector/index.ts`       | `streamCard()` 与 `updateCard()` SDK 边界                |
-| `src/index.ts`                 | 消息入口与 stop control lane 分流                        |
+| `src/message-handlers.ts`      | 消息入口与 stop control lane 分流                        |
 
 ## 4. RunState
 

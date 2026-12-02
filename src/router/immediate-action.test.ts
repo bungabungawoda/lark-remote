@@ -14,7 +14,7 @@ import { isImmediateAction, DIRECT_RETURN_CMDS, SESSION_MUTATING_ACTION_CMDS } f
  *
  * Non-immediate actions (return false):
  * - order.exec: WORK operation that calls forwardToClaude to spawn claude
- *   （index.ts 在 enqueue 边界拦截，不经本分发器，故不在此断言）
+ *   （message-handlers.ts 在 enqueue 边界拦截，不经本分发器，故不在此断言）
  * - Other regular user messages (non-cardAction)
  */
 
@@ -108,7 +108,7 @@ describe('isImmediateAction (§9.19)', () => {
  * SESSION_MUTATING_ACTION_CMDS 单源（定序修复）。
  *
  * 这些卡片动作会改写 sessionStore 的 sessionId / cwd / defaultAgent，控制层
- * （index.ts）执行它们之前必须先 flush 入站装配窗口，否则 700ms 窗口内先到的
+ * （message-handlers.ts）执行它们之前必须先 flush 入站装配窗口，否则 700ms 窗口内先到的
  * 文本消息会漂移到动作之后的新状态。每个成员都必须绕过装配器（immediate 或
  * direct-return），否则它根本不在「卡片动作」路径上，列进来是死代码。
  */

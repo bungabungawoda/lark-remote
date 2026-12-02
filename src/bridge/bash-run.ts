@@ -80,7 +80,7 @@ export class BashRunLifecycle {
     getLogger().info(`[lark-remote] executeBash proceeding cwd=${cwd}`);
 
     // `!` commands bypass the serial queue entirely (design.md §9.6):
-    // index.ts dispatches `!` to router.handle → executeBash directly, NOT via
+    // message-handlers.ts dispatches `!` to router.handle → executeBash directly, NOT via
     // bridge.enqueue. bash runs in parallel with same-workspace claude runs.
     // bash runs are tracked in `activeBashRuns` (keyed by runId), separate from
     // claude's `activeRuns` (keyed by cwd) — they must not collide or `/stop`

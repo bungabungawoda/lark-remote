@@ -41,7 +41,7 @@ function createRouter(overrides?: {
   });
 }
 
-// order.exec no longer has a router-level cardAction handler: index.ts
+// order.exec no longer has a router-level cardAction handler: message-handlers.ts
 // intercepts it at the enqueue boundary (resolveOrderExecForQueue) and routes
 // it through router.handle(orderText) — the same path as a hand-typed message.
 // The contracts previously tested here (sessionId reuse, cwd-agnostic
@@ -57,7 +57,7 @@ describe('order.exec usedAt crash-safety (resolve-time)', () => {
 
     const { router } = createRouter({ ordersPath });
 
-    // Resolve at enqueue time (mirrors what index.ts does on the cardAction
+    // Resolve at enqueue time (mirrors what message-handlers.ts does on the cardAction
     // path). usedAt must be recorded here, before any forwardToClaude.
     const resolved = router.resolveOrderExecForQueue(order.id);
     expect(resolved).not.toBeNull();
@@ -77,7 +77,7 @@ describe('order.exec usedAt crash-safety (resolve-time)', () => {
 // Plan A: order.exec is resolved to its text at the enqueue boundary and
 // enters the serial queue as an equivalent user message — same path as a
 // hand-typed message. resolveOrderExecForQueue is the router-side helper that
-// index.ts calls before bridge.enqueue; it returns the order text (for
+// message-handlers.ts calls before bridge.enqueue; it returns the order text (for
 // messagePreview / edit default_value / forwardToClaude) plus an internal
 // unique key (since one order card can be clicked many times, the Feishu card
 // messageId is 1:N with enqueue actions and must not be reused as the queue

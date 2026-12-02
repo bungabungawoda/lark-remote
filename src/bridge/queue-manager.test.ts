@@ -606,7 +606,7 @@ describe('QueueManager', () => {
 /**
  * 队列身份不变量：一个 cwd 内 queue key 必须与「一次入队动作」1:1。
  *
- * 铸造点在入口层（`CommandRouter.mintQueueTaskKey`，index.ts 的非即时卡片动作
+ * 铸造点在入口层（`CommandRouter.mintQueueTaskKey`，message-handlers.ts 的非即时卡片动作
  * 分支 + order.exec 文本钩子）。飞书卡片的 messageId 是展示层 id，同一张卡可被
  * 连点 N 次（1:N），绝不能当 queue key：queuedTasks 的定位（findIndex 命中最早
  * 那条兄弟）、显式撤销（removeFromQueue 同样命中最早那条）、queueCardMessages

@@ -1,5 +1,5 @@
 // 命令路由的共享原语：模块级纯函数、卡片回调类型与常量。
-// index.ts 与 actions/* 同层消费，避免 actions 运行时反向 import index.ts 成环。
+// message-handlers.ts 与 actions/* 同层消费，避免 actions 运行时反向 import 入口成环。
 import { clampInt } from '../../common/clamp.js';
 import type { CommandContext, CommandResult } from '../../bridge/index.js';
 import { MAX_FILE_UPLOAD_SIZE } from '../../connector/file-limits.js';

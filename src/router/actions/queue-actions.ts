@@ -412,7 +412,7 @@ export async function handleQueueEdit(
 
   // Build edit card
   // CardKit 2.0 input 提交（回车/完成键）时输入值走 raw.action.input_value
-  // （SDK normalizer 丢弃，需 connector includeRawEvent: true + index.ts 从 raw 提取）。
+  // （SDK normalizer 丢弃，需 connector includeRawEvent: true + message-handlers.ts 从 raw 提取）。
   // 用 column_set + input + behaviors，不用 form 容器（form 触发 300123 无 submit button /
   // 200621 嵌套 column，submit-typed button 也被 CardKit 2.0 拒绝 HTTP 400）。
   const editCard = {
@@ -547,7 +547,7 @@ export async function handleQueueInput(
  * 铸造一个排队条目身份 key（唯一铸造点）。
  *
  * 调用方：order.exec 文本钩子（resolveOrderExecForQueue）与入口层
- * （index.ts）的非即时卡片动作入队。卡片 messageId 只能当「回复目标」
+ * （message-handlers.ts）的非即时卡片动作入队。卡片 messageId 只能当「回复目标」
  * （`taskMeta.feishuReplyTo`），不得当队列 key —— 理由见
  * `queueTaskKeyCounter` 字段注释。
  */

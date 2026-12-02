@@ -184,7 +184,7 @@ const OpencodeConfigSchema = z.object({
 });
 
 /**
- * pi 默认配置：schema default、src/index.ts 注册兜底与 runner 构造器兜底
+ * pi 默认配置：schema default、src/wiring/runners.ts 注册兜底与 runner 构造器兜底
  * 三处共用，避免三抄漂移。
  */
 export const PI_DEFAULTS = {
@@ -206,7 +206,7 @@ const PiConfigSchema = z.object({
   tools: z.string().default(PI_DEFAULTS.tools),
 });
 
-/** kimi 默认模型：schema default 与 src/index.ts 注册兜底共用，避免双抄漂移。 */
+/** kimi 默认模型：schema default 与 src/wiring/runners.ts 注册兜底共用，避免双抄漂移。 */
 export const KIMI_DEFAULTS = {
   model: 'kimi-code/k3',
 } as const;
@@ -304,7 +304,7 @@ export const CODEBUDDY_PERMISSION_MODES = [
 ] as const;
 
 /**
- * CodeBuddy 默认配置：schema default、src/index.ts 注册兜底与 runner 构造器兜底
+ * CodeBuddy 默认配置：schema default、src/wiring/runners.ts 注册兜底与 runner 构造器兜底
  * 三处共用（同 PI_DEFAULTS / KIMI_DEFAULTS 口径）。model 不设默认：缺省时跟随
  * CodeBuddy 自己的 settings.json。
  */
@@ -377,7 +377,7 @@ export function normalizeQoderPermissionMode(value: string): QoderPermissionMode
 }
 
 /**
- * Qoder 默认配置：schema default、src/index.ts 注册兜底与 runner 构造器兜底
+ * Qoder 默认配置：schema default、src/wiring/runners.ts 注册兜底与 runner 构造器兜底
  * 三处共用。model / reasoningEffort 不设默认：缺省时跟随 Qoder 自己的
  * settings.json。
  */

@@ -2,7 +2,7 @@
 
 # 新增 Agent 接入模板
 
-> 本文档描述将新 agent 接入 lark-remote 所需的完整 10 步操作。
+> 本文档描述将新 agent 接入 lark-remote 所需的完整 9 步操作。
 > 按照本模板操作，可以验证架构扩展性，确保添加新 agent 时无需修改 router 逻辑代码。
 
 ## 概述
@@ -15,7 +15,7 @@ lark-remote 采用多 agent 架构设计，通过以下三个 registry 实现可
 
 添加新 agent 只需在对应 registry 注册，无需修改 router 与 bridge 的分发逻辑。
 
-## 完整 10 步接入流程
+## 完整 9 步接入流程
 
 ### 步骤 1: 创建 Runner 实现
 
@@ -53,13 +53,13 @@ export class <Agent>Runner implements AgentRunner {
 
 ### 步骤 2: 在 Runner 入口追加导出
 
-本仓库不建 per-agent 的 `index.ts` barrel，直接在 `src/runner/index.ts` 追加一行，从实现文件导出：
+`src/runner/` 不建 per-agent 的 `index.ts` barrel，直接在 `src/runner/index.ts` 追加一行，从实现文件导出：
 
 ```typescript
 export { <Agent>Runner, type <Agent>RunnerConfig } from './<agent>/runner.js';
 ```
 
-`src/index.ts` 统一从 `./runner/index.js` 取 runner 类，因此这一步漏了会在步骤 6 编译失败。
+`src/wiring/runners.ts` 统一从 `./runner/index.js` 取 runner 类，因此这一步漏了会在步骤 6 编译失败。
 
 ### 步骤 3: 创建 Session Reader 实现
 
@@ -96,10 +96,15 @@ export class <Agent>SessionReader implements AgentSessionReader {
 
 ### 步骤 4: 创建 Session Reader 模块入口
 
-创建 `src/session/<agent>/index.ts`：
+创建 `src/session/<agent>/index.ts`，并在 `src/session/index.ts` 追加一行导出：
 
 ```typescript
 export { <Agent>SessionReader } from './sessions.js';
+```
+
+```typescript
+// src/session/index.ts
+export { <Agent>SessionReader } from './<agent>/index.js';
 ```
 
 ### 步骤 5: 创建 Config Card Builder 实现
@@ -141,30 +146,34 @@ export class <Agent>ConfigBuilder implements AgentConfigCardBuilder {
 
 在 `src/runner/registry.ts` 无需修改（registry 本身支持任意 agent）。
 
-在 `src/index.ts` 的 `initializeRunner` 函数中注册：
+在 `src/wiring/runners.ts` 的 `RUNNER_FACTORIES` 中注册。这个表是
+`Record<AgentKind, ...>`，需先完成步骤 9 的 `AGENT_KINDS` 字面量，否则这里会编译失败：
 
 ```typescript
-agentRegistry.register('<agent>', (_workspace: string) => {
-  const container = agentRegistry.getConfigContainer();
-  const latestConfig = container?.current as AppConfig;
-  const agentConfig = getAgentConfig(latestConfig, '<agent>');
-
-  return new <Agent>Runner({
-    model: agentConfig?.model,
-    // ... 其他配置
-    pidDir: configDir,
-    sessionReader: agentSessionReader,
-  });
-});
+export const RUNNER_FACTORIES: Record<AgentKind, (deps: RunnerFactoryDeps, ws: string) => Runner> =
+  {
+    // ... 其他 agent
+    '<agent>': (deps) => new <Agent>Runner(<agent>RunnerOptions(deps)),
+  };
 ```
 
 ### 步骤 7: 在 Session Reader Registry 注册
 
-在 `src/index.ts` 中：
+在 `src/wiring/runners.ts` 的 `AgentSessionReaders` 与 `createSessionReaders` 中登记。
+`registerSessionReaders` 会按 `AGENT_KINDS` 自动注册，不要再手写
+`sessionReaderRegistry.register`：
 
 ```typescript
-const agentSessionReader = new <Agent>SessionReader({ /* 配置 */ });
-sessionReaderRegistry.register('<agent>', agentSessionReader);
+export interface AgentSessionReaders {
+  // ... 其他 agent
+  <agent>: <Agent>SessionReader;
+}
+
+function createSessionReaders(config: AppConfig, latest: () => AppConfig): AgentSessionReaders {
+  // ... 其他 reader
+  const <agent> = new <Agent>SessionReader({ /* 配置 */ });
+  return { /* ... 其他 reader */, <agent> };
+}
 ```
 
 ### 步骤 8: 在 Config Builder Registry 注册
@@ -185,7 +194,17 @@ const builders: Record<AgentKind, AgentConfigCardBuilder> = {
 在 `src/agent-kinds.ts` 的 `AGENT_KINDS` 数组里加一项（**只改这一处**）：
 
 ```typescript
-export const AGENT_KINDS = ['claude', 'codex', 'opencode', 'pi', 'kimi', 'dsh', '<agent>'] as const;
+export const AGENT_KINDS = [
+  'claude',
+  'codex',
+  'opencode',
+  'pi',
+  'kimi',
+  'dsh',
+  'codebuddy',
+  'qoder',
+  '<agent>',
+] as const;
 
 export type AgentKind = (typeof AGENT_KINDS)[number];
 ```
@@ -231,7 +250,7 @@ bun run test
 
 ### Q: 如何测试新添加的 agent？
 
-1. 在 `src/index.ts` 中注册新 agent
+1. 在 `src/wiring/runners.ts` 中注册新 agent
 2. 直接发普通消息、`/resume`、`/active`、`/config` 命令测试
 
 ### Q: 新 agent 需要支持所有命令吗？

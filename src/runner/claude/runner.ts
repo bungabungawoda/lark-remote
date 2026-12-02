@@ -55,7 +55,7 @@ export class ClaudeRunner implements AgentRunner {
     cwd: string;
     spawnHeartbeatMs?: number;
     /**
-     * 由组合根（`src/index.ts`）注入，与 sessionReaderRegistry 里的**同一个**实例。
+     * 由组合根（`src/wiring/runners.ts`）注入，与 sessionReaderRegistry 里的**同一个**实例。
      * claude 不在此处自己 new：那会让 runner 反向依赖 session 层（runner ↔ session
      * 循环的一半）；其余 agent 从一开始就是注入的。
      */

@@ -19,7 +19,7 @@ import { mintQueueTaskKey } from './queue-actions.js';
 /**
  * Resolve an order's text at the enqueue boundary so order.exec can enter
  * the serial queue as an equivalent user message (Plan A) — the same path a
- * hand-typed message takes. index.ts calls this before bridge.enqueue and
+ * hand-typed message takes. message-handlers.ts calls this before bridge.enqueue and
  * uses the returned `orderText` as the queue messagePreview / edit
  * default_value, and `internalKey` as the queue dedup key.
  *
@@ -34,7 +34,7 @@ import { mintQueueTaskKey } from './queue-actions.js';
  * (preserves the H3 crash-safe property previously held by handleOrderExec,
  * which recorded it right before forwardToClaude).
  *
- * Returns null when the order no longer exists; index.ts surfaces the error.
+ * Returns null when the order no longer exists; message-handlers.ts surfaces the error.
  */
 export function resolveOrderExecForQueue(
   host: CommandRouter,

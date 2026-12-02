@@ -2,7 +2,7 @@
 
 # Adding a New Agent — Integration Template
 
-> This document describes the complete 10-step process for integrating a new agent into lark-remote.
+> This document describes the complete 9-step process for integrating a new agent into lark-remote.
 > Following this template verifies the architecture's extensibility and ensures that adding a new agent requires no changes to router logic code.
 
 ## Overview
@@ -54,13 +54,13 @@ export class <Agent>Runner implements AgentRunner {
 
 ### Step 2: Add the Export to the Runner Entry
 
-This repository does not use a per-agent `index.ts` barrel. Add one line to `src/runner/index.ts` that re-exports from the implementation file:
+`src/runner/` does not use a per-agent `index.ts` barrel. Add one line to `src/runner/index.ts` that re-exports from the implementation file:
 
 ```typescript
 export { <Agent>Runner, type <Agent>RunnerConfig } from './<agent>/runner.js';
 ```
 
-`src/index.ts` imports runner classes from `./runner/index.js`, so skipping this step fails to compile at Step 6.
+`src/wiring/runners.ts` imports runner classes from `./runner/index.js`, so skipping this step fails to compile at Step 6.
 
 ### Step 3: Create the Session Reader Implementation
 
@@ -97,10 +97,15 @@ export class <Agent>SessionReader implements AgentSessionReader {
 
 ### Step 4: Create the Session Reader Module Entry
 
-Create `src/session/<agent>/index.ts`:
+Create `src/session/<agent>/index.ts`, then add one export line to `src/session/index.ts`:
 
 ```typescript
 export { <Agent>SessionReader } from './sessions.js';
+```
+
+```typescript
+// src/session/index.ts
+export { <Agent>SessionReader } from './<agent>/index.js';
 ```
 
 ### Step 5: Create the Config Card Builder Implementation
@@ -142,30 +147,35 @@ export class <Agent>ConfigBuilder implements AgentConfigCardBuilder {
 
 No changes needed in `src/runner/registry.ts` (the registry itself supports arbitrary agents).
 
-Register in the `initializeRunner` function in `src/index.ts`:
+Register in `RUNNER_FACTORIES` in `src/wiring/runners.ts`. The table is
+`Record<AgentKind, ...>`, so complete the `AGENT_KINDS` literal in Step 9 first or this will not compile:
 
 ```typescript
-agentRegistry.register('<agent>', (_workspace: string) => {
-  const container = agentRegistry.getConfigContainer();
-  const latestConfig = container?.current as AppConfig;
-  const agentConfig = getAgentConfig(latestConfig, '<agent>');
-
-  return new <Agent>Runner({
-    model: agentConfig?.model,
-    // ... other config
-    pidDir: configDir,
-    sessionReader: agentSessionReader,
-  });
-});
+export const RUNNER_FACTORIES: Record<AgentKind, (deps: RunnerFactoryDeps, ws: string) => Runner> =
+  {
+    // ... other agents
+    '<agent>': (deps) => new <Agent>Runner(<agent>RunnerOptions(deps)),
+  };
 ```
 
 ### Step 7: Register with the Session Reader Registry
 
-In `src/index.ts`:
+Add the reader to `AgentSessionReaders` and `createSessionReaders` in
+`src/wiring/runners.ts`. `registerSessionReaders` registers every
+`AGENT_KINDS` entry automatically; do not add a manual
+`sessionReaderRegistry.register` call:
 
 ```typescript
-const agentSessionReader = new <Agent>SessionReader({ /* config */ });
-sessionReaderRegistry.register('<agent>', agentSessionReader);
+export interface AgentSessionReaders {
+  // ... other agents
+  <agent>: <Agent>SessionReader;
+}
+
+function createSessionReaders(config: AppConfig, latest: () => AppConfig): AgentSessionReaders {
+  // ... other readers
+  const <agent> = new <Agent>SessionReader({ /* config */ });
+  return { /* ... other readers */, <agent> };
+}
 ```
 
 ### Step 8: Register with the Config Builder Registry
@@ -186,7 +196,17 @@ const builders: Record<AgentKind, AgentConfigCardBuilder> = {
 Add one entry to `AGENT_KINDS` in `src/agent-kinds.ts` (**this is the only place to edit**):
 
 ```typescript
-export const AGENT_KINDS = ['claude', 'codex', 'opencode', 'pi', 'kimi', 'dsh', '<agent>'] as const;
+export const AGENT_KINDS = [
+  'claude',
+  'codex',
+  'opencode',
+  'pi',
+  'kimi',
+  'dsh',
+  'codebuddy',
+  'qoder',
+  '<agent>',
+] as const;
 
 export type AgentKind = (typeof AGENT_KINDS)[number];
 ```
@@ -224,7 +244,7 @@ and the new agent shows up on the `/config` card.
 
 ### Q: How do I test a newly added agent?
 
-1. Register the new agent in `src/index.ts`
+1. Register the new agent in `src/wiring/runners.ts`
 2. Test by sending a normal message, `/resume`, `/active`, `/config` commands
 
 ### Q: Does a new agent need to support all commands?

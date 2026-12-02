@@ -4880,7 +4880,7 @@ describe('CommandRouter /clone on help card', () => {
 /**
  * 排队条目身份 key 的铸造点（`CommandRouter.mintQueueTaskKey`）。
  *
- * 入口层（index.ts 的非即时卡片动作分支 + order.exec 文本钩子）靠它给每次
+ * 入口层（message-handlers.ts 的非即时卡片动作分支 + order.exec 文本钩子）靠它给每次
  * 入队动作发一个 1:1 的 key；飞书卡片 messageId 是展示层 id（一张卡可点 N 次，
  * 1:N），只能当回复目标，不能当队列 key —— 复用会让 queuedTasks 定位、撤销、
  * queueCardMessages 卡片更新三处同时串位（连点 Compact 三次 → 三张排队卡都

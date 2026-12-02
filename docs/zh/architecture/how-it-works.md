@@ -207,7 +207,8 @@ flowchart TD
 | `src/inbound/` | 你发来的图片/文件：下载落盘、把路径写进给 AI 的话里 |
 | `src/config/` | 配置文件的读写、首次启动的扫码向导 |
 | `src/platform/` | 跨平台差异（macOS / Linux / Windows 的进程启停方式） |
-| `src/index.ts` | 程序入口：按顺序把上面所有部件组装起来 |
+| `src/wiring/` | 组合根：按 agent 名单装配 runner 工厂与 session reader |
+| `src/index.ts` | 进程入口：解析 CLI、加载配置、启动预热并连接飞书 |
 
 ---
 

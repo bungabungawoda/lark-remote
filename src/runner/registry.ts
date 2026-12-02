@@ -2,7 +2,7 @@ import type { AgentKind } from '../agent-kinds.js';
 import type { Runner } from './index.js';
 
 /**
- * Registry of agent factories, keyed by `AgentKind`. `index.ts` registers one
+ * Registry of agent factories, keyed by `AgentKind`. `src/wiring/runners.ts` registers one
  * factory per available agent at startup; `Bridge.getRunner(cwd)` looks
  * up `config.defaultAgent` here to pick the concrete runner.
  *

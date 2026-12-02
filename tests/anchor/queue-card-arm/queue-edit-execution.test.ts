@@ -64,7 +64,7 @@ describe('a queue.input-edited task must run the edited content when its turn is
     // 交给 Claude 执行的必须是 edited content，而不是 enqueue 时冻结在闭包里的
     // 原始内容。
     //
-    // 缺失会导致什么问题：production 的 enqueue 闭包（src/index.ts）捕获
+    // 缺失会导致什么问题：production 的 enqueue 闭包（src/message-handlers.ts）捕获
     // msg.content 一次后不可变；handleQueueInput 只更新 messagePreview/
     // editedMessage（显示层 + immediate 分支的输入），**从不注册 replacement
     // 闭包**。queue-manager begin 路径只在 taskReplacements 命中时才换闭包，

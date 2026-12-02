@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### 修复
+
+- **Qoder `idleTtlMinutes` 不生效**：该配置此前没有映射到 ACP 连接空闲回收，设了也不会回收长驻连接；现在按分钟映射到 `idleTtlMs`，与 claude/codex 等 agent 的口径一致
+
 ## [0.7.8] - 2026-11-29
 
 ### 新增

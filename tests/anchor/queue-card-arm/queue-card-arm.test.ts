@@ -159,7 +159,7 @@ describe('QueueManager - queue card for a meta task enqueued while an interrupte
     // 通用的（"有任务在排队或执行"，未按 taskMeta 区分）；EnqueueOptions.taskMeta
     // 是可选字段，无 meta 是合法 API 形态；队列卡片服务于用户消息的可见性，
     // 与占用队列的任务是否带 meta 无关。当前无生产无-meta 调用点
-    // （src/index.ts:455/565、src/router/index.ts:456、
+    // （src/message-handlers.ts、src/router/index.ts、
     // src/router/order-exec-dispatch.ts:45 全传 taskMeta），属契约边界的防御性
     // 加固，红方原标 probe，经编排者裁决升级为 anchor。
     const { qm, sentCards } = makeQueueManager();
@@ -856,7 +856,7 @@ describe('QueueManager - cancelled task card must not be flipped back to executi
     // "已开始执行"卡覆盖——T2 已从队列移除，其闭包接跑时会被取消守卫跳过，永远不会
     // 执行，绿色"已开始执行"卡是永久谎言（无完成卡跟随）。
     //
-    // 缺失会导致什么问题：撤销与立即执行同属 immediate lane（src/index.ts
+    // 缺失会导致什么问题：撤销与立即执行同属 immediate lane（src/message-handlers.ts
     // enqueueImmediate fire-and-forget，二者无串行化），该交错真实可达：immediate
     // 的 getQueuedTask 检查通过后，其"清除前方任务"循环 await 其他卡片的发送，
     // 此时 cancel 移除目标任务并注册 cancelled 更新；immediate 恢复后 mark

@@ -50,7 +50,7 @@ describe('queue card actions (queue.edit / queue.input / queue.immediate)', () =
       // Bug: 编辑排队消息提交后，handleQueueInput 调 sendResult({ text: '✅ 消息已更新' })
       // 发了一条正文消息，冗余。应改为返回 CardActionResponse toast，由 SDK 作为飞书
       // 回调响应给点击用户即时反馈，不再发送正文。
-      // 链路：connector cardAction listener return + index.ts return + router return toast。
+      // 链路：connector cardAction listener return + message-handlers.ts return + router return toast。
 
       const { bridge, router, connector, tmpDir } = ctx;
       const { release1 } = await setupTwoTaskQueueScenario(bridge, connector, tmpDir, {
@@ -378,7 +378,7 @@ describe('queue card actions (queue.edit / queue.input / queue.immediate)', () =
 
       // 参考同类卡片编辑实现：CardKit 2.0 input 提交图标（✓）点击时，输入值走
       // raw.action.input_value（SDK normalizer 丢弃，需 connector includeRawEvent: true
-      // + index.ts 从 raw 提取）。卡片用 column_set + input（自带 behaviors），
+      // + message-handlers.ts 从 raw 提取）。卡片用 column_set + input（自带 behaviors），
       // 不用 form 容器（form 触发 300123 无 submit button / 200621 嵌套 column）。
       expect(elements.find((el) => el.tag === 'form')).toBeUndefined();
 
@@ -418,7 +418,7 @@ describe('queue card actions (queue.edit / queue.input / queue.immediate)', () =
 
     it('test_anchor_queueInput_succeeds_with_inputValue', async () => {
       // 完整流程：编辑 -> 提交新内容 -> 消息预览更新
-      // 验证 queue.input 能正确读取 inputValue（由 index.ts 从 raw.action.input_value 提取）
+      // 验证 queue.input 能正确读取 inputValue（由 message-handlers.ts 从 raw.action.input_value 提取）
 
       const { bridge, router, tmpDir } = ctx;
       const { release1 } = await setupTwoTaskQueueScenario(bridge, ctx.connector, tmpDir, {
@@ -435,7 +435,7 @@ describe('queue card actions (queue.edit / queue.input / queue.immediate)', () =
         { userId: 'u1', chatId: 'c1', messageId: 'msg-card-2' },
       );
 
-      // 2. 模拟 input ✓ 提交图标回调：index.ts 从 action.raw.action.input_value 提取
+      // 2. 模拟 input ✓ 提交图标回调：message-handlers.ts 从 action.raw.action.input_value 提取
       //    （SDK normalizer 丢弃，需 connector includeRawEvent: true）后传给 router 的 inputValue
       const updateSpy = vi.spyOn(bridge, 'updateMessagePreview');
       await router.handleCardAction(

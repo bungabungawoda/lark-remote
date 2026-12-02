@@ -256,7 +256,7 @@ export class CloneSession {
   }
 
   /**
-   * awaiting_scan / finalizing 阶段的一切入站消息都进这里（index.ts 在
+   * awaiting_scan / finalizing 阶段的一切入站消息都进这里（message-handlers.ts 在
    * 消息入队前拦截，不转发 coding agent、不进命令分发）。
    */
   async handleMessage(content: string, ctx: CloneContext): Promise<void> {

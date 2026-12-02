@@ -231,7 +231,7 @@ lark-remote/
 
 lark-remote currently supports 8 AIs: Claude, Codex, OpenCode, Pi, Kimi, DSH (DeepSeek Harness), CodeBuddy (Tencent), and Qoder. Want to add a 9th?
 
-→ See [`guides/add-new-agent.md`](guides/add-new-agent.md), which has a complete 10-step template.
+→ See [`guides/add-new-agent.md`](guides/add-new-agent.md), which has a complete 9-step template.
 
 ---
 

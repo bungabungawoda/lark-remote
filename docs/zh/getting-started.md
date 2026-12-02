@@ -237,7 +237,7 @@ lark-remote/
 
 lark-remote 现在支持 8 种 AI：Claude、Codex、OpenCode、Pi、Kimi、DSH（DeepSeek Harness）、CodeBuddy（腾讯）、Qoder。想接入第 9 种？
 
-→ 看 [`guides/add-new-agent.md`](guides/add-new-agent.md)，里面有完整的 10 步模板。
+→ 看 [`guides/add-new-agent.md`](guides/add-new-agent.md)，里面有完整的 9 步模板。
 
 ---
 

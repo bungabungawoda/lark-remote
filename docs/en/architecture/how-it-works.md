@@ -207,7 +207,8 @@ One sentence per directory:
 | `src/inbound/` | Images/files you send: download to disk, inject paths into the AI's prompt |
 | `src/config/` | Config file I/O and the first-launch QR wizard |
 | `src/platform/` | Cross-platform differences (macOS / Linux / Windows process control) |
-| `src/index.ts` | Entry point: assemble all components in order |
+| `src/wiring/` | Composition root: build runner factories and session readers from the agent roster |
+| `src/index.ts` | Process entry: parse CLI, load config, start warmers, connect to Feishu |
 
 ---
 

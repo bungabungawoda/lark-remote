@@ -1487,7 +1487,7 @@ export class Bridge {
   ): Promise<void> {
     // agentKind 一律来自绑定。无 binding 时保持现状（live defaultAgent）。
     const agentKind = opts?.binding?.agent ?? this.config.defaultAgent;
-    // lane 与执行 cwd 同源。消息入队时（index.ts 闭包）捕获的 cwd
+    // lane 与执行 cwd 同源。消息入队时（message-handlers.ts 闭包）捕获的 cwd
     // 作为 cwdOverride 显式传入；执行时若 sessionStore cwd 已被 /cd 等命令改写，
     // 以 lane 为准 —— 否则旧 lane 的排队消息会被 busy-drop 静默丢失。空串视为
     // 未提供（与入队前无 cwd 的兜底语义一致）。
@@ -2335,7 +2335,7 @@ export class Bridge {
   /**
    * 终态 reaction 收尾：撤掉 Typing、打上下方终态表情。
    *
-   * 逐条挂 Typing（`src/index.ts` 对每条入站消息都加），但 ctx.messageId 只是
+   * 逐条挂 Typing（`src/message-handlers.ts` 对每条入站消息都加），但 ctx.messageId 只是
    * 装配窗口里的最后一条——只对它收尾会让先到的那几条永远停在「正在输入」。
    * connector 的两个 reaction 方法自带 try/catch（缺失 reaction 是 no-op），
    * 所以这里 fire-and-forget 即可，不额外兜错。

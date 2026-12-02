@@ -234,7 +234,7 @@ describe('端到端流程', () => {
     sessionStore.setCwd('user1', tmpDir);
     sessionStore.setSessionIdAndCwd('user1', 'claude', 's-old', tmpDir);
 
-    // 消息 commit 时刻快照 binding（index.ts onCommit 的行为）
+    // 消息 commit 时刻快照 binding（message-handlers.ts onCommit 的行为）
     const binding = bridge.currentBinding('user1');
 
     // 用户点「新会话」——清空 + bump epoch（在消息开跑之前）
@@ -253,7 +253,7 @@ describe('端到端流程', () => {
 
   /**
    * 完整链路回归（Part 1 定序 + Part 2 防复活）：消息先到（进装配窗口），
-   * 用户立即点「新会话」——控制层先 flush 装配窗口（index.ts 的修复），再
+   * 用户立即点「新会话」——控制层先 flush 装配窗口（message-handlers.ts 的修复），再
    * clearSessionId。断言消息跑旧 session 且 reset 不被写回复活。
    */
   it('装配窗口内消息 + 立即点新会话：flush 定序后跑旧 session 且不复活', async () => {
@@ -268,7 +268,7 @@ describe('端到端流程', () => {
     sessionStore.setCwd('user1', tmpDir);
     sessionStore.setSessionIdAndCwd('user1', 'claude', 's-old', tmpDir);
 
-    // 复刻 index.ts 的装配器 wiring：commit 时快照 binding + 入队 router.handle
+    // 复刻 message-handlers.ts 的装配器 wiring：commit 时快照 binding + 入队 router.handle
     // runGate 确保 run 在 clearSessionId 之后才开跑（复现「commit 后、开跑前被
     // reset」的真实竞态顺序，避免微任务调度让 run 抢跑而误判通过）。
     let releaseRun: () => void = () => {};

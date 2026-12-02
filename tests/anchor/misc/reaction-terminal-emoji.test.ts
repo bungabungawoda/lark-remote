@@ -245,7 +245,7 @@ describe('reaction emoji by run terminal (anchor)', () => {
   /**
    * 验证什么：装配窗口把多条消息并成一个 turn 时，终态收尾（撤 Typing + 打终态
    *   表情）必须覆盖本轮每一条入站消息，而不只是 ctx.messageId（最后一条）。
-   * 缺失/错误会导致什么：`src/index.ts` 对每条入站消息逐条挂 Typing，而
+   * 缺失/错误会导致什么：`src/message-handlers.ts` 对每条入站消息逐条挂 Typing，而
    *   ctx.messageId 只取最后一条、全仓唯一的 removeReactionByEmoji 调用点也只对
    *   它——先到的那几条永远停在「正在输入」，用户以为还有任务在跑。
    * 提交时遍历本轮全部 messageId 收尾。

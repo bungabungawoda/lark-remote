@@ -24,7 +24,7 @@ English documentation: [../en/README.md](../en/README.md)
 
 ## 操作指南
 
-- [guides/add-new-agent.md](guides/add-new-agent.md) — 新增 AI agent 接入的 10 步模板（registry 模式）。
+- [guides/add-new-agent.md](guides/add-new-agent.md) — 新增 AI agent 接入的 9 步模板（registry 模式）。
 - [guides/codex-config.md](guides/codex-config.md) — `/config` 卡片中 Codex 字段的工作原理、provider/model 切换联动。
 
 ## 外部参考

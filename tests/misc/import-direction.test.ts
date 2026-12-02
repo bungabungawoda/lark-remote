@@ -23,7 +23,7 @@ const FORBIDDEN_EDGES: Array<{ from: string; to: string; note: string }> = [
   {
     from: 'runner',
     to: 'session',
-    note: '#26：runner 的 reader 由构造器注入（src/index.ts 与 registry 共享同一实例），不 import 具体 session 层',
+    note: '#26：runner 的 reader 由构造器注入（src/wiring/runners.ts 与 registry 共享同一实例），不 import 具体 session 层',
   },
   {
     from: 'config',

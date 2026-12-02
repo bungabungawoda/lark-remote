@@ -59,7 +59,7 @@ Core modules:
 | `src/card/run-card-session.ts` | controller-ready, producer-release, stream-done lifecycle |
 | `src/bridge/index.ts`          | Active run, watchdog, session sync, failure degradation   |
 | `src/connector/index.ts`       | `streamCard()` and `updateCard()` SDK boundary            |
-| `src/index.ts`                 | Message entry point and stop control lane routing         |
+| `src/message-handlers.ts`      | Message entry point and stop control lane routing         |
 
 ## 4. RunState
 

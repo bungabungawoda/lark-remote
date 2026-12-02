@@ -338,7 +338,7 @@ describe('Bridge serial queue (§9.6)', () => {
 
   it('executeBash invoked inside an enqueue task must not self-deadlock (regression: ! commands hung forever, only a Typing emoji came back)', async () => {
     // Reproduces the production dispatch path for `!` commands:
-    //   index.ts: connector -> bridge.enqueue(cwd, () => router.handle('!...'))
+    //   message-handlers.ts: connector -> bridge.enqueue(cwd, () => router.handle('!...'))
     //   router:  '!' -> bridge.executeBash(cmd, ctx)
     // executeBash runs INSIDE the enqueue queue callback. It must not re-chain onto the
     // same `this.queues` promise and await its own completion — that forms a self-wait

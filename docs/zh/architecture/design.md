@@ -44,6 +44,7 @@ flowchart TD
 ```
 
 - `CommandRouter`：`/` 开头 → 内置 handler；否则委托 `bridge.forwardToClaude`。session 读取一律走 `SessionReaderRegistry`，不直接 import 具体某个 agent 的 sessions 实现。
+- `src/wiring/runners.ts`：组合根，按 `AGENT_KINDS` 构造 runner 工厂与 session reader；`src/index.ts` 负责 CLI/配置/单例锁/预热，并构造 Bridge/Router 连接飞书。
 - `ClaudeRunner`（以 Claude 为例）：长驻交互会话（ClaudeSession），stream-json 双向通道，`control_request` → `ApprovalCoordinator` → 审批区，yield `AgentEvent`。其余 agent 走同一骨架，差异在各 runner 的协议适配层。
 - 飞书 I/O 全部由 `FeishuConnector` 完成；卡片更新由 `RunCardSession` 经 `streamCard()` / `updateCard()` 落到同一张卡。
 
@@ -551,7 +552,7 @@ turn 后，DSH goal-round-driver 会把 goal 置 `paused`（非 goal turn 则 di
 `sessionStore` cwd 划分，而 `/cd`、`/ws use`、`ls.switch` 等斜杠命令绕过队列立即
 改写 cwd。若执行时 `forwardToClaude` 重新 `resolveCwd`，会出现两条并行 lane 都
 resolve 到新 cwd 的竞态——先到者占 `activeRuns`，后到者 busy-drop，排队消息静默
-丢失。修复：`index.ts` 入队闭包把入队时 `workspace` 作为 `cwdOverride` 显式传给
+丢失。修复：`src/message-handlers.ts` 入队闭包把入队时 `workspace` 作为 `cwdOverride` 显式传给
 `router.handle` → `bridge.forwardToClaude`，执行时以 lane 为准（空串回退
 `resolveCwd`）。`finalizeRun` 的清理（`activeRuns.delete` + runner slot 回收）在
 `try/finally` 的 finally 中执行（review）：finalize 期 `renderRunCard`
@@ -576,7 +577,7 @@ resolve 到新 cwd 的竞态——先到者占 `activeRuns`，后到者 busy-dro
 1. **同族 handler 已具备同等能力**：`ls.browse` 可浏览任意目录、`ls.file` 可上传任意
    ≤30MB 文件。能通过 owner 认证的攻击者不需要 `ls.switch` 也能达成同等/更大危害。
 2. **真实边界是 owner 认证**（`src/binder.ts`）：消息与卡片回调都以单一 owner
-   openId 强校验（`src/index.ts` 的 `isOwner(operator.openId)`），子树校验是冗余纵深。
+   openId 强校验（`src/message-handlers.ts` 的 `handleCardAction` 调 `binder.isOwner`），子树校验是冗余纵深。
 
 ```typescript
 // handleLsSwitch 的校验逻辑（src/router/index.ts）：
@@ -859,10 +860,10 @@ render 时的 `expanded`。**这条是客户端行为，API 侧无法断言**（
 ### 9.18 `!` bash 命令：绕过串行队列 + 单卡流式
 
 `!` bash 命令不启动 claude、不碰 session 状态，串行队列的设计目的（禁止并发
-claude）对它不适用。因此 `!` 在 `src/index.ts` 走 immediate 分发（同 slash 命令），
+claude）对它不适用。因此 `!` 在 `src/message-handlers.ts` 走 immediate 分发（同 slash 命令），
 **不进 `Bridge.enqueue`**，可与同 workspace 的 claude run 并行。
 
-**分发**（`src/index.ts`）：`/stop` → immediate；`/xxx` → immediate；`!xxx` →
+**分发**（`src/message-handlers.ts`）：`/stop` → immediate；`/xxx` → immediate；`!xxx` →
 immediate（router 调 `bridge.executeBash`）；其余 → `bridge.enqueue`（claude）。
 
 **跟踪**（`src/bridge/index.ts`）：bash run 用独立的 `activeBashRuns: Map<runId,
@@ -922,7 +923,8 @@ spawn claude 进程），而不是它由 slash command 触发还是 cardAction �
 免排队，工作操作（`order.exec`、普通消息）走串行队列。
 
 **直返白名单**：handler 返回 `{toast}`/`{card}`（`CardActionResponse`）时
-还必须进 `src/index.ts` 的**直返白名单**——`enqueueImmediate`/`enqueueConfigAction`
+还必须进 `src/message-handlers.ts` 按 `DIRECT_RETURN_CMDS`（`src/router/index.ts`）分发的
+**直返分支**——`enqueueImmediate`/`enqueueConfigAction`
 是 fire-and-forget 会吞掉返回值。已三次漏项（answer 家族 / order.textInput /
 approval.planFeedback），新增这类 handler 必须同步加入直返分支 + 扩展 wiring 守卫
 测试。审批响应（approval.*）尤其不能落串行队列（run 占用队列头会死锁）。
@@ -1150,7 +1152,7 @@ runId 找、从不查当前 cwd，两条路径保持一致。用当前 cwd 收�
 queueCardMessages 卡片更新的 key）必须与「一次入队动作」1:1。**飞书卡片的 messageId 是
 展示层 id，同一张卡可被点击 N 次（1:N）**，只能当回复目标（`taskMeta.feishuReplyTo`）。
 唯一铸造点是 `CommandRouter.mintQueueTaskKey(kind, id?)`；调用方是非即时卡片动作
-（`src/index.ts` 的 enqueue 分支）与 order.exec 文本钩子（`resolveOrderExecForQueue`）。
+（`src/message-handlers.ts` 的 enqueue 分支）与 order.exec 文本钩子（`resolveOrderExecForQueue`）。
 
 **同 key 的多条任务会三处同时串位**（2026-10-08 线上缺陷，连点同一张卡的 🗜 Compact
 三次）：
@@ -1249,7 +1251,7 @@ await 链。
    它只移除等待中的消息，不触碰压缩。
 6. **kind 显式声明**：`EnqueueOptions.taskMeta.kind`（`message` 缺省 / `compact` /
    `command`）决定卡片标签；压缩类动作清单单源在 `COMPACT_ACTION_CMDS`
-   （`src/router/index.ts`），`src/index.ts` 同时用它决定 `editable`。
+   （`src/router/index.ts`），`src/message-handlers.ts` 同时用它决定 `editable`。
 7. **queue.immediate 的 run 卡片排在最终 toast 之后**：handler 在入口用
    `holdQueueTaskRun` 登记一次性 hold，finally 释放；目标槽位照常 begin（排队卡翻
    执行态、begin 记账不变），但 `forwardToClaude` 在 `cardSession.start()` 前等

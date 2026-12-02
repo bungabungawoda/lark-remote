@@ -532,7 +532,7 @@ export class FeishuConnector {
       // 由的装配器合并成同一个 turn。
       const hasResources = msg.resources.length > 0;
       if (hasResources) {
-        // 只上报「媒体到达」，不在此下载：owner/配置闸门在 index.ts 里先执行，
+        // 只上报「媒体到达」，不在此下载：owner/配置闸门在 message-handlers.ts 里先执行，
         // 通过后才调用 downloadInboundMedia（避免未认证大文件下载打爆内存）。
         void this.handleInboundMediaDetected(msg);
       }
@@ -627,7 +627,7 @@ export class FeishuConnector {
    * 下载消息里的全部资源（流式写临时文件，避免大文件全量进堆内存）。
    * 逐资源 try/catch：单个失败不影响其他资源；超限项不进入 media（不落盘）。
    * 下载失败/超限都随 failures 交给 bridge 提示用户（对齐"发送文件失败"文案风格）。
-   * 调用方必须已通过 owner/配置闸门（index.ts）；maxFileSizeMb 由调用方从
+   * 调用方必须已通过 owner/配置闸门（message-handlers.ts）；maxFileSizeMb 由调用方从
    * 当前配置传入（避免 connector 持有过期的 config 快照）。
    */
   async downloadInboundMedia(

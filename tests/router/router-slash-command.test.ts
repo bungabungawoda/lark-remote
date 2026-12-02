@@ -67,19 +67,19 @@ const ctx = { userId: 'user1', chatId: 'chat1', messageId: 'msg1' };
 /**
  * Bug 2 integration test: / commands must not be blocked by the serial queue.
  *
- * The fix is in src/index.ts: slash commands (lines 70-77) call router.handle()
+ * The fix is in src/message-handlers.ts: slash commands call router.handle()
  * directly WITHOUT going through bridge.enqueue(). This test verifies the actual
  * src code behavior, not a hand-rolled simulation.
  *
  * Test strategy:
  * - Use real Bridge and Router instances with stub connector/runner
  * - Spy on bridge.enqueue to verify it is NOT called for slash commands
- * - Call router.handle() directly (which is what src/index.ts does for / commands)
+ * - Call router.handle() directly (which is what src/message-handlers.ts does for / commands)
  * - Verify slash commands respond immediately even when the queue is busy
  */
 describe('Bug 2: / commands must not be blocked by the serial queue', () => {
   /**
-   * Simulates the FIXED message handler pattern from src/index.ts (lines 53-83):
+   * Simulates the FIXED message handler pattern from src/message-handlers.ts:
    *   - /stop gets special treatment (bypasses queue via bridge.interruptCurrentRun)
    *   - Other / commands call router.handle() directly (no queue)
    *   - Non-/ messages go through bridge.enqueue()
@@ -88,7 +88,7 @@ describe('Bug 2: / commands must not be blocked by the serial queue', () => {
     return (msg: { content: string; userId: string; chatId: string; messageId: string }) => {
       const trimmed = msg.content.trim();
 
-      // /stop bypasses the queue (src/index.ts lines 55-68)
+      // /stop bypasses the queue
       if (trimmed.toLowerCase() === '/stop') {
         void (async () => {
           const stopped = await (
@@ -107,7 +107,7 @@ describe('Bug 2: / commands must not be blocked by the serial queue', () => {
         return;
       }
 
-      // Other / commands bypass the queue (src/index.ts lines 70-77)
+      // Other / commands bypass the queue
       if (trimmed.startsWith('/')) {
         void router
           .handle(trimmed, {
@@ -119,7 +119,7 @@ describe('Bug 2: / commands must not be blocked by the serial queue', () => {
         return;
       }
 
-      // Non-/ messages go through the serial queue (src/index.ts lines 78-82)
+      // Non-/ messages go through the serial queue
       bridge.enqueue('' as string, async () => {
         await router.handle(trimmed, {
           userId: msg.userId,
@@ -334,7 +334,7 @@ describe('Bug 2: / commands must not be blocked by the serial queue', () => {
     sessionStore.setCwd(ctx.userId, tmpDir);
 
     // Call router.handle directly for various / commands
-    // This is what src/index.ts does for / commands (line 71)
+    // This is what src/message-handlers.ts does for / commands
     await router.handle('/help', ctx);
     await router.handle('/status', ctx);
     await router.handle('/ps', ctx);
