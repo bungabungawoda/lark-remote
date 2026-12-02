@@ -1787,6 +1787,34 @@ describe('CommandRouter', () => {
     expect(sentText).toContain('未找到 session');
   });
 
+  it('resume.use surfaces a read failure instead of pretending the session is missing', async () => {
+    const codexReadSpy = vi.fn<AgentSessionReader['readSessionContent']>(() => ({
+      events: [],
+      error: 'permission denied',
+    }));
+    const registry = createCodexOnlyRegistry(codexReadSpy);
+
+    const { router, sessionStore, connector } = createRouter({ sessionReaderRegistry: registry });
+    sessionStore.setCwd('user1', fs.realpathSync(tmpDir));
+
+    await router.handleCardAction(
+      {
+        cmd: 'resume.use',
+        sessionId: 'codex-session-3',
+        agent: 'codex',
+        cwd: fs.realpathSync(tmpDir),
+      },
+      ctx,
+    );
+
+    expect(sessionStore.getSessionId('user1', 'codex')).toBeUndefined();
+    const lastSent = connector._sent[connector._sent.length - 1];
+    const sentText =
+      typeof lastSent.input === 'string' ? lastSent.input : JSON.stringify(lastSent.input);
+    expect(sentText).toContain('读取 session codex-session-3 失败');
+    expect(sentText).toContain('permission denied');
+  });
+
   it('test_anchor_resume_card_renders_context_percent_from_session_usage', async () => {
     // 验证：/resume 卡片从 session content usage 透传 contextLimit，渲染
     // "Context - X (Y%)"（resume 是独立于 Run 卡片的用户可见路径）。

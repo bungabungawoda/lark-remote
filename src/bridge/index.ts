@@ -1065,8 +1065,8 @@ export class Bridge {
         stop = stopResult;
       }
     }
-    // Then check active bash runs (! commands). 实现在 bash-run.ts
-    // （bridge 结构治理第 3 刀）：bash 用独立 runId 空间、独立登记表，匹配
+    // Then check active bash runs (! commands). 实现在 bash-run.ts：
+    // bash 用独立 runId 空间、独立登记表，匹配
     // 与停止整体收在 stopMatchingBashRuns 里——`/stop` 语义与「不误杀并行
     // `!` 任务」的守卫注释随迁。
     stoppedCount += await this.bashRuns.stopMatchingBashRuns(input, activeTargets.length);
@@ -1401,7 +1401,7 @@ export class Bridge {
   // =============================================================================
   // 后台任务停止与订阅
   // =============================================================================
-  // 实现住在 job-watch.ts（bridge 结构治理第 2 刀）：job.kill、名单订阅、
+  // 实现住在 job-watch.ts：job.kill、名单订阅、
   // markJobsUnknown 与 PATCH 串行链整体搬过去。这里只留 killBackgroundJob
   // 薄转发——router 的 job.kill 卡片动作按名字分发到 bridge 公开 API；
   // 快照淘汰（rememberRunCardSnapshot）与收尾订阅（finalizeRun）直接调
@@ -2022,7 +2022,7 @@ export class Bridge {
     const usageAuthority = (runner as AgentRunner).getUsageAuthority?.();
     const liveResultEvents = computeLiveResultEvents(runner, usageAuthority);
 
-    // 运行期状态打包成显式状态对象传给各抽出方法（等价替换原闭包捕获的局部变量）。
+    // 运行期状态打包成显式状态对象传给各抽出方法。
     const run: AgentStreamRun = {
       runner,
       cardSession,
@@ -2055,8 +2055,8 @@ export class Bridge {
   }
 
   /**
-   * runAgentStreamToEnd 的 try 主体（建卡 → 事件循环 → 收尾），抽成独立方法
-   * 降低外层圈复杂度；state 为跨方法共享的可变状态。逻辑与文案逐字保留。
+   * runAgentStreamToEnd 的 try 主体：建卡 → 事件循环 → 收尾。state 是
+   * 跨 handleStreamFailure / cleanupStream 共享的可变状态。
    */
   private async executeStream(run: AgentStreamRun): Promise<void> {
     const {
@@ -2105,7 +2105,7 @@ export class Bridge {
 
     // 单 interval 看门狗。事件到来时只刷新时间戳（无 timer 操作）；
     // interval 周期检查静默时长，超时才 finish('idle_timeout') + stop()。
-    // 武装点在建卡之后，与原实现一致（宽限期不含 cardSession.start() 耗时）。
+    // 武装点在建卡之后：宽限期不含 cardSession.start() 耗时。
     state.watchdog = this.startIdleWatchdog({
       runId,
       session: cardSession,
@@ -2604,7 +2604,7 @@ export class Bridge {
   // =============================================================================
   // Compact 动作入口
   // =============================================================================
-  // 实现住在 compact.ts（bridge 结构治理第 1 刀）：可压缩 run 记账、终态卡 /
+  // 实现住在 compact.ts：可压缩 run 记账、终态卡 /
   // resume 卡两条入口、kimi 在途检测与压缩流式卡全部搬过去；这里只留薄转发，
   // router 的卡片动作分发（handleCardAction → bridge.handleCompactAction /
   // handleResumeCompact）与 finalizeRun 的终态记账调用路径不变。
@@ -2648,7 +2648,7 @@ export class Bridge {
   // =============================================================================
   // `!` bash 命令
   // =============================================================================
-  // 实现住在 bash-run.ts（bridge 结构治理第 3 刀）：executeBash 薄壳、事件流
+  // 实现住在 bash-run.ts：executeBash 薄壳、事件流
   // 消费、独立登记表（activeBashRuns，不进 activeRuns）与 /stop 的 bash 侧
   // 匹配全部搬过去。这里只留薄转发——router 的 `!` 分发（executeBash）与
   // /active 投影（getActiveBashRuns）按 bridge 公开 API 调用。

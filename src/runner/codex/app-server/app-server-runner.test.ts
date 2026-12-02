@@ -1250,7 +1250,6 @@ describe('Codex App Server Runner', () => {
               header: 'Setup',
               question: 'Which database?',
               isOther: false,
-              isSecret: false,
               options: [
                 { label: 'PostgreSQL', description: 'Robust' },
                 { label: 'SQLite', description: 'Lightweight' },
@@ -1261,7 +1260,6 @@ describe('Codex App Server Runner', () => {
               header: 'Stack',
               question: 'Pick frameworks',
               isOther: true,
-              isSecret: false,
               options: [{ label: 'React' }, { label: 'Vue' }],
             },
           ],
@@ -1283,7 +1281,6 @@ describe('Codex App Server Runner', () => {
             header: 'Setup',
             question: 'Which database?',
             isOther: false,
-            isSecret: false,
             // Codex user_note：选项题渲染「补充说明（可选）」输入
             allowNote: true,
             options: [
@@ -1296,7 +1293,6 @@ describe('Codex App Server Runner', () => {
             header: 'Stack',
             question: 'Pick frameworks',
             isOther: true,
-            isSecret: false,
             allowNote: true,
             options: [{ label: 'React' }, { label: 'Vue' }],
           },
@@ -1315,7 +1311,6 @@ describe('Codex App Server Runner', () => {
               header: '',
               question: 'Commit message',
               isOther: false,
-              isSecret: false,
               options: null,
             },
           ],

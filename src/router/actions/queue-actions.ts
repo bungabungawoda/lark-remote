@@ -8,7 +8,7 @@ import type { CommandRouter } from '../index.js';
 import type { CardActionResponse } from './shared.js';
 import { CARD_PAYLOAD_MISSING, responseWithCard } from './shared.js';
 
-export async function queuePayloadOrReply(
+async function queuePayloadOrReply(
   host: CommandRouter,
   value: { cwd?: string; messageId?: string },
   ctx: CommandContext,
@@ -54,7 +54,7 @@ export async function handleQueueCancel(
  * 之前注册——begin 路径消费 replacement 的时机不可预测（见
  * handleQueueImmediate 步骤 1.5 的竞态说明）。
  */
-export function registerEditedReplacement(
+function registerEditedReplacement(
   host: CommandRouter,
   cwd: string,
   messageId: string,
@@ -204,11 +204,7 @@ export async function handleQueueImmediate(
  *   一旦让出事件循环，用户要求清除的任务可能趁撤销卡还在路上就跑起来了。
  *   撤销卡片由 `removeFromQueue` 统一触发（fire-and-forget）。
  */
-export function clearTasksAheadOfTarget(
-  host: CommandRouter,
-  cwd: string,
-  messageId: string,
-): number {
+function clearTasksAheadOfTarget(host: CommandRouter, cwd: string, messageId: string): number {
   const tasks = host.bridge.getQueuedTasks(cwd);
   const targetIdx = tasks.findIndex((t) => t.messageId === messageId);
   let removedCount = 0;
@@ -232,7 +228,7 @@ export function clearTasksAheadOfTarget(
  * 「执行中」并说「将立即执行」；在途接跑/被撤销/被抢先/远程停止未确认四种状态
  * 各给各的文案（把没发生的事说成发生了，比沉默更糟——用户会据文案决定要不要重发）。
  */
-export async function reportImmediateOutcome(
+async function reportImmediateOutcome(
   host: CommandRouter,
   opts: {
     cwd: string;

@@ -53,7 +53,7 @@ export function resolveOrderExecForQueue(
  * 单源：重建 order/ws 列表卡（不投递，card 进 callback 响应体用）。
  * `q` 只服务 ws 卡的关键词筛选；order 卡无此功能，不透传。
  */
-export function rebuildListCard(
+function rebuildListCard(
   host: CommandRouter,
   kind: 'order' | 'ws',
   offset: number,
@@ -68,7 +68,7 @@ export function rebuildListCard(
  * 单源：「重建列表卡 → updateCardInPlace」原地刷新骨架（列表卡删除/
  * 翻页/移除/排序/筛选动作共用）。返回重建后的卡片；无卡时返回 undefined 且跳过更新。
  */
-export async function refreshListCard(
+async function refreshListCard(
   host: CommandRouter,
   kind: 'order' | 'ws',
   value: { offset?: number; q?: string },
@@ -87,7 +87,7 @@ export async function refreshListCard(
  * 注意：本 helper 只服务「toast + card 进响应体」语义（飞书需用响应体原地
  * 替换 pre-click 编辑卡）；updateCardInPlace 原地刷新走 refreshListCard。
  */
-export async function mutateOrderAndRefreshCard(
+async function mutateOrderAndRefreshCard(
   host: CommandRouter,
   value: { orderId?: string; offset?: number },
   ctx: CommandContext,
@@ -150,7 +150,7 @@ export async function handleOrderPage(
   value: CardActionPayload,
   ctx: CommandContext,
 ): Promise<CardActionResponse> {
-  const paging = lsActions.pagingOffset(host, value, ORDER_PAGE_SIZE);
+  const paging = lsActions.pagingOffset(value, ORDER_PAGE_SIZE);
   if ('error' in paging) {
     return { toast: { type: 'error', content: paging.error } };
   }
@@ -163,7 +163,7 @@ export async function handleOrderPage(
  * order 编辑卡公共骨架：payload 校验 → 查指令 → 构造 input 编辑卡 → 原地更新。
  * handleOrderAliasEdit / handleOrderTextEdit 原先各持一份 ~90% 相同的 4 段结构。
  */
-export async function showOrderEditCard(
+async function showOrderEditCard(
   host: CommandRouter,
   value: { orderId?: string; offset?: number },
   ctx: CommandContext,
@@ -241,7 +241,7 @@ export async function showOrderEditCard(
   return responseWithCard(editCard);
 }
 
-export function findOrderForEdit(host: CommandRouter, orderId?: string) {
+function findOrderForEdit(host: CommandRouter, orderId?: string) {
   host.orderStore.reload();
   return host.orderStore.get().find((o) => o.id === orderId);
 }
@@ -478,7 +478,7 @@ export async function handleWsPage(
   value: CardActionPayload,
   ctx: CommandContext,
 ): Promise<CardActionResponse> {
-  const paging = lsActions.pagingOffset(host, value, WS_PAGE_SIZE);
+  const paging = lsActions.pagingOffset(value, WS_PAGE_SIZE);
   if ('error' in paging) {
     return { toast: { type: 'error', content: paging.error } };
   }

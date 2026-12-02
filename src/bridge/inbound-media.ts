@@ -118,8 +118,8 @@ function normalizeMimeType(mimeType: string | undefined): string | undefined {
   return mimeType?.split(';')[0]?.trim().toLowerCase();
 }
 
-// --- 魔数判定原语（模块级命名函数，供查表顺序调用） ---
-// 每个 matcher 逐字保留原 extensionFor 内联 if 的长度门槛与比较条件。
+// --- 魔数判定原语（模块级命名函数，按查表顺序调用） ---
+// 每个 matcher 自带长度门槛与签名比较，越短的头不可能命中。
 
 function isRiffFormat(format: 'WEBP' | 'WAVE', head: Buffer): boolean {
   return (

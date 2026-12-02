@@ -1,9 +1,6 @@
 /**
- * Config diff / nested-value helpers extracted from CommandRouter
- * (round-2 simplification). Pure functions — no router state —
- * previously inlined as methods (collectDiff recursed only into itself).
+ * Config diff / nested-value helpers. Pure functions — no router state.
  */
-import { mapAgentKey, walkNestedContainer, assertSafeKeyPart } from '../config/index.js';
 import type { AppConfig } from '../config/index.js';
 
 /** 对比原始 config 与 pendingConfig，返回变化的 key→string 映射 */
@@ -59,25 +56,5 @@ function collectDiff(
   for (const k of allKeys) {
     const newKey = prefix ? `${prefix}.${k}` : k;
     collectDiff(newKey, origObj[k], pendObj[k], result);
-  }
-}
-
-export function setNestedValue(target: AppConfig, key: string, value: unknown): void {
-  // Path mapping 共用 config 模块的 mapAgentKey（G11 Inconsistency 修复）：
-  // pi.xxx/codex.xxx/opencode.xxx → agents.xxx，claude.xxx 保持顶层
-  const mappedKey = mapAgentKey(key);
-  const parts = mappedKey.split('.');
-  // 复用 config 模块的 walkNestedContainer（含 __proto__/prototype/constructor
-  // 守卫与中间段补 {}），router 只保留 value=undefined → delete 分支。
-  const container = walkNestedContainer(target, parts, true);
-  const lastPart = parts[parts.length - 1];
-  assertSafeKeyPart(lastPart);
-  if (value === undefined) {
-    // value=undefined 表示"删除键"（如清空 reasoningEffort），
-    // 不能写成 undefined 值——diffConfig 会把 undefined 转成字面量 "undefined"
-    // 写入 config.yaml 并透传给 codex（ReasoningEffort::Custom("undefined")）。
-    delete container![lastPart];
-  } else {
-    container![lastPart] = value;
   }
 }

@@ -2,8 +2,7 @@
  * pid 身份验证。
  *
  * POSIX 现状用 `ps -o command=` 读命令行，Windows 没有 ps，等价物是 CIM：
- * PowerShell `Get-CimInstance Win32_Process` 取 CommandLine，并额外取
- * CreationDate 做 pid 复用加固（Windows pid 复用快）。
+ * PowerShell `Get-CimInstance Win32_Process` 取 CommandLine。
  *
  * 纪律：
  * - 只在查询失败/身份不匹配时返回 null / false，绝不抛给调用方——调用方
@@ -13,13 +12,13 @@
  * - platform 显式注入，win32 语义可在任意宿主上单测。
  */
 import path from 'node:path';
+import { getLogger } from '../logger/index.js';
 import { currentPlatform, isWin32 } from './select.js';
 import { spawnProcess, spawnProcessSync } from './spawn.js';
 
-/** 进程身份快照。creationDate 仅 win32（CIM CreationDate，DMTF 时间串）。 */
+/** 进程身份快照。 */
 interface ProcessIdentity {
   commandLine: string;
-  creationDate?: string;
 }
 
 interface QueryIdentityOptions {
@@ -32,14 +31,6 @@ interface QueryIdentityOptions {
 interface VerifyPidIdentityOptions extends QueryIdentityOptions {
   /** 期望的二进制名（basename，如 'claude'/'node'）；win32/darwin 大小写不敏感 */
   expectedBinary: string;
-  /**
-   * pid 文件记录的 CreationDate；缺省则退化为仅命令行匹配。
-   * 现状：**无生产写入方**（pid 文件/锁文件都不记 CreationDate），仅测试
-   * 使用——接线需 win32 写侧在正常启动路径多一次 PowerShell 查询自身
-   * CreationDate，与 instance-lock「CIM 只在锁已存在路径查询」的约束冲突，
-   * 故保留该字段但暂不接线。
-   */
-  expectedCreationDate?: string;
   /** 匹配强度；默认 'executable'（见 {@link IdentityMatchMode}） */
   matchMode?: IdentityMatchMode;
 }
@@ -125,12 +116,11 @@ function parseCimIdentity(stdout: string): ProcessIdentity | null {
   }
   const first = Array.isArray(parsed) ? parsed[0] : parsed;
   if (!first || typeof first !== 'object') return null;
-  const record = first as { CommandLine?: unknown; CreationDate?: unknown };
+  const record = first as { CommandLine?: unknown };
   // 权限不足时 CIM 会给出 null 字段：命令行拿不到就没有身份可言
   const commandLine = typeof record.CommandLine === 'string' ? record.CommandLine.trim() : '';
   if (!commandLine) return null;
-  const rawDate = typeof record.CreationDate === 'string' ? record.CreationDate.trim() : '';
-  return rawDate ? { commandLine, creationDate: rawDate } : { commandLine };
+  return { commandLine };
 }
 
 /**
@@ -291,9 +281,6 @@ function decideIdentity(
   const want = caseInsensitive(platform) ? opts.expectedBinary.toLowerCase() : opts.expectedBinary;
   const mode = opts.matchMode ?? 'executable';
   if (!commandLineMatches(identity.commandLine, want, platform, mode)) return 'mismatch';
-  // CreationDate 仅在 pid 文件带了第三行时才比对（旧文件缺字段 → 退化为命令行匹配）
-  const expected = opts.expectedCreationDate?.trim();
-  if (expected && identity.creationDate !== expected) return 'mismatch';
   return 'match';
 }
 
@@ -336,8 +323,9 @@ export function verifyPidIdentityVerdictSync(
       windowsHide: true,
     });
     stdout = String(res.stdout ?? '');
-  } catch {
-    // 进程不存在 / ps 不可用 / 超时：查不到身份 → unknown（不杀）
+  } catch (err) {
+    // 进程不存在 / ps 不可用 / 超时：查不到身份 → unknown（不杀）。
+    getLogger().debug(`[identity] ps query failed for pid ${pid}:`, err);
     return 'unknown';
   }
   const commandLine = stdout.split('\n')[0]?.trim() ?? '';

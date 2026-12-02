@@ -1,6 +1,6 @@
 import { createMockBridge, createMockSessionReaderRegistry } from '../lib/bridge-stubs.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { AppConfigSchema } from '../../src/config/index.js';
+import { AppConfigSchema, setNestedValue } from '../../src/config/index.js';
 import type { AppConfig } from '../../src/config/index.js';
 import { createRouterFixture } from '../lib/router-fixture.js';
 import { extractConfigFieldKeys, extractSelectFields } from '../lib/card-tree.js';
@@ -274,7 +274,7 @@ describe('Config card agent-aware fields (design: 2026-07-11)', () => {
       // Simulate user selecting 'pi' in the defaultAgent dropdown
       // (this is what config.set handler does internally)
       router.ensurePendingConfig();
-      router.setNestedValue(router.pendingConfig, 'defaultAgent', 'pi');
+      setNestedValue(router.pendingConfig!, 'defaultAgent', 'pi');
 
       // Rebuild card — should now show pi fields, not claude fields
       const result = router.buildConfigCard() as { card: object };
@@ -295,7 +295,7 @@ describe('Config card agent-aware fields (design: 2026-07-11)', () => {
       const { router } = createRouterWithClaudeDefault();
 
       router.ensurePendingConfig();
-      router.setNestedValue(router.pendingConfig, 'defaultAgent', 'pi');
+      setNestedValue(router.pendingConfig!, 'defaultAgent', 'pi');
 
       const result = router.buildConfigCard() as { card: object };
       const label = extractAgentTabLabel(result.card);
@@ -308,7 +308,7 @@ describe('Config card agent-aware fields (design: 2026-07-11)', () => {
       const { router } = createRouterWithClaudeDefault();
 
       router.ensurePendingConfig();
-      router.setNestedValue(router.pendingConfig, 'defaultAgent', 'codex');
+      setNestedValue(router.pendingConfig!, 'defaultAgent', 'codex');
 
       const result = router.buildConfigCard() as { card: object };
       const fieldKeys = extractConfigFieldKeys(result.card);
@@ -330,7 +330,7 @@ describe('Config card agent-aware fields (design: 2026-07-11)', () => {
       const { router } = createRouterWithClaudeDefault();
 
       router.ensurePendingConfig();
-      router.setNestedValue(router.pendingConfig, 'defaultAgent', 'opencode');
+      setNestedValue(router.pendingConfig!, 'defaultAgent', 'opencode');
 
       const result = router.buildConfigCard() as { card: object };
       const fieldKeys = extractConfigFieldKeys(result.card);
@@ -361,7 +361,7 @@ describe('Config card agent-aware fields (design: 2026-07-11)', () => {
 
       // Switch to codex
       router.ensurePendingConfig();
-      router.setNestedValue(router.pendingConfig, 'defaultAgent', 'codex');
+      setNestedValue(router.pendingConfig!, 'defaultAgent', 'codex');
 
       result = router.buildConfigCard() as { card: object };
       fieldKeys = extractConfigFieldKeys(result.card);
@@ -394,7 +394,7 @@ describe('Config card agent-aware fields (design: 2026-07-11)', () => {
 
       // Switch to pi
       router.ensurePendingConfig();
-      router.setNestedValue(router.pendingConfig, 'defaultAgent', 'pi');
+      setNestedValue(router.pendingConfig!, 'defaultAgent', 'pi');
 
       result = router.buildConfigCard() as { card: object };
       fieldKeys = extractConfigFieldKeys(result.card);
@@ -422,7 +422,7 @@ describe('Config card agent-aware fields (design: 2026-07-11)', () => {
 
       // Switch to pi
       router.ensurePendingConfig();
-      router.setNestedValue(router.pendingConfig, 'defaultAgent', 'pi');
+      setNestedValue(router.pendingConfig!, 'defaultAgent', 'pi');
 
       result = router.buildConfigCard() as { card: object };
       expect(extractAgentTabLabel(result.card)).toContain('Pi');

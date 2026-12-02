@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 
 /** 探测依赖（测试注入；生产路径全部走默认实现）。 */
-export interface CwdProbeDeps {
+interface CwdProbeDeps {
   getCwd?: () => string;
   isDirectory?: (path: string) => boolean;
   home?: () => string;

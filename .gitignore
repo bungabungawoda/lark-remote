@@ -84,3 +84,6 @@ holding_report_*.md
 
 # 临时工作清单
 TODO.md
+
+# 结构度量工具（crapper/dryer/mutator）的派生产物，可随时重跑，不入库
+.metrics/

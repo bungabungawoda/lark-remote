@@ -610,8 +610,7 @@ export interface PermissionsRequestApprovalParams {
  * Codex AskUserQuestion（request_user_input）协议形状。
  * 来源：codex-rs/codex-rs/protocol/src/request_user_input.rs +
  * app-server-protocol v2/item.rs ToolRequestUserInput*（EXPERIMENTAL）。
- * isOther=true → 渲染层提供自定义答案输入；isSecret 仅影响展示（按普通输入
- * 处理）；options 为 null/空 → 自由文本题。
+ * isOther=true → 渲染层提供自定义答案输入；options 为 null/空 → 自由文本题。
  */
 interface ToolRequestUserInputOption {
   label: string;
@@ -623,7 +622,6 @@ export interface ToolRequestUserInputQuestion {
   header: string;
   question: string;
   isOther: boolean;
-  isSecret: boolean;
   options: ToolRequestUserInputOption[] | null;
 }
 

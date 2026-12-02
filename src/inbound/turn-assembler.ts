@@ -88,7 +88,11 @@ export class InboundTurnAssembler {
     if (this.disposed) {
       // 已 dispose（进程收尾）：不再装配，但必须吞掉 in-flight promise 的 rejection，
       // 否则它会以 unhandledRejection 形式打死进程。
-      if (event.kind === 'media') void event.outcome.catch(() => {});
+      if (event.kind === 'media') {
+        void event.outcome.catch((err) => {
+          getLogger().debug('[inbound] media download rejected after dispose:', err);
+        });
+      }
       return;
     }
     const key = bucketKey(event.userId, event.chatId);

@@ -116,23 +116,29 @@ function readCompactedCallTotal(payload: Record<string, unknown> | undefined): n
   return typeof total === 'number' ? total : undefined;
 }
 
-export function readCodexRollout(filePath: string): CodexRolloutEntry | null {
+interface CodexRolloutReadResult {
+  entry: CodexRolloutEntry | null;
+  /** 读取失败原因；undefined = 成功读取（entry 为 null 表示文件不存在）。 */
+  error?: string;
+}
+
+function readCodexRolloutResult(filePath: string): CodexRolloutReadResult {
   if (!fs.existsSync(filePath)) {
-    return null;
+    return { entry: null };
   }
 
   try {
     const scan = scanCodexRollout(filePath, true);
     const { sessionMeta } = scan;
     if (!sessionMeta) {
-      return null;
+      return { entry: null, error: `codex rollout 缺少 session_meta: ${filePath}` };
     }
 
     const sessionId = stringValue(sessionMeta.session_id) ?? stringValue(sessionMeta.id) ?? '';
     const cwd = stringValue(sessionMeta.cwd) ?? '';
 
     if (!sessionId) {
-      return null;
+      return { entry: null, error: `codex rollout 缺少 session_id: ${filePath}` };
     }
 
     const stats = fs.statSync(filePath);
@@ -143,18 +149,24 @@ export function readCodexRollout(filePath: string): CodexRolloutEntry | null {
     const usage = buildUsageFromScan(scan);
 
     return {
-      threadId: sessionId,
-      cwd,
-      firstUserMessage: firstUserMessage || '(no user message)',
-      lastRealUserMessage,
-      updatedAtMs,
-      events: scan.events,
-      usage,
+      entry: {
+        threadId: sessionId,
+        cwd,
+        firstUserMessage: firstUserMessage || '(no user message)',
+        lastRealUserMessage,
+        updatedAtMs,
+        events: scan.events,
+        usage,
+      },
     };
   } catch (err) {
     getLogger().warn(`[codex-rollout-reader] failed to read ${filePath}: ${err}`);
-    return null;
+    return { entry: null, error: `codex rollout 读取失败: ${(err as Error).message}` };
   }
+}
+
+export function readCodexRollout(filePath: string): CodexRolloutEntry | null {
+  return readCodexRolloutResult(filePath).entry;
 }
 
 /**
@@ -697,7 +709,10 @@ export function readCodexSessionContent(
     return { events: [] };
   }
 
-  const rollout = readCodexRollout(entry.filePath);
+  const { entry: rollout, error } = readCodexRolloutResult(entry.filePath);
+  if (error) {
+    return { events: [], error };
+  }
   if (!rollout || rollout.threadId !== sessionId) {
     return { events: [] };
   }
@@ -912,74 +927,85 @@ function getSessionIndex(
   if (cached) return cached;
 
   const sessionsDir = path.join(resolvedCodexHome, 'sessions');
-  const files = walkRolloutFiles(sessionsDir);
   const index = new Map<string, SessionIndexEntry>();
 
-  for (const filePath of files) {
-    // Use findJsonlLine to extract session_meta without full file parse.
-    // session_meta is always the first line of a rollout file.
-    const metaLine = findJsonlLine(filePath, (line) => {
-      try {
-        const obj = JSON.parse(line);
-        return obj.type === 'session_meta';
-      } catch {
-        return false;
-      }
-    });
-
-    if (!metaLine) continue;
-
-    try {
-      const meta = JSON.parse(metaLine) as {
-        payload?: {
-          session_id?: string;
-          cwd?: string;
-          thread_source?: string;
-          source?: { subagent?: unknown };
-        };
-      };
-      const sessionId = meta.payload?.session_id;
-      if (!sessionId) continue;
-
-      let mtimeMs: number;
-      try {
-        mtimeMs = fs.statSync(filePath).mtimeMs;
-      } catch {
-        continue;
-      }
-
-      // Codex multi-agent threads: subagent rollout files share the parent
-      // session's session_id but carry thread_source === 'subagent' (or a
-      // source.subagent marker). Keep only the main-thread file for a given
-      // session id; among files of the same kind pick the newest mtime, with
-      // filePath as a deterministic tie-breaker — resolution never depends on
-      // fs.readdirSync order (APFS hash order is not filename order).
-      const isSubagent =
-        meta.payload?.thread_source === 'subagent' || meta.payload?.source?.subagent !== undefined;
-      const candidate: SessionIndexEntry = {
-        filePath,
-        cwd: meta.payload?.cwd ?? '',
-        mtimeMs,
-        isSubagent,
-      };
-      const existing = index.get(sessionId);
-      if (
-        !existing ||
-        (existing.isSubagent && !isSubagent) ||
-        (existing.isSubagent === isSubagent && mtimeMs > existing.mtimeMs) ||
-        (existing.isSubagent === isSubagent &&
-          mtimeMs === existing.mtimeMs &&
-          filePath.localeCompare(existing.filePath) < 0)
-      ) {
-        index.set(sessionId, candidate);
-      }
-    } catch {
-      continue;
+  for (const filePath of walkRolloutFiles(sessionsDir)) {
+    const candidate = readSessionIndexEntry(filePath);
+    if (!candidate) continue;
+    const existing = index.get(candidate.sessionId);
+    if (!existing || shouldReplaceIndexEntry(existing, candidate)) {
+      index.set(candidate.sessionId, candidate.entry);
     }
   }
 
   sessionIndexCache.set(resolvedCodexHome, index);
   return index;
+}
+
+/**
+ * Read one rollout's index entry without parsing the whole file.
+ * session_meta is always the first line; anything unreadable is skipped.
+ */
+function readSessionIndexEntry(
+  filePath: string,
+): { sessionId: string; entry: SessionIndexEntry } | null {
+  const metaLine = findJsonlLine(filePath, (line) => {
+    try {
+      const obj = JSON.parse(line) as { type?: unknown };
+      return obj.type === 'session_meta';
+    } catch {
+      return false;
+    }
+  });
+  if (!metaLine) return null;
+
+  try {
+    const meta = JSON.parse(metaLine) as {
+      payload?: {
+        session_id?: string;
+        cwd?: string;
+        thread_source?: string;
+        source?: { subagent?: unknown };
+      };
+    };
+    const sessionId = meta.payload?.session_id;
+    if (!sessionId) return null;
+
+    let mtimeMs: number;
+    try {
+      mtimeMs = fs.statSync(filePath).mtimeMs;
+    } catch {
+      return null;
+    }
+
+    // Codex multi-agent threads: subagent rollout files share the parent
+    // session's session_id but carry thread_source === 'subagent' (or a
+    // source.subagent marker).
+    const isSubagent =
+      meta.payload?.thread_source === 'subagent' || meta.payload?.source?.subagent !== undefined;
+    return {
+      sessionId,
+      entry: { filePath, cwd: meta.payload?.cwd ?? '', mtimeMs, isSubagent },
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Resolution order for two files claiming the same session id: prefer the main
+ * thread over a subagent rollout, then the newest mtime, then the smallest
+ * filePath — never depend on fs.readdirSync order (APFS hash order is not
+ * filename order).
+ */
+function shouldReplaceIndexEntry(
+  existing: SessionIndexEntry,
+  candidate: { entry: SessionIndexEntry },
+): boolean {
+  const next = candidate.entry;
+  if (existing.isSubagent !== next.isSubagent) return existing.isSubagent;
+  if (existing.mtimeMs !== next.mtimeMs) return next.mtimeMs > existing.mtimeMs;
+  return next.filePath.localeCompare(existing.filePath) < 0;
 }
 
 /** Clear the session index cache. Exposed for tests. */

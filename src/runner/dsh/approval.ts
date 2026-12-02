@@ -33,9 +33,7 @@ export interface DshApprovalBinding {
 
 type BindingWaiter = (binding: DshApprovalBinding | undefined) => void;
 
-// --- 模块级命名函数：把状态显式传入，避免在方法内定义带决策点的闭包 ---
-// crapper 会把方法内部闭包的决策点计入外层方法；抽到模块顶层后
-// onWaterfall / waitForBinding 只剩选路。
+// --- 模块级命名函数：状态显式传入，配对/等待只保留选路 ---
 
 /** 重连重投：刷新已绑定 waterfall 的应答通道，不产新 binding。 */
 function refreshRedeliveredWaterfall(
@@ -51,45 +49,19 @@ function refreshRedeliveredWaterfall(
   if (waterfall.callId) waterfallByCallId.set(waterfall.callId, binding.waterfall);
 }
 
-/** 第一段：按 callId 精确匹配未绑定 audit。 */
-function auditWithCallId(
+/** 在未绑定 audit 中找第一个满足条件的。 */
+function findUnboundAudit(
   audits: Iterable<DshApprovalAudit>,
   bindings: Map<string, DshApprovalBinding>,
-  callId: string,
+  predicate: (audit: DshApprovalAudit) => boolean,
 ): DshApprovalAudit | undefined {
   for (const audit of audits) {
-    if (audit.callId === callId && !bindings.has(audit.approvalId)) return audit;
+    if (!bindings.has(audit.approvalId) && predicate(audit)) return audit;
   }
   return undefined;
 }
 
-/** 第二段：无 callId 的 audit，按 toolName 兜底配对。 */
-function unboundAuditWithoutCallId(
-  audits: Iterable<DshApprovalAudit>,
-  bindings: Map<string, DshApprovalBinding>,
-  toolName: string,
-): DshApprovalAudit | undefined {
-  for (const audit of audits) {
-    if (!audit.callId && !bindings.has(audit.approvalId) && audit.toolName === toolName) {
-      return audit;
-    }
-  }
-  return undefined;
-}
-
-/** 第三段：waterfall 无 callId 时，按 toolName 找最老未绑定 audit。 */
-function unboundAuditByToolName(
-  audits: Iterable<DshApprovalAudit>,
-  bindings: Map<string, DshApprovalBinding>,
-  toolName: string,
-): DshApprovalAudit | undefined {
-  for (const audit of audits) {
-    if (!bindings.has(audit.approvalId) && audit.toolName === toolName) return audit;
-  }
-  return undefined;
-}
-
-/** 按 waterfall 是否有 callId 选路，顺序与原实现三段 for 循环一致。 */
+/** 按 waterfall 是否有 callId 选路：先精确配 callId，再退到 toolName。 */
 function findPairableAudit(
   audits: Map<string, DshApprovalAudit>,
   bindings: Map<string, DshApprovalBinding>,
@@ -97,11 +69,19 @@ function findPairableAudit(
 ): DshApprovalAudit | undefined {
   if (waterfall.callId) {
     return (
-      auditWithCallId(audits.values(), bindings, waterfall.callId) ??
-      unboundAuditWithoutCallId(audits.values(), bindings, waterfall.toolName)
+      findUnboundAudit(audits.values(), bindings, (audit) => audit.callId === waterfall.callId) ??
+      findUnboundAudit(
+        audits.values(),
+        bindings,
+        (audit) => !audit.callId && audit.toolName === waterfall.toolName,
+      )
     );
   }
-  return unboundAuditByToolName(audits.values(), bindings, waterfall.toolName);
+  return findUnboundAudit(
+    audits.values(),
+    bindings,
+    (audit) => audit.toolName === waterfall.toolName,
+  );
 }
 
 interface BindingWaitState {

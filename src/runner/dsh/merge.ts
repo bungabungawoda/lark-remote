@@ -6,7 +6,7 @@
  * Source failures are rethrown to the consumer; normal source completion does
  * not end the merged stream until every source has completed.
  */
-export interface MergeAsyncOptions {
+interface MergeAsyncOptions {
   queueLimit?: number;
 }
 
@@ -32,10 +32,10 @@ export async function* mergeAsync<T>(
     if (queue.length < queueLimit) spaceWaiters.shift()?.();
   };
 
-  const deliver = (item: T): void => {
-    if (queue.length >= queueLimit) {
-      spaceWaiters.push(() => undefined);
-      return;
+  const deliver = async (item: T): Promise<void> => {
+    while (queue.length >= queueLimit) {
+      await new Promise<void>((resolve) => spaceWaiters.push(resolve));
+      if (closing) return;
     }
     queue.push(item);
     wake();
@@ -47,14 +47,7 @@ export async function* mergeAsync<T>(
         while (true) {
           const result = await iterator.next();
           if (closing || result.done) break;
-          if (queue.length < queueLimit) {
-            deliver(result.value);
-            continue;
-          }
-          await new Promise<void>((resolve) => {
-            spaceWaiters.push(resolve);
-          });
-          deliver(result.value);
+          await deliver(result.value);
         }
       } catch (err) {
         if (!hasFailure) {

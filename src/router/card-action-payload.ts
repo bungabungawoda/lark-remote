@@ -27,7 +27,7 @@ import type { CardActionPayload } from './index.js';
  *   the raw event (`action.raw.action.input_value`); the SDK normalizer drops
  *   `action.action.input_value`.
  * - `options`: reserved for multi-select components (future agent support);
- *   the SDK normalizer drops `action.options`, so it is read from raw.
+ *   the SDK normalizer drops `input_value`, so it is read from raw.
  */
 export function buildCardActionFullValue(
   actionValue: CardActionPayload,
@@ -37,9 +37,6 @@ export function buildCardActionFullValue(
     ...actionValue,
     option: action.action.option ?? actionValue.option,
     formValue: action.action.formValue ?? actionValue.formValue,
-    options:
-      (action.raw as { action?: { options?: string[] } } | undefined)?.action?.options ??
-      actionValue.options,
     inputValue:
       (action.raw as { action?: { input_value?: string } } | undefined)?.action?.input_value ??
       (action.action as { input_value?: string }).input_value,

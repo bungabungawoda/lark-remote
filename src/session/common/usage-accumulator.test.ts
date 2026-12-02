@@ -74,20 +74,4 @@ describe('UsageAccumulator', () => {
     acc.add({ input: 1, output: 2, cacheRead: 3, cacheCreation: 4 });
     expect(acc.totals.total).toBe(0);
   });
-
-  it('get totals 返回副本：修改不影响再次读取', () => {
-    const acc = new UsageAccumulator();
-    acc.add({ input: 1, output: 2, cacheRead: 3, cacheCreation: 4 });
-    const t = acc.totals;
-    t.input = 999;
-    expect(acc.totals.input).toBe(1);
-  });
-
-  it('get last 返回副本：对返回值做字段修改不影响再次读取的值', () => {
-    const acc = new UsageAccumulator();
-    acc.add({ input: 1, output: 2, cacheRead: 3, cacheCreation: 4 });
-    const l = acc.last!;
-    l.input = 999;
-    expect(acc.last!.input).toBe(1);
-  });
 });

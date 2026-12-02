@@ -97,7 +97,7 @@ async function disposeRpcClient<K, V extends RpcPendingEntry>(
  * PiRpcClient both delegate here so the dispose sequence has a single
  * implementation; only the pending map and the disposed message differ.
  */
-export interface RpcClientLifecycle {
+interface RpcClientLifecycle {
   readonly disposed: boolean;
   markDisposed(): void;
 }

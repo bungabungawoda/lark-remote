@@ -22,11 +22,9 @@
  * 的 `const` 里。
  */
 
-import type { ApprovalView, UserQuestion } from '../../types.js';
+import type { ApprovalView } from '../../types.js';
 import type {
   ElicitationCreateParams,
-  ElicitationEnumOption,
-  ElicitationPropertySchema,
   RequestPermissionParams,
   ToolCallUpdateEvent,
 } from '../../common/acp/protocol-types.js';
@@ -36,6 +34,7 @@ import {
   approvalCommandFrom,
   approvalReasonFrom,
   BaseAcpTranslator,
+  questionFromDescription,
   textFromRawOutput,
   type AcpTranslatorEvent,
 } from '../../common/acp/base-translator.js';
@@ -87,38 +86,13 @@ export class QoderAcpTranslator extends BaseAcpTranslator {
     requestId: number | string,
     params: ElicitationCreateParams,
   ): AcpTranslatorEvent[] {
-    return this.buildElicitationQuestionEvent(
-      requestId,
-      params,
-      qoderElicitationPropertyToQuestion,
+    return this.buildElicitationQuestionEvent(requestId, params, (prop) =>
+      this.elicitationPropertyToQuestion(prop, {
+        question: questionFromDescription,
+        optionLabel: (opt) => opt.const,
+      }),
     );
   }
-}
-
-/**
- * elicitation schema property → UserQuestion（无法解析返回 null）。
- * Qoder 形状：title = header || question；description = [question,
- * ...options.map(`${label}: ${description}`)].join('\n')。选项描述已在
- * form 级 description 里，oneOf 条目的 description 不重复透传。
- */
-function qoderElicitationPropertyToQuestion(prop: ElicitationPropertySchema): UserQuestion | null {
-  const title = prop.title?.trim();
-  if (!title) return null;
-  const multiSelect = prop.type === 'array';
-  const rawOptions = multiSelect ? prop.items?.anyOf : prop.oneOf;
-  const options = (rawOptions ?? [])
-    .filter((opt): opt is ElicitationEnumOption => typeof opt?.const === 'string')
-    .map((opt) => ({ label: opt.const }));
-  if (options.length === 0) return null;
-  const firstLine = prop.description?.split('\n')[0]?.trim();
-  const question = firstLine && firstLine !== title ? firstLine : title;
-  return {
-    question,
-    header: title,
-    multiSelect,
-    isOther: false,
-    options,
-  };
 }
 
 /** 审批 command 候选链（真实命令 → 文件路径 → title，300 字截断）与 reason

@@ -401,81 +401,96 @@ export class SessionIndex {
     const unreadableDirs = new Set<string>();
 
     for (const entry of entries) {
-      const subdir = path.join(this.projectsDir, entry);
-      let st: fs.Stats;
-      try {
-        st = fs.statSync(subdir);
-        if (!st.isDirectory()) continue;
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code !== 'ENOENT') unreadableDirs.add(subdir);
-        getLogger().debug(
-          `[session-index] skipped unreadable project dir ${subdir}: ${
-            (err as Error)?.message ?? String(err)
-          }`,
-        );
-        continue;
-      }
-
-      let files: string[];
-      try {
-        files = fs.readdirSync(subdir).filter((f) => f.endsWith('.jsonl'));
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code !== 'ENOENT') unreadableDirs.add(subdir);
-        getLogger().debug(
-          `[session-index] skipped unreadable project subdir ${subdir}: ${
-            (err as Error)?.message ?? String(err)
-          }`,
-        );
-        continue;
-      }
-
-      for (const f of files) {
-        const fullPath = path.join(subdir, f);
-        currentPaths.add(fullPath);
-
-        // Check fingerprint
-        const fp = buildFingerprint(fullPath);
-        if (fp === '') continue; // can't stat, skip
-
-        const existing = this.byPath.get(fullPath);
-        if (existing && existing.fingerprint === fp) {
-          // Unchanged, keep as-is
-          continue;
-        }
-
-        // New file or fingerprint changed → parse
-        // Concurrent-write guard: stat before and after parse, compare fingerprints
-        const fpBefore = fp;
-        const parsed = parseSessionJsonl(fullPath);
-        const fpAfter = buildFingerprint(fullPath);
-
-        if (fpBefore !== fpAfter) {
-          // File was modified during parse → skip this round, retry next refresh
-          getLogger().info(`[session-index] concurrent write detected for ${f}, skipping`);
-          continue;
-        }
-
-        try {
-          const fileStat = fs.statSync(fullPath, { bigint: true });
-          const sessionId = f.slice(0, -'.jsonl'.length);
-          const newEntry: SessionIndexEntry = {
-            sessionId,
-            path: fullPath,
-            fingerprint: fpAfter,
-            mtimeMs: Number(fileStat.mtimeMs),
-            summary: parsed.summary.replace(/\s+/g, ' ').trim(),
-            ...(parsed.title ? { title: parsed.title } : {}),
-            cwdSet: normalizeCwdSet(parsed.cwdSet, this.platform),
-          };
-          this.updateEntry(fullPath, newEntry);
-        } catch (err) {
-          getLogger().warn(`[session-index] skip ${f}: ${(err as Error).message}`);
-        }
-      }
+      this.scanProjectDir(path.join(this.projectsDir, entry), currentPaths, unreadableDirs);
     }
 
-    // Remove entries for files that no longer exist（读取失败的目录除外：
-    // 本轮没读到不代表文件已删除）
+    this.pruneMissing(currentPaths, unreadableDirs);
+  }
+
+  /** 扫一个 project 目录下的 *.jsonl；读不到的非 ENOENT 目录记入 unreadableDirs。 */
+  private scanProjectDir(
+    subdir: string,
+    currentPaths: Set<string>,
+    unreadableDirs: Set<string>,
+  ): void {
+    if (!this.isReadableDirectory(subdir, unreadableDirs)) return;
+
+    let files: string[];
+    try {
+      files = fs.readdirSync(subdir).filter((f) => f.endsWith('.jsonl'));
+    } catch (err) {
+      this.noteUnreadableDir(subdir, unreadableDirs, err);
+      return;
+    }
+
+    for (const f of files) {
+      const fullPath = path.join(subdir, f);
+      currentPaths.add(fullPath);
+      this.refreshFile(fullPath);
+    }
+  }
+
+  private isReadableDirectory(subdir: string, unreadableDirs: Set<string>): boolean {
+    try {
+      return fs.statSync(subdir).isDirectory();
+    } catch (err) {
+      this.noteUnreadableDir(subdir, unreadableDirs, err);
+      return false;
+    }
+  }
+
+  private noteUnreadableDir(subdir: string, unreadableDirs: Set<string>, err: unknown): void {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') unreadableDirs.add(subdir);
+    getLogger().debug(
+      `[session-index] skipped unreadable project dir ${subdir}: ${
+        (err as Error)?.message ?? String(err)
+      }`,
+    );
+  }
+
+  /** 单文件增量刷新：指纹不变跳过，变了就重解析（并发写本轮跳过）。 */
+  private refreshFile(fullPath: string): void {
+    const fp = buildFingerprint(fullPath);
+    if (fp === '') {
+      getLogger().debug(`[session-index] skipped unreadable session file ${fullPath}`);
+      return;
+    }
+    const existing = this.byPath.get(fullPath);
+    if (existing && existing.fingerprint === fp) return;
+
+    // Concurrent-write guard: stat before and after parse, compare fingerprints
+    const parsed = parseSessionJsonl(fullPath);
+    const fpAfter = buildFingerprint(fullPath);
+    if (fp !== fpAfter) {
+      // File was modified during parse → skip this round, retry next refresh
+      getLogger().info(
+        `[session-index] concurrent write detected for ${path.basename(fullPath)}, skipping`,
+      );
+      return;
+    }
+
+    try {
+      const fileStat = fs.statSync(fullPath, { bigint: true });
+      this.updateEntry(fullPath, {
+        sessionId: path.basename(fullPath, '.jsonl'),
+        path: fullPath,
+        fingerprint: fpAfter,
+        mtimeMs: Number(fileStat.mtimeMs),
+        summary: parsed.summary.replace(/\s+/g, ' ').trim(),
+        ...(parsed.title ? { title: parsed.title } : {}),
+        cwdSet: normalizeCwdSet(parsed.cwdSet, this.platform),
+      });
+    } catch (err) {
+      getLogger().warn(
+        `[session-index] skip ${path.basename(fullPath)}: ${(err as Error).message}`,
+      );
+    }
+  }
+
+  /**
+   * 删除已不存在的文件条目；读取失败的目录除外——本轮没读到不代表文件已删除。
+   */
+  private pruneMissing(currentPaths: Set<string>, unreadableDirs: Set<string>): void {
     for (const p of [...this.byPath.keys()]) {
       if (!currentPaths.has(p) && !unreadableDirs.has(path.dirname(p))) {
         this.removeEntry(p);

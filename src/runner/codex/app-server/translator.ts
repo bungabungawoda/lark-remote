@@ -1307,7 +1307,6 @@ function requestUserInputQuestionToUserQuestion(
     header: q.header || undefined,
     question,
     isOther: q.isOther,
-    isSecret: q.isSecret,
     options,
     // Codex user_note：选项题渲染「补充说明（可选）」输入（live 验证模型理解
     // "user_note:" 条目）；自由文本题（options 空）不需要。

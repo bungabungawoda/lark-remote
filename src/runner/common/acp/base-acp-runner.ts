@@ -1,13 +1,10 @@
 /**
  * BaseAcpRunner: shared turn machinery for the kimi / opencode ACP runners.
  *
- * Both runners extend ConnectionBasedRunner and were structurally aligned
- * (kimi's header even said so) — but session/resume→set_config→turn_started→
- * prompt orchestration, compact orchestration, approval response dispatch,
- * cancel/clear/release plumbing and the pendingApprovals registry were
- * line-for-line duplicated with only constants/field names differing
- * (round-2 simplification). This base absorbs them; what stays in
- * subclasses:
+ * Both runners extend ConnectionBasedRunner; session/resume→set_config→
+ * turn_started→prompt orchestration, compact orchestration, approval response
+ * dispatch, cancel/clear/release plumbing and the pendingApprovals registry
+ * live here. What stays in subclasses:
  *   - applyTurnSettings: mode/model下发 semantics differ (kimi unconditional,
  *     opencode conditional on cached values)
  *   - onCompactPromptFired: default is synchronous settlement (opencode /
@@ -40,6 +37,7 @@ import {
   type SessionCancelParams,
   type RequestPermissionParams,
   RpcErrorCode,
+  ServerRequestMethod,
 } from './protocol-types.js';
 import {
   buildAcpPermissionOutcome,
@@ -141,42 +139,12 @@ export abstract class BaseAcpRunner<
     );
   }
 
-  /** Capability snapshot. Safe to call while a turn runs. */
-  getCapabilities(): AcpAgentCapabilities {
-    return this.agentCaps;
-  }
-
-  /**
-   * Capabilities are captured on the first `initialize`. Open (or reuse) the
-   * connection once so a caller can read the snapshot before any turn; a no-op
-   * afterwards.
-   */
-  async ensureCapabilities(cwd: string): Promise<AcpAgentCapabilities> {
-    if (!this.agentCaps.raw) {
-      await this.withIdleConnection(cwd, async () => undefined);
-    }
-    return this.agentCaps;
-  }
-
   getAdvertisedCommands(): readonly AvailableCommand[] {
     return this.advertisedCommands;
   }
 
   getConfigOptions(): readonly unknown[] | undefined {
     return this.configOptions;
-  }
-
-  /** Acquire a connection for a non-turn capability probe and always go idle. */
-  private async withIdleConnection<T>(cwd: string, fn: (client: JsonRpcClient) => Promise<T>) {
-    if (this._isRunning) {
-      throw new Error('当前有 agent 轮次正在运行，请先用 /stop 停止');
-    }
-    const client = await this.connectionManager.acquire(cwd);
-    try {
-      return await fn(client);
-    } finally {
-      this.connectionManager.notifyIdle(cwd);
-    }
   }
 
   /** failTurn message when the ACP connection drops mid-turn. */
@@ -813,6 +781,19 @@ export abstract class BaseAcpRunner<
       this.currentTranslator?.handleServerRequest(id, method, params) ?? [];
 
     if (events.length === 0) {
+      const elicitationFallback =
+        method === ServerRequestMethod.ELICITATION_CREATE
+          ? this.unparseableElicitationResponse()
+          : undefined;
+      if (elicitationFallback !== undefined) {
+        // 解析不出的 elicitation form 仍必须回信，否则服务端把提问工具一直
+        // 挂在 pending；agent 收到 cancel 后跳过提问继续 turn。
+        this.currentClient?.respond(id, elicitationFallback);
+        getLogger().info(
+          `[${this.logTag}] auto-responded cancel to unparseable elicitation requestId=${id}`,
+        );
+        return;
+      }
       // Unhandled/unsupported server requests must be explicitly responded to
       // (error = "rejected"), otherwise the server hangs waiting for a
       // response（opencode / codebuddy 同口径；未声明的能力服务端不应发送）。
@@ -829,6 +810,14 @@ export abstract class BaseAcpRunner<
 
     this.registerApprovalEvents(events, (params as RequestPermissionParams).options);
     this.pushEvents(events);
+  }
+
+  /**
+   * 解析不出的 elicitation/create 的兜底响应；`undefined` 表示不支持表单的
+   * agent 走默认 METHOD_NOT_FOUND。opencode / qoder 覆写为 `{action:'cancel'}`。
+   */
+  protected unparseableElicitationResponse(): unknown | undefined {
+    return undefined;
   }
 
   /** Extra per-turn state cleanup (kimi: active cwd; opencode: error monitor). */

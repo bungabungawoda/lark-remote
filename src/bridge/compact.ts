@@ -81,7 +81,7 @@ interface CompactRunRecord {
 }
 
 /**
- * Compact 生命周期（bridge 结构治理第 1 刀）：可压缩 run 记账、终态卡 /
+ * Compact 生命周期：可压缩 run 记账、终态卡 /
  * resume 卡两条 Compact 入口、kimi 在途检测与压缩流式卡。
  *
  * 依赖全部显式注入（与 ApprovalActions / InboundMediaHandler 同一模式）：

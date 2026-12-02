@@ -35,8 +35,8 @@ export function tailOffsetAfter(line: string, offset: number): number {
 export function scanJsonlOnce(
   filePath: string,
   handle: (obj: Record<string, unknown>, line: string, offset: number) => void,
-): void {
-  scanJsonlLines(filePath, (line, offset) => {
+): boolean {
+  return scanJsonlLines(filePath, (line, offset) => {
     let obj: Record<string, unknown>;
     try {
       obj = JSON.parse(line);

@@ -10,6 +10,7 @@ import { CommandRouter } from '../../../src/router/index.js';
 import { createRouterFixture } from '../../lib/router-fixture.js';
 import { setConfigValues } from '../../../src/config/index.js';
 import type { AppConfig } from '../../../src/config/index.js';
+import { diffConfig } from '../../../src/router/config-diff.js';
 import {
   getDefaultReasoningEffort,
   getReasoningEffortOptions,
@@ -299,7 +300,7 @@ describe('codex catalog config card', () => {
       Object.prototype.hasOwnProperty.call(router.pendingConfig?.agents?.codex, 'reasoningEffort'),
     ).toBe(false);
 
-    const updates = router.diffConfig(config, router.pendingConfig!);
+    const updates = diffConfig(config, router.pendingConfig!);
     expect(updates['agents.codex.reasoningEffort']).toBeUndefined();
     expect(updates['agents.codex.reasoningEffort']).not.toBe('undefined');
     expect(updates['agents.codex.model']).toBe('unknown-model');

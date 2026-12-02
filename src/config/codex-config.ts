@@ -500,86 +500,87 @@ function normalizeProviders(
   parsed: Record<string, unknown>,
   ctx: ProviderNormalizeCtx,
 ): CodexProviderProfile {
-  const { catalogMode, catalogSlugs, allModels, anthropicModels } = ctx;
-
   const modelKeyRaw =
     typeof parsed.model === 'string' && parsed.model.length > 0 ? parsed.model : undefined;
-  const currentProvider = String(parsed.model_provider ?? FALLBACK_PROVIDERS[0]);
 
   // Extract model_providers section
   const modelProviders = providersOf(parsed) as Record<string, Record<string, unknown>>;
   const rawProviderNames = Object.keys(modelProviders);
 
-  if (catalogMode) {
-    // catalog 模式：provider 列表 = 内置 openai + [model_providers.*]（对齐 codex
-    // merge_configured_model_providers(built_in_model_providers, cfg.model_providers)，
-    // core/src/config/mod.rs:3655；model_provider 未声明时默认 "openai"，mod.rs:3659）。
-    // anthropic 不是 codex 内置 provider，未显式配置时不得出现。模型列表仍只来自
-    // 活动目录——openai+内置 gpt-5.x 的失效路径不因 provider 合并复活。
-    const providerNames = rawProviderNames.includes('openai')
-      ? rawProviderNames
-      : ['openai', ...rawProviderNames];
-    const providerEnvKeys: Record<string, string> = { openai: 'OPENAI_API_KEY' };
-    for (const [name, config] of Object.entries(modelProviders)) {
-      if (typeof config.env_key === 'string') {
-        providerEnvKeys[name] = config.env_key;
-      }
-    }
-    // 活动目录全局：codex 运行时 provider 与模型无绑定（StaticModelsManager），
-    // 每个 provider 下拉都展示目录全部 slug
-    // 活动目录不可用（命令失败/空）时回退 [currentModel]——无目录元数据时档位/能力
-    // 不可信；禁止泄漏 FALLBACK_MODELS/内置目录。model 键缺失时不得虚构 'o3'。
-    const catalogCurrentModel = modelKeyRaw ?? catalogSlugs[0] ?? '';
-    const providerModelList =
-      catalogSlugs.length > 0 ? catalogSlugs : modelKeyRaw ? [modelKeyRaw] : [];
-    const providerModels: Record<string, string[]> = {};
-    for (const name of providerNames) {
-      providerModels[name] = providerModelList;
-    }
-    const resolvedProvider =
-      typeof parsed.model_provider === 'string' && parsed.model_provider.length > 0
-        ? parsed.model_provider
-        : 'openai';
+  return ctx.catalogMode
+    ? normalizeCatalogProviders(parsed, ctx, modelKeyRaw, modelProviders, rawProviderNames)
+    : normalizeFallbackProviders(
+        ctx,
+        modelKeyRaw,
+        String(parsed.model_provider ?? FALLBACK_PROVIDERS[0]),
+        modelProviders,
+        rawProviderNames,
+      );
+}
 
-    return {
-      currentModel: catalogCurrentModel,
-      currentProvider: resolvedProvider,
-      providerNames,
-      providerEnvKeys,
-      providerModels,
-    };
+/**
+ * catalog 模式：provider 列表 = 内置 openai + [model_providers.*]（对齐 codex
+ * merge_configured_model_providers(built_in_model_providers, cfg.model_providers)，
+ * core/src/config/mod.rs:3655；model_provider 未声明时默认 "openai"，mod.rs:3659）。
+ * anthropic 不是 codex 内置 provider，未显式配置时不得出现。模型列表仍只来自
+ * 活动目录——openai+内置 gpt-5.x 的失效路径不因 provider 合并复活。
+ */
+function normalizeCatalogProviders(
+  parsed: Record<string, unknown>,
+  ctx: ProviderNormalizeCtx,
+  modelKeyRaw: string | undefined,
+  modelProviders: Record<string, Record<string, unknown>>,
+  rawProviderNames: string[],
+): CodexProviderProfile {
+  const providerNames = rawProviderNames.includes('openai')
+    ? rawProviderNames
+    : ['openai', ...rawProviderNames];
+
+  // 活动目录全局：codex 运行时 provider 与模型无绑定（StaticModelsManager），
+  // 每个 provider 下拉都展示目录全部 slug。
+  // 活动目录不可用（命令失败/空）时回退 [currentModel]——无目录元数据时档位/能力
+  // 不可信；禁止泄漏 FALLBACK_MODELS/内置目录。model 键缺失时不得虚构 'o3'。
+  const providerModelList =
+    ctx.catalogSlugs.length > 0 ? ctx.catalogSlugs : modelKeyRaw ? [modelKeyRaw] : [];
+  const providerModels: Record<string, string[]> = {};
+  for (const name of providerNames) {
+    providerModels[name] = providerModelList;
   }
 
-  // fallback 模式：保持原行为（openai/anthropic 内置 + bundled 模型）
-  const currentModel = modelKeyRaw ?? catalogSlugs[0] ?? 'o3';
-  const providerNames = rawProviderNames;
+  return {
+    currentModel: modelKeyRaw ?? ctx.catalogSlugs[0] ?? '',
+    currentProvider:
+      typeof parsed.model_provider === 'string' && parsed.model_provider.length > 0
+        ? parsed.model_provider
+        : 'openai',
+    providerNames,
+    providerEnvKeys: collectProviderEnvKeys(modelProviders, false),
+    providerModels,
+  };
+}
+
+/** fallback 模式：保持原行为（openai/anthropic 内置 + bundled 模型）。 */
+function normalizeFallbackProviders(
+  ctx: ProviderNormalizeCtx,
+  modelKeyRaw: string | undefined,
+  currentProvider: string,
+  modelProviders: Record<string, Record<string, unknown>>,
+  rawProviderNames: string[],
+): CodexProviderProfile {
+  const currentModel = modelKeyRaw ?? ctx.catalogSlugs[0] ?? 'o3';
+  const providerNames = [...rawProviderNames];
   if (!providerNames.includes('openai')) {
     providerNames.unshift('openai');
   }
 
   const customProvider = extractCustomProvider(modelProviders);
 
-  const providerEnvKeys: Record<string, string> = {};
-  providerEnvKeys['openai'] = 'OPENAI_API_KEY';
-  for (const [name, config] of Object.entries(modelProviders)) {
-    if (typeof config.env_key === 'string') {
-      providerEnvKeys[name] = config.env_key;
-    }
-  }
-  // anthropic 显式配置但未写 env_key 时保留默认键（恢复旧版无条件映射的
-  // 配置场景行为；未配置时不再虚构）
-  if (
-    rawProviderNames.includes('anthropic') &&
-    !modelProviders['anthropic']?.env_key &&
-    providerEnvKeys['anthropic'] === undefined
-  ) {
-    providerEnvKeys['anthropic'] = 'ANTHROPIC_API_KEY';
-  }
+  const providerEnvKeys = collectProviderEnvKeys(modelProviders, true);
 
-  const providerModels: Record<string, string[]> = { openai: allModels };
+  const providerModels: Record<string, string[]> = { openai: ctx.allModels };
   // anthropic 仅在用户显式配置时才存在（非 codex 内置 provider）
   if (rawProviderNames.includes('anthropic')) {
-    providerModels['anthropic'] = anthropicModels;
+    providerModels['anthropic'] = ctx.anthropicModels;
   }
   if (customProvider) {
     // 自定义 provider：先按 config.toml 里的 base_url 问端点自己列了什么。
@@ -597,6 +598,21 @@ function normalizeProviders(
     providerEnvKeys,
     providerModels,
   };
+}
+
+/** provider -> env_key；openai 恒有默认键，anthropic 的默认键只在 fallback 模式补。 */
+function collectProviderEnvKeys(
+  modelProviders: Record<string, Record<string, unknown>>,
+  withAnthropicDefault: boolean,
+): Record<string, string> {
+  const keys: Record<string, string> = { openai: 'OPENAI_API_KEY' };
+  for (const [name, config] of Object.entries(modelProviders)) {
+    if (typeof config.env_key === 'string') keys[name] = config.env_key;
+  }
+  if (withAnthropicDefault && keys.anthropic === undefined && modelProviders['anthropic']) {
+    keys.anthropic = 'ANTHROPIC_API_KEY';
+  }
+  return keys;
 }
 
 /**

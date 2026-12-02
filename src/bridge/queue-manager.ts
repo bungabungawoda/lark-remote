@@ -860,17 +860,30 @@ export class QueueManager {
 
   /** Render the "executing" queue card (pure; see `buildCancelledQueueCard`). */
   private buildExecutingQueueCard(cwd: string, messageId: string, previewForCard: string): object {
-    const workspaceName = displayName(cwd);
-    return cardWithHeader({
+    return this.buildTerminalQueueCard(cwd, messageId, {
       template: 'green',
       title: '▶️ 已开始执行',
+      body: `📝 \`${previewForCard}\``,
+    });
+  }
+
+  /** 终态队列卡（执行中 / 已撤销）：只有标题、配色与正文不同。 */
+  private buildTerminalQueueCard(
+    cwd: string,
+    messageId: string,
+    state: { template: string; title: string; body: string },
+  ): object {
+    const workspaceName = displayName(cwd);
+    return cardWithHeader({
+      template: state.template,
+      title: state.title,
       elements: [
         {
           tag: 'div',
           text: { tag: 'lark_md', content: `**当前 Workspace:** \`${workspaceName}\`` },
         },
         { tag: 'hr' },
-        { tag: 'div', text: { tag: 'lark_md', content: `📝 \`${previewForCard}\`` } },
+        { tag: 'div', text: { tag: 'lark_md', content: state.body } },
         { tag: 'hr' },
         ...this.buildQueueActionButtons(cwd, messageId, true),
       ],
@@ -901,20 +914,10 @@ export class QueueManager {
    * exactly the same content.
    */
   buildCancelledQueueCard(cwd: string, messageId: string): object {
-    const workspaceName = displayName(cwd);
-    return cardWithHeader({
+    return this.buildTerminalQueueCard(cwd, messageId, {
       template: 'gray',
       title: '❌ 已撤销',
-      elements: [
-        {
-          tag: 'div',
-          text: { tag: 'lark_md', content: `**当前 Workspace:** \`${workspaceName}\`` },
-        },
-        { tag: 'hr' },
-        { tag: 'div', text: { tag: 'lark_md', content: `📝 该消息已从队列中撤销` } },
-        { tag: 'hr' },
-        ...this.buildQueueActionButtons(cwd, messageId, true),
-      ],
+      body: '📝 该消息已从队列中撤销',
     });
   }
 

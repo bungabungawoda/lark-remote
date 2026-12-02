@@ -51,7 +51,7 @@ describe('buildCardActionFullValue', () => {
     expect(full.formValue).toEqual({ field: 'x' });
   });
 
-  it('reads multi-select options and input_value from the raw event (SDK normalizer drops them)', () => {
+  it('reads input_value from the raw event (SDK normalizer drops it)', () => {
     const full = buildCardActionFullValue(
       { cmd: 'approval.answerCustom', requestId: 9, questionIndex: 0, nonce: 'n2' },
       {
@@ -62,12 +62,10 @@ describe('buildCardActionFullValue', () => {
         raw: {
           action: {
             input_value: '自定义答案',
-            options: ['Cheese', 'Bacon'],
           },
         },
       },
     );
     expect(full.inputValue).toBe('自定义答案');
-    expect(full.options).toEqual(['Cheese', 'Bacon']);
   });
 });

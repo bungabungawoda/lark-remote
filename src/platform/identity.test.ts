@@ -57,7 +57,6 @@ function spawnCall(): { file: string; args: string[] } {
 // 真实 CIM 形态：含空格路径带双引号（朴素 split(/\s+/) 会切碎该 token）
 const CIM_COMMAND_LINE =
   '"C:\\Program Files\\nodejs\\node.exe" C:\\Users\\user\\AppData\\Roaming\\npm\\node_modules\\pkg\\cli.js';
-const CIM_CREATION_DATE = '20260904215415.123456+480';
 
 beforeEach(() => {
   mockSpawn.mockReset();
@@ -100,14 +99,10 @@ describe('queryProcessIdentity (posix)', () => {
 });
 
 describe('queryProcessIdentity (win32)', () => {
-  it('走 CIM（Win32_Process + ConvertTo-Json），解析 CommandLine 与 CreationDate', async () => {
-    mockSpawn.mockReturnValue(
-      procWithStdout(
-        JSON.stringify({ CommandLine: CIM_COMMAND_LINE, CreationDate: CIM_CREATION_DATE }),
-      ),
-    );
+  it('走 CIM（Win32_Process + ConvertTo-Json），解析 CommandLine', async () => {
+    mockSpawn.mockReturnValue(procWithStdout(JSON.stringify({ CommandLine: CIM_COMMAND_LINE })));
     const identity = await queryProcessIdentity(4242, { platform: 'win32' });
-    expect(identity).toEqual({ commandLine: CIM_COMMAND_LINE, creationDate: CIM_CREATION_DATE });
+    expect(identity).toEqual({ commandLine: CIM_COMMAND_LINE });
     const { file, args } = spawnCall();
     // 只锁「走 CIM + 出 JSON」这个设计决策，不锁整串命令
     expect(file.toLowerCase()).toMatch(/^(powershell|pwsh)(\.exe)?$/);
@@ -120,14 +115,11 @@ describe('queryProcessIdentity (win32)', () => {
   it('CIM 返回数组 → 取首个元素', async () => {
     mockSpawn.mockReturnValue(
       procWithStdout(
-        JSON.stringify([
-          { CommandLine: CIM_COMMAND_LINE, CreationDate: CIM_CREATION_DATE },
-          { CommandLine: 'C:\\other.exe', CreationDate: '20260101000000.000000+480' },
-        ]),
+        JSON.stringify([{ CommandLine: CIM_COMMAND_LINE }, { CommandLine: 'C:\\other.exe' }]),
       ),
     );
     const identity = await queryProcessIdentity(4242, { platform: 'win32' });
-    expect(identity).toEqual({ commandLine: CIM_COMMAND_LINE, creationDate: CIM_CREATION_DATE });
+    expect(identity).toEqual({ commandLine: CIM_COMMAND_LINE });
   });
 
   it('进程已退出（空输出）→ null', async () => {
@@ -136,9 +128,7 @@ describe('queryProcessIdentity (win32)', () => {
   });
 
   it('CommandLine 缺失（权限不足）→ null', async () => {
-    mockSpawn.mockReturnValue(
-      procWithStdout(JSON.stringify({ CommandLine: null, CreationDate: CIM_CREATION_DATE })),
-    );
+    mockSpawn.mockReturnValue(procWithStdout(JSON.stringify({ CommandLine: null })));
     await expect(queryProcessIdentity(4242, { platform: 'win32' })).resolves.toBeNull();
   });
 });
@@ -185,32 +175,19 @@ describe('verifyPidIdentityVerdict（异步入口：posix ps / win32 CIM 取身�
   });
 
   it('win32：含空格引号路径不被空白切碎（引号感知 tokenizer）', async () => {
-    mockSpawn.mockReturnValue(
-      procWithStdout(
-        JSON.stringify({ CommandLine: CIM_COMMAND_LINE, CreationDate: CIM_CREATION_DATE }),
-      ),
-    );
+    mockSpawn.mockReturnValue(procWithStdout(JSON.stringify({ CommandLine: CIM_COMMAND_LINE })));
     await expect(
       verifyPidIdentityVerdict(4242, { platform: 'win32', expectedBinary: 'node' }),
     ).resolves.toBe('match');
   });
 
   it('win32：.exe 扩展与大小写不敏感', async () => {
-    mockSpawn.mockReturnValue(
-      procWithStdout(
-        JSON.stringify({ CommandLine: CIM_COMMAND_LINE, CreationDate: CIM_CREATION_DATE }),
-      ),
-    );
+    mockSpawn.mockReturnValue(procWithStdout(JSON.stringify({ CommandLine: CIM_COMMAND_LINE })));
     await expect(
       verifyPidIdentityVerdict(4242, { platform: 'win32', expectedBinary: 'node' }),
     ).resolves.toBe('match');
     mockSpawn.mockReturnValue(
-      procWithStdout(
-        JSON.stringify({
-          CommandLine: 'C:\\Node\\NODE.EXE C:\\pkg\\cli.js',
-          CreationDate: CIM_CREATION_DATE,
-        }),
-      ),
+      procWithStdout(JSON.stringify({ CommandLine: 'C:\\Node\\NODE.EXE C:\\pkg\\cli.js' })),
     );
     await expect(
       verifyPidIdentityVerdict(4242, { platform: 'win32', expectedBinary: 'claude' }),
@@ -228,30 +205,8 @@ describe('verifyPidIdentityVerdict（异步入口：posix ps / win32 CIM 取身�
     ).resolves.toBe('mismatch');
   });
 
-  it('win32：CreationDate 匹配才 match；旧 pid 文件缺省该字段退化为仅命令行匹配', async () => {
-    const cimOut = JSON.stringify({
-      CommandLine: CIM_COMMAND_LINE,
-      CreationDate: CIM_CREATION_DATE,
-    });
-    mockSpawn.mockReturnValue(procWithStdout(cimOut));
-    await expect(
-      verifyPidIdentityVerdict(4242, {
-        platform: 'win32',
-        expectedBinary: 'node',
-        expectedCreationDate: CIM_CREATION_DATE,
-      }),
-    ).resolves.toBe('match');
-
-    mockSpawn.mockReturnValue(procWithStdout(cimOut));
-    await expect(
-      verifyPidIdentityVerdict(4242, {
-        platform: 'win32',
-        expectedBinary: 'node',
-        expectedCreationDate: '20200101000000.000000+480',
-      }),
-    ).resolves.toBe('mismatch');
-
-    mockSpawn.mockReturnValue(procWithStdout(cimOut));
+  it('win32：仅按命令行匹配', async () => {
+    mockSpawn.mockReturnValue(procWithStdout(JSON.stringify({ CommandLine: CIM_COMMAND_LINE })));
     await expect(
       verifyPidIdentityVerdict(4242, { platform: 'win32', expectedBinary: 'node' }),
     ).resolves.toBe('match');

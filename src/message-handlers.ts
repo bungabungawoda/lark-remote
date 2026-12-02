@@ -156,7 +156,10 @@ function handleBind(ctx: HandlerContext, userId: string, chatId: string): Promis
   let resolvedCwd: string;
   try {
     resolvedCwd = fs.realpathSync(process.cwd());
-  } catch {
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
+      ctx.logger.debug('[binder] realpath failed, using raw cwd:', err);
+    }
     resolvedCwd = process.cwd();
   }
   if (!ctx.sessionStore.getCwd(userId)) {

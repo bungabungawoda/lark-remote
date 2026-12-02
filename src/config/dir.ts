@@ -46,44 +46,80 @@ export function parseCliArgs(args: string[] = process.argv.slice(2)): CliArgs {
   const result: CliArgs = {};
 
   for (let i = 0; i < args.length; i++) {
-    const arg = args[i];
-    if (arg === '-h' || arg === '--help' || arg === 'help') {
-      result.help = true;
-    } else if (arg === '-v' || arg === '--version' || arg === 'version') {
-      result.version = true;
-    } else if (arg === '-c' || arg === '--config-dir') {
-      // 不带值 = 交互选择（用户记不住目录时用它）；带值时保持原语义。
-      // 只有「非空且不以 - 开头」的下一项才算路径：`-c --dev` / `-c -v`
-      // 必须把 flag 留给后续分支（旧实现把 `-v` 当成了目录名）。
-      const nextArg = args[i + 1];
-      if (nextArg !== undefined && nextArg.trim().length > 0 && !nextArg.startsWith('-')) {
-        result.configDir = nextArg;
-        i++;
-      } else {
-        result.configDirPick = true;
-      }
-    } else if (arg.startsWith('--config-dir=') || arg.startsWith('-c=')) {
-      const value = arg.slice(arg.indexOf('=') + 1).trim();
-      if (value.length > 0) result.configDir = value;
-      else result.configDirPick = true;
-    } else if (arg === '--settings' && i + 1 < args.length) {
-      const nextArg = args[i + 1];
-      if (nextArg && !nextArg.startsWith('--')) {
-        result.settings = args[++i];
-      }
-    } else if (arg === '--dev') {
-      result.dev = true;
-    } else if (arg === '--advanced-help') {
-      result.advancedHelp = true;
-    } else if (arg === '--update' || arg === 'update') {
-      // 裸子命令等价形式：`lark-remote update` 与 `--update` 同义。
-      // 不识别时它会落到守护进程路径去抢单例锁，被正在运行的实例挡下
-      // （"already running"），而 update 根本不是守护类命令。
-      result.update = true;
-    }
+    i = applyArg(result, args, i);
   }
 
   return result;
+}
+
+/** 消费一个 token；返回消费后的下标（带值 flag 会多吃一项）。 */
+function applyArg(result: CliArgs, args: string[], index: number): number {
+  const arg = args[index];
+  if (arg === '-c' || arg === '--config-dir') return applyConfigDirArg(result, args, index);
+  if (arg.startsWith('--config-dir=') || arg.startsWith('-c=')) {
+    applyConfigDirValue(result, arg.slice(arg.indexOf('=') + 1));
+    return index;
+  }
+  if (arg === '--settings') return applySettingsArg(result, args, index);
+  applyBooleanFlag(result, arg);
+  return index;
+}
+
+function applyBooleanFlag(result: CliArgs, arg: string): void {
+  if (isHelpFlag(arg)) result.help = true;
+  else if (isVersionFlag(arg)) result.version = true;
+  else if (arg === '--dev') result.dev = true;
+  else if (arg === '--advanced-help') result.advancedHelp = true;
+  else if (isUpdateFlag(arg)) result.update = true;
+}
+
+function isHelpFlag(arg: string): boolean {
+  return arg === '-h' || arg === '--help' || arg === 'help';
+}
+
+function isVersionFlag(arg: string): boolean {
+  return arg === '-v' || arg === '--version' || arg === 'version';
+}
+
+/**
+ * 裸子命令等价形式：`lark-remote update` 与 `--update` 同义。
+ * 不识别时它会落到守护进程路径去抢单例锁，被正在运行的实例挡下
+ * （"already running"），而 update 根本不是守护类命令。
+ */
+function isUpdateFlag(arg: string): boolean {
+  return arg === '--update' || arg === 'update';
+}
+
+/**
+ * `-c` / `--config-dir`：不带值 = 交互选择；带值 = 直接使用。
+ * 只有「非空且不以 - 开头」的下一项才算路径，`-c --dev` / `-c -v` 必须把
+ * flag 留给后续分支（旧实现把 `-v` 当成了目录名）。
+ * 返回消费后的下标。
+ */
+function applyConfigDirArg(result: CliArgs, args: string[], index: number): number {
+  const nextArg = args[index + 1];
+  if (nextArg !== undefined && nextArg.trim().length > 0 && !nextArg.startsWith('-')) {
+    result.configDir = nextArg;
+    return index + 1;
+  }
+  result.configDirPick = true;
+  return index;
+}
+
+function applyConfigDirValue(result: CliArgs, raw: string): void {
+  const value = raw.trim();
+  if (value.length > 0) result.configDir = value;
+  else result.configDirPick = true;
+}
+
+/** `--settings <path>`：只接受非 `--` 开头的下一项，缺值时不消费。 */
+function applySettingsArg(result: CliArgs, args: string[], index: number): number {
+  const nextArg = args[index + 1];
+  if (nextArg && !nextArg.startsWith('--')) {
+    result.settings = nextArg;
+    return index + 1;
+  }
+  return index;
 }
 
 /** Read the project version from package.json (single source of truth). */

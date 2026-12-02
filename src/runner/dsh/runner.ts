@@ -46,6 +46,7 @@ import { makeTurnStartedEvent } from '../common/turn-started.js';
 import { cancelSessionSync } from './exit-cancel.js';
 import { DshInflightStore } from './inflight.js';
 import type { DshDaemon } from './daemon.js';
+import { sleep } from '../../common/sleep.js';
 import type {
   DshApprovalStreamItem,
   DshContextPressure,
@@ -204,10 +205,6 @@ const STOP_VERIFY_ATTEMPTS = 4;
 const STOP_VERIFY_DELAY_MS = 350;
 /** Per-read budget for inbox/status probes on the stop path. */
 const STOP_PROBE_TIMEOUT_MS = 2_000;
-
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
 
 /** 状态条累计值（跨投影帧合并后的当前快照）。 */
 interface LiveStatusAccumulator {
@@ -859,7 +856,7 @@ export class DshRunner implements AgentRunner {
    * 已产出终态（error result 或静默收尾），调用方不再补终态；false 表示走
    * abort / 无 result 出口，由 run() 的收尾兜底按 abort 语义产出终态。
    *
-   * 错误边界（与拆分前逐字同语义）：
+   * 错误边界：
    * - 轮内流错误在 runGoalRound 自行转 error result（'DSH stream error'）；
    * - submitPrompt / 轮间推进错误由本段 catch 转 error result（'DSH run failed'）；
    * - abort 引发的 rethrow 被本段吞掉（不产出），交 run() 收尾兜底 interrupted。
@@ -961,22 +958,8 @@ export class DshRunner implements AgentRunner {
   ): AsyncGenerator<AgentEvent, GoalRoundOutcome> {
     const { abort, goal, live, continuation } = round;
     const initialSeq = round.initialSeq;
-    // 本轮自己的 abort 控制器：主 stop 与 quiescence 超时都能打断它，
-    // 但只有 quiescence 超时会走「正常收尾」，主 stop 仍走 interrupted。
-    const roundAbort = new AbortController();
-    const onRunAbort = (): void => roundAbort.abort();
-    abort.signal.addEventListener('abort', onRunAbort, { once: true });
+    const roundAbort = this.armRoundAbort(abort, continuation);
     let lastSeq = initialSeq;
-    let sawTurnStart = false;
-    let quiescenceTimedOut = false;
-    let quiescenceTimer: ReturnType<typeof setTimeout> | undefined;
-    if (continuation) {
-      quiescenceTimer = setTimeout(() => {
-        if (sawTurnStart) return;
-        quiescenceTimedOut = true;
-        roundAbort.abort();
-      }, this.goalQuiescenceMs);
-    }
 
     let roundSawResult = false;
     try {
@@ -985,15 +968,12 @@ export class DshRunner implements AgentRunner {
         cwd,
         initialSeq,
         round.turnPromptRequestId,
-        roundAbort,
+        roundAbort.controller,
         goal,
         live,
         (event) => {
           if (event.seq > lastSeq) lastSeq = event.seq;
-          if (!sawTurnStart && event.type === 'turn/start') {
-            sawTurnStart = true;
-            if (quiescenceTimer) clearTimeout(quiescenceTimer);
-          }
+          roundAbort.noteEvent(event);
         },
         continuation,
       )) {
@@ -1002,7 +982,7 @@ export class DshRunner implements AgentRunner {
       }
     } catch (err) {
       if (abort.signal.aborted) throw err;
-      if (quiescenceTimedOut) {
+      if (roundAbort.timedOut()) {
         getLogger().info(
           `[dsh] no goal turn started within ${this.goalQuiescenceMs}ms; ending run session=${sessionId}`,
         );
@@ -1017,12 +997,73 @@ export class DshRunner implements AgentRunner {
       };
       return { kind: 'stream-error' };
     } finally {
-      if (quiescenceTimer) clearTimeout(quiescenceTimer);
-      abort.signal.removeEventListener('abort', onRunAbort);
+      roundAbort.dispose();
     }
 
+    return this.classifyRoundExit({
+      sessionId,
+      abort,
+      timedOut: roundAbort.timedOut(),
+      roundSawResult,
+      goal,
+      lastSeq,
+    });
+  }
+
+  /**
+   * 本轮自己的 abort 控制器：主 stop 与 quiescence 超时都能打断它，但只有
+   * quiescence 超时会走「正常收尾」，主 stop 仍走 interrupted。计时只在
+   * continuation 轮武装，首个 turn/start 到达即解除。
+   */
+  private armRoundAbort(
+    abort: AbortController,
+    continuation: boolean,
+  ): {
+    controller: AbortController;
+    noteEvent: (event: DshSessionEvent) => void;
+    timedOut: () => boolean;
+    dispose: () => void;
+  } {
+    const controller = new AbortController();
+    const onRunAbort = (): void => controller.abort();
+    abort.signal.addEventListener('abort', onRunAbort, { once: true });
+    let sawTurnStart = false;
+    let quiescenceTimedOut = false;
+    let quiescenceTimer: ReturnType<typeof setTimeout> | undefined;
+    if (continuation) {
+      quiescenceTimer = setTimeout(() => {
+        if (sawTurnStart) return;
+        quiescenceTimedOut = true;
+        controller.abort();
+      }, this.goalQuiescenceMs);
+    }
+    return {
+      controller,
+      noteEvent: (event) => {
+        if (sawTurnStart || event.type !== 'turn/start') return;
+        sawTurnStart = true;
+        if (quiescenceTimer) clearTimeout(quiescenceTimer);
+      },
+      timedOut: () => quiescenceTimedOut,
+      dispose: () => {
+        if (quiescenceTimer) clearTimeout(quiescenceTimer);
+        abort.signal.removeEventListener('abort', onRunAbort);
+      },
+    };
+  }
+
+  /** 轮后出口分类：abort / quiescence-after / no-result / goal-complete / continue。 */
+  private classifyRoundExit(input: {
+    sessionId: string;
+    abort: AbortController;
+    timedOut: boolean;
+    roundSawResult: boolean;
+    goal: GoalState;
+    lastSeq: number;
+  }): GoalRoundOutcome {
+    const { sessionId, abort, timedOut, roundSawResult, goal, lastSeq } = input;
     if (abort.signal.aborted) return { kind: 'abort' };
-    if (quiescenceTimedOut) {
+    if (timedOut) {
       getLogger().info(
         `[dsh] goal did not start another round within ${this.goalQuiescenceMs}ms; ending run session=${sessionId}`,
       );
@@ -1175,7 +1216,7 @@ export class DshRunner implements AgentRunner {
         getLogger().warn(
           `[dsh] ${label} hit a starting DSH service (attempt ${attempt}); retrying in ${waitMs}ms`,
         );
-        await this.awaitOrAbort(delay(waitMs), signal);
+        await this.awaitOrAbort(sleep(waitMs), signal);
         if (signal.aborted) throw err;
       }
     }
@@ -1266,7 +1307,7 @@ export class DshRunner implements AgentRunner {
 
         // 事件源 3b：session/follow 事件（正文/工具行/result 收尾，含 jobs +
         // goal 复核）。result 之后的收尾事件由 handler 按序返回，见到 result
-        // 即结束本 turn（与原 yield-then-return 逐字等价）。
+        // 即结束本 turn。
         onDurableEvent?.(item.event);
         if (continuation && item.event.type === 'turn/start') {
           // goal 的下一轮真的开始了：先把卡片从 finalizing 拉回 running。
@@ -2130,7 +2171,7 @@ export class DshRunner implements AgentRunner {
     if (outcome.status !== 'cancelled') return outcome;
     // goal pause/disarm is driven by the host's idle transition; give it a
     // moment so the card can say "目标已暂停" instead of the pre-cancel snapshot.
-    await delay(150);
+    await sleep(150);
     try {
       const state = await this.client.goalState(sessionId, {
         timeoutMs: GOAL_PROBE_TIMEOUT_MS,
@@ -2271,7 +2312,7 @@ export class DshRunner implements AgentRunner {
   private async sleepWithin(deadline: number, ms: number): Promise<boolean> {
     const remaining = deadline - Date.now();
     if (remaining <= 0) return false;
-    await delay(Math.min(ms, remaining));
+    await sleep(Math.min(ms, remaining));
     return Date.now() < deadline;
   }
 

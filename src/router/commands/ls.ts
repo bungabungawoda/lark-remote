@@ -84,8 +84,8 @@ function buildFileCard(filePath: string): CommandResult {
 }
 
 // ── 模块级命名原语 ─────────────────────────────────────────────────────────
-// crapper 把函数内部定义的箭头函数/闭包的决策点也算进外层函数：比较器、过滤
-// 谓词、按钮构造器、column 包装一律抽成模块顶层命名函数，显式传参。
+// 比较器、过滤谓词、按钮构造器、column 包装一律抽成模块顶层命名函数，
+// 显式传参，外层命令函数只做编排。
 
 interface LsItem {
   name: string;
@@ -127,7 +127,7 @@ export function recordTrail(
 }
 
 /** 只留 dir 的严格上级：下钻记录不泄漏到兄弟目录/更深层。 */
-export function pruneTrail(trail: readonly LsTrailEntry[], dir: string): LsTrailEntry[] {
+function pruneTrail(trail: readonly LsTrailEntry[], dir: string): LsTrailEntry[] {
   return trail.filter((entry) => isStrictAncestor(entry.path, dir));
 }
 

@@ -997,14 +997,6 @@ export class CommandRouter {
     configActions.ensurePendingConfig(this);
   }
 
-  setNestedValue(target: AppConfig, key: string, value: unknown): void {
-    configActions.setNestedValue(this, target, key, value);
-  }
-
-  diffConfig(original: AppConfig, pending: AppConfig): Record<string, string | undefined> {
-    return configActions.diffConfig(this, original, pending);
-  }
-
   dispatchConfigAction(
     value: CardActionPayload,
     ctx: CommandContext,

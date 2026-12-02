@@ -13,7 +13,7 @@ import type { CommandContext } from './index.js';
 import type { RunCardSnapshot } from './index.js';
 
 /**
- * 终态卡后台任务订阅与停止（bridge 结构治理第 2 刀）。
+ * 终态卡后台任务订阅与停止。
  *
  * run 的卡片在 `result` 那一帧就关闭了，但后台任务（DSH/kimi 的宿主后台作业）
  * 的生命周期跨 run：job.kill 停止、名单订阅、PATCH 串行链全部收在这里，与

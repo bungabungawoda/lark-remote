@@ -58,44 +58,59 @@ export function extractContentBlocks(
     if (!part || typeof part !== 'object') continue;
 
     const p = part as Record<string, unknown>;
-
-    if (p.type === 'text' && typeof p.text === 'string' && p.text.trim()) {
-      blocks.push({ type: 'text', content: p.text.trim() });
-    }
-
-    if (p.type === 'thinking' && typeof p.thinking === 'string' && p.thinking.trim()) {
-      blocks.push({ type: 'thinking', content: p.thinking.trim() });
-    }
-
-    // tool_use block (parameterized type name + input field)
-    if (p.type === mapping.toolUseType && typeof p.name === 'string') {
-      const rawInput = p[mapping.toolInputField] ?? {};
-      const inputStr = truncateToolInput(JSON.stringify(rawInput, null, 2));
-      const label = `🔧 ${p.name}`;
-      blocks.push({ type: 'tool_use', content: `${label}: ${inputStr}` });
-    }
-
-    // tool_result block (parameterized type name + error field)
-    if (p.type === mapping.toolResultType) {
-      const toolContent =
-        typeof p.content === 'string'
-          ? p.content
-          : Array.isArray(p.content)
-            ? p.content
-                .map((c: unknown) =>
-                  typeof c === 'object' && c && 'text' in c
-                    ? (c as { text: string }).text
-                    : String(c),
-                )
-                .join('')
-            : String(p.content ?? '');
-      if (toolContent.trim()) {
-        const isError = p[mapping.toolErrorField] === true;
-        const label = isError ? '🔴 tool_result' : '🟢 tool_result';
-        blocks.push({ type: 'tool_result', content: `${label}: ${toolContent.trim()}` });
-      }
-    }
+    const block =
+      extractTextBlock(p) ??
+      extractThinkingBlock(p) ??
+      extractToolUseBlock(p, mapping) ??
+      extractToolResultBlock(p, mapping);
+    if (block) blocks.push(block);
   }
 
   return blocks;
+}
+
+function extractTextBlock(p: Record<string, unknown>): ContentBlock | undefined {
+  if (p.type !== 'text' || typeof p.text !== 'string') return undefined;
+  const text = p.text.trim();
+  return text ? { type: 'text', content: text } : undefined;
+}
+
+function extractThinkingBlock(p: Record<string, unknown>): ContentBlock | undefined {
+  if (p.type !== 'thinking' || typeof p.thinking !== 'string') return undefined;
+  const thinking = p.thinking.trim();
+  return thinking ? { type: 'thinking', content: thinking } : undefined;
+}
+
+function extractToolUseBlock(
+  p: Record<string, unknown>,
+  mapping: ContentBlockMapping,
+): ContentBlock | undefined {
+  if (p.type !== mapping.toolUseType || typeof p.name !== 'string') return undefined;
+  const rawInput = p[mapping.toolInputField] ?? {};
+  const inputStr = truncateToolInput(JSON.stringify(rawInput, null, 2));
+  return { type: 'tool_use', content: `🔧 ${p.name}: ${inputStr}` };
+}
+
+function extractToolResultBlock(
+  p: Record<string, unknown>,
+  mapping: ContentBlockMapping,
+): ContentBlock | undefined {
+  if (p.type !== mapping.toolResultType) return undefined;
+  const toolContent = toolResultText(p.content);
+  if (!toolContent.trim()) return undefined;
+  const label = p[mapping.toolErrorField] === true ? '🔴 tool_result' : '🟢 tool_result';
+  return { type: 'tool_result', content: `${label}: ${toolContent.trim()}` };
+}
+
+/** Flatten string / array-of-text / other tool_result payloads into one string. */
+function toolResultText(content: unknown): string {
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) {
+    return content.map((c: unknown) => (isTextPart(c) ? c.text : String(c))).join('');
+  }
+  return String(content ?? '');
+}
+
+function isTextPart(value: unknown): value is { text: string } {
+  return typeof value === 'object' && value !== null && 'text' in value;
 }

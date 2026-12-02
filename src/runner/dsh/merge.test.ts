@@ -45,7 +45,9 @@ describe('mergeAsync', () => {
       collected.push(result.value as number);
     }
 
-    expect(collected).toEqual(expect.arrayContaining([1, 2, 3, 4, 5, 6, 7, 8]));
-    expect(new Set(collected).size).toBe(collected.length);
+    expect(collected).toHaveLength(16);
+    expect([...collected].sort((a, b) => a - b)).toEqual([
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
+    ]);
   });
 });

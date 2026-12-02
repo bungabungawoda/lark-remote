@@ -1,7 +1,6 @@
 /**
- * Final usage resolution extracted from Bridge (round-2
- * simplification): after a run finishes, re-read the session transcript via
- * the agent's session reader — live stream-json does not emit
+ * Final usage resolution: after a run finishes, re-read the session transcript
+ * via the agent's session reader — live stream-json does not emit
  * compact_boundary, so the live contextLength (fallback to result.usage
  * input+output) is unreliable. The transcript jsonl is authoritative for
  * postTokens + compact event count.

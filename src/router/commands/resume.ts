@@ -35,6 +35,8 @@ interface SessionDisplay {
   recap?: string;
   displayTitle?: string;
   activeRunRunId?: string;
+  /** 读取失败原因；有值时卡片显示错误而不是「暂无消息」。 */
+  error?: string;
 }
 
 export interface ResumeCommandDeps {
@@ -134,6 +136,9 @@ function verifyResumeTarget(
   cwd: string,
 ): CommandResult | undefined {
   const verifyContent = reader.readSessionContent(sessionIdArg, cwd);
+  if (verifyContent.error) {
+    return { text: `读取 session ${sessionIdArg} 失败：${verifyContent.error}` };
+  }
   if (
     verifyContent.events.length === 0 &&
     !verifyContent.usage &&

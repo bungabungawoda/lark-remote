@@ -848,19 +848,7 @@ export class ClaudeSession extends SpawningRunner {
     const request = (raw.request ?? {}) as Record<string, unknown>;
     const subtype = request.subtype;
     if (subtype !== 'can_use_tool') {
-      // 未知 subtype 不能静默丢弃——claude 在等 control_response，
-      // 不回应 turn 会永久挂起（无审批卡、无超时）。deny 兜底让 claude 继续。
-      getLogger().warn(
-        `[${this.logTag}] unknown control request subtype=${String(subtype)} requestId=${requestId}`,
-      );
-      void this.writeControlResponse(requestId, {
-        behavior: 'deny',
-        message: `不支持的审批请求类型: ${String(subtype)}`,
-      }).catch((err: Error) => {
-        getLogger().warn(
-          `[${this.logTag}] unknown-subtype deny write failed requestId=${requestId}: ${err.message}`,
-        );
-      });
+      this.denyUnsupportedSubtype(requestId, subtype);
       return [];
     }
 
@@ -868,86 +856,110 @@ export class ClaudeSession extends SpawningRunner {
     const input = (request.input ?? {}) as Record<string, unknown>;
     this.pendingToolInputs.set(requestId, input);
 
-    // 允许所有只放行工具权限；AskUserQuestion 不能被空 answers
-    // 自动放行（claude 会把空答案当作已作答），必须继续上抛卡片让用户回答。
     if (this.autoApprove && toolName !== 'AskUserQuestion') {
-      getLogger().info(`[${this.logTag}] auto-approving requestId=${requestId} tool=${toolName}`);
-      void this.writeControlResponse(requestId, {
-        behavior: 'allow',
-        updatedInput: input,
-      }).catch((err: Error) => {
-        getLogger().warn(
-          `[${this.logTag}] auto-approve write failed requestId=${requestId}: ${err.message}`,
-        );
-      });
-      // 自动放行不经过协调器/respondPermission，条目不会随
-      // 响应被删除——立即释放，否则长会话（允许所有）下 Map 无界增长。
-      this.pendingToolInputs.delete(requestId);
+      this.autoApproveRequest(requestId, toolName, input);
       return [];
     }
 
-    const now = new Date().toISOString();
     if (toolName === 'AskUserQuestion') {
-      const questions = parseUserQuestions(input);
-      if (questions.length === 0) {
-        // 解析失败：拒绝请求，避免 claude 无限等待审批。
-        getLogger().warn(
-          `[${this.logTag}] AskUserQuestion parse failed, denying requestId=${requestId}`,
-        );
-        void this.writeControlResponse(requestId, {
-          behavior: 'deny',
-          message: '无法解析 AskUserQuestion 选项',
-        }).catch((err: Error) => {
-          getLogger().warn(
-            `[${this.logTag}] AskUserQuestion deny write failed requestId=${requestId}: ${err.message}`,
-          );
-        });
-        // 解析失败 deny 后同样释放条目（不经过 respondPermission）。
-        this.pendingToolInputs.delete(requestId);
-        return [];
-      }
-      return [makeQuestionApprovalEvent(requestId, questions, this.sessionId)];
+      return this.translateQuestionRequest(requestId, input);
     }
 
-    // ExitPlanMode：计划已写入计划文件（或经 input.plan 注入）。没有 command
-    // 语义，塞进 command 槽位会显示无意义 `{}` → 用独立 tool kind，把计划
-    // 全文 + 文件路径带给渲染层，决策对齐 TUI 四种交互。
     if (toolName === 'ExitPlanMode') {
-      const resolved = await this.resolvePlanContent(input, this.planFilePath);
-      const view: ApprovalView = {
-        requestId,
-        kind: 'tool',
-        toolName,
-        reason: typeof request.description === 'string' ? request.description : undefined,
-        ...(resolved.plan !== undefined ? { plan: resolved.plan } : {}),
-        ...(resolved.planFilePath !== undefined ? { planFilePath: resolved.planFilePath } : {}),
-        // 对齐 TUI：批准并执行 / 批准并自动放行（acceptAll）/ 拒绝并附意见 /
-        // 批准并采纳修改 / 拒绝。
-        availableDecisions: [
-          'accept',
-          'acceptAll',
-          'declineWithFeedback',
-          'acceptWithFeedback',
-          'decline',
-        ],
-      };
-      getLogger().info(
-        `[${this.logTag}] permission request requestId=${requestId} tool=${toolName}`,
-      );
-      return [
-        {
-          type: 'approval_requested',
-          requestId,
-          kind: 'tool',
-          threadId: this.sessionId,
-          turnId: '',
-          itemId: '',
-          view,
-          timestamp: now,
-        } as unknown as AgentEvent,
-      ];
+      return this.translateExitPlanModeRequest(requestId, request, input);
     }
 
+    return this.translateCommandRequest(requestId, request, toolName, input);
+  }
+
+  /**
+   * 未知 subtype 不能静默丢弃——claude 在等 control_response，不回应 turn
+   * 会永久挂起（无审批卡、无超时）。deny 兜底让 claude 继续。
+   */
+  private denyUnsupportedSubtype(requestId: number | string, subtype: unknown): void {
+    getLogger().warn(
+      `[${this.logTag}] unknown control request subtype=${String(subtype)} requestId=${requestId}`,
+    );
+    this.respondAndLog(requestId, 'unknown-subtype deny', {
+      behavior: 'deny',
+      message: `不支持的审批请求类型: ${String(subtype)}`,
+    });
+  }
+
+  /**
+   * 允许所有只放行工具权限；AskUserQuestion 不能被空 answers 自动放行
+   * （claude 会把空答案当作已作答），调用方必须继续上抛卡片让用户回答。
+   */
+  private autoApproveRequest(
+    requestId: number | string,
+    toolName: string,
+    input: Record<string, unknown>,
+  ): void {
+    getLogger().info(`[${this.logTag}] auto-approving requestId=${requestId} tool=${toolName}`);
+    this.respondAndLog(requestId, 'auto-approve', { behavior: 'allow', updatedInput: input });
+    // 自动放行不经过协调器/respondPermission，条目不会随响应被删除——
+    // 立即释放，否则长会话（允许所有）下 Map 无界增长。
+    this.pendingToolInputs.delete(requestId);
+  }
+
+  private translateQuestionRequest(
+    requestId: number | string,
+    input: Record<string, unknown>,
+  ): AgentEvent[] {
+    const questions = parseUserQuestions(input);
+    if (questions.length === 0) {
+      // 解析失败：拒绝请求，避免 claude 无限等待审批。
+      getLogger().warn(
+        `[${this.logTag}] AskUserQuestion parse failed, denying requestId=${requestId}`,
+      );
+      this.respondAndLog(requestId, 'AskUserQuestion deny', {
+        behavior: 'deny',
+        message: '无法解析 AskUserQuestion 选项',
+      });
+      // 解析失败 deny 后同样释放条目（不经过 respondPermission）。
+      this.pendingToolInputs.delete(requestId);
+      return [];
+    }
+    return [makeQuestionApprovalEvent(requestId, questions, this.sessionId)];
+  }
+
+  /**
+   * ExitPlanMode：计划已写入计划文件（或经 input.plan 注入）。没有 command
+   * 语义，塞进 command 槽位会显示无意义 `{}` → 用独立 tool kind，把计划
+   * 全文 + 文件路径带给渲染层，决策对齐 TUI 四种交互。
+   */
+  private async translateExitPlanModeRequest(
+    requestId: number | string,
+    request: Record<string, unknown>,
+    input: Record<string, unknown>,
+  ): Promise<AgentEvent[]> {
+    const resolved = await this.resolvePlanContent(input, this.planFilePath);
+    const view: ApprovalView = {
+      requestId,
+      kind: 'tool',
+      toolName: 'ExitPlanMode',
+      reason: typeof request.description === 'string' ? request.description : undefined,
+      ...(resolved.plan !== undefined ? { plan: resolved.plan } : {}),
+      ...(resolved.planFilePath !== undefined ? { planFilePath: resolved.planFilePath } : {}),
+      // 对齐 TUI：批准并执行 / 批准并自动放行（acceptAll）/ 拒绝并附意见 /
+      // 批准并采纳修改 / 拒绝。
+      availableDecisions: [
+        'accept',
+        'acceptAll',
+        'declineWithFeedback',
+        'acceptWithFeedback',
+        'decline',
+      ],
+    };
+    return [this.permissionEvent(requestId, 'tool', view, 'ExitPlanMode')];
+  }
+
+  private translateCommandRequest(
+    requestId: number | string,
+    request: Record<string, unknown>,
+    toolName: string,
+    input: Record<string, unknown>,
+  ): AgentEvent[] {
     // 非命令工具的兜底防御：input 无 command 字段时 JSON 序列化，但空对象
     // 序列化成 `{}` 对用户无意义——内容为空时回退展示工具名。
     const rawCommand = typeof input.command === 'string' ? input.command : JSON.stringify(input);
@@ -964,19 +976,39 @@ export class ClaudeSession extends SpawningRunner {
       // 允许所有（acceptAll）= 允许当前 + 本会话后续自动放行。
       availableDecisions: ['accept', 'decline', 'acceptAll'],
     };
+    return [this.permissionEvent(requestId, 'command', view, toolName)];
+  }
+
+  private permissionEvent(
+    requestId: number | string,
+    kind: 'command' | 'tool',
+    view: ApprovalView,
+    toolName: string,
+  ): AgentEvent {
     getLogger().info(`[${this.logTag}] permission request requestId=${requestId} tool=${toolName}`);
-    return [
-      {
-        type: 'approval_requested',
-        requestId,
-        kind: 'command',
-        threadId: this.sessionId,
-        turnId: '',
-        itemId: '',
-        view,
-        timestamp: now,
-      } as unknown as AgentEvent,
-    ];
+    return {
+      type: 'approval_requested',
+      requestId,
+      kind,
+      threadId: this.sessionId,
+      turnId: '',
+      itemId: '',
+      view,
+      timestamp: new Date().toISOString(),
+    } as unknown as AgentEvent;
+  }
+
+  /** 回写控制响应并记录写失败（失败会让 claude 侧永久等审批）。 */
+  private respondAndLog(
+    requestId: number | string,
+    label: string,
+    response: Parameters<ClaudeSession['writeControlResponse']>[1],
+  ): void {
+    void this.writeControlResponse(requestId, response).catch((err: Error) => {
+      getLogger().warn(
+        `[${this.logTag}] ${label} write failed requestId=${requestId}: ${err.message}`,
+      );
+    });
   }
 
   /** 统一方案：所有 runner 自己生成 timestamp（缺失时补）。 */

@@ -122,6 +122,28 @@ const CodexAppServerConfigSchema = z.object({
   turnIdleTimeoutMinutes: z.number().int().min(0).default(DEFAULT_TURN_IDLE_TIMEOUT_MINUTES),
 });
 
+/**
+ * ACP 子进程连接参数。opencode / kimi / codebuddy 三份 schema 字段完全一致，
+ * 只有 binary 默认值不同；四处手抄时新增一个字段要记得改三遍。
+ */
+function acpTransportSchema(defaultBinary: string) {
+  return z
+    .object({
+      /** Path to the agent binary for ACP mode. */
+      binary: z.string().default(defaultBinary),
+      /** Request timeout in milliseconds. 0 = 不设超时（不是「0ms 即超时」）。 */
+      requestTimeoutMs: z.number().int().min(0).default(60000),
+      /** Idle TTL in milliseconds. 0 = 不回收常驻连接（对齐 claude.idleTtlMinutes）。 */
+      idleTtlMs: z.number().int().min(0).default(1800000),
+      /** Turn idle timeout in minutes (0 disables). */
+      turnIdleTimeoutMinutes: z.number().int().min(0).default(DEFAULT_TURN_IDLE_TIMEOUT_MINUTES),
+    })
+    .optional();
+}
+
+/** Extra roots passed to session/new|resume (ACP additionalDirectories). */
+const AdditionalDirectoriesSchema = z.array(z.string().min(1)).optional();
+
 /** Codex-specific configuration. */
 export const CodexConfigSchema = z.object({
   /** model to use. Undefined → codex reads from its config.toml. */
@@ -155,22 +177,10 @@ const OpencodeConfigSchema = z.object({
   /** Session mode (opencode agent name): 'build' (default) or 'plan'. */
   mode: z.enum(['build', 'plan']).default('build'),
   /** Extra roots passed to session/new|resume (ACP additionalDirectories). */
-  additionalDirectories: z.array(z.string().min(1)).optional(),
-  /** ACP sub-configuration. Structurally mirrors kimi: the card exposes
-   *  turnIdleTimeoutMinutes; binary/requestTimeoutMs/idleTtlMs are YAML-only
-   *  engineering params. */
-  acp: z
-    .object({
-      /** Path to opencode binary for ACP mode. */
-      binary: z.string().default('opencode'),
-      /** Request timeout in milliseconds. 0 = 不设超时（不是「0ms 即超时」）。 */
-      requestTimeoutMs: z.number().int().min(0).default(60000),
-      /** Idle TTL in milliseconds. 0 = 不回收常驻连接（对齐 claude.idleTtlMinutes）。 */
-      idleTtlMs: z.number().int().min(0).default(1800000),
-      /** Turn idle timeout in minutes (0 disables). */
-      turnIdleTimeoutMinutes: z.number().int().min(0).default(DEFAULT_TURN_IDLE_TIMEOUT_MINUTES),
-    })
-    .optional(),
+  additionalDirectories: AdditionalDirectoriesSchema,
+  /** ACP sub-configuration. The card exposes turnIdleTimeoutMinutes;
+   *  binary/requestTimeoutMs/idleTtlMs are YAML-only engineering params. */
+  acp: acpTransportSchema('opencode'),
 });
 
 /**
@@ -210,20 +220,9 @@ const KimiConfigSchema = z.object({
   /** Permission mode: 'manual' (approve each), 'auto' (engine decides), 'yolo' (allow all). */
   permissionMode: z.enum(['manual', 'auto', 'yolo']).default('manual'),
   /** Extra roots passed to session/new|resume (ACP additionalDirectories). */
-  additionalDirectories: z.array(z.string().min(1)).optional(),
+  additionalDirectories: AdditionalDirectoriesSchema,
   /** ACP sub-configuration. */
-  acp: z
-    .object({
-      /** Path to kimi binary for ACP mode. */
-      binary: z.string().default('kimi'),
-      /** Request timeout in milliseconds. 0 = 不设超时（不是「0ms 即超时」）。 */
-      requestTimeoutMs: z.number().int().min(0).default(60000),
-      /** Idle TTL in milliseconds. 0 = 不回收常驻连接（对齐 claude.idleTtlMinutes）。 */
-      idleTtlMs: z.number().int().min(0).default(1800000),
-      /** Turn idle timeout in minutes (0 disables). */
-      turnIdleTimeoutMinutes: z.number().int().min(0).default(DEFAULT_TURN_IDLE_TIMEOUT_MINUTES),
-    })
-    .optional(),
+  acp: acpTransportSchema('kimi'),
 });
 
 /** DSH (DeepSeek Harness) Web Host default base URL. */
@@ -320,20 +319,9 @@ const CodebuddyConfigSchema = z.object({
   /** Permission mode（官方 --permission-mode 枚举；'default' = 省略该参数）。 */
   permissionMode: z.enum(CODEBUDDY_PERMISSION_MODES).default(CODEBUDDY_DEFAULTS.permissionMode),
   /** Extra roots passed to session/new|resume (ACP additionalDirectories). */
-  additionalDirectories: z.array(z.string().min(1)).optional(),
+  additionalDirectories: AdditionalDirectoriesSchema,
   /** ACP sub-configuration. Structurally mirrors kimi/opencode. */
-  acp: z
-    .object({
-      /** Path to codebuddy binary for ACP mode. */
-      binary: z.string().default('codebuddy'),
-      /** Request timeout in milliseconds. 0 = 不设超时（不是「0ms 即超时」）。 */
-      requestTimeoutMs: z.number().int().min(0).default(60000),
-      /** Idle TTL in milliseconds. 0 = 不回收常驻连接（对齐 claude.idleTtlMinutes）。 */
-      idleTtlMs: z.number().int().min(0).default(1800000),
-      /** Turn idle timeout in minutes (0 disables). */
-      turnIdleTimeoutMinutes: z.number().int().min(0).default(DEFAULT_TURN_IDLE_TIMEOUT_MINUTES),
-    })
-    .optional(),
+  acp: acpTransportSchema('codebuddy'),
   /**
    * 思考档位（ACP configId `thought_level`）。取值随模型/版本目录变化
    * （真机 2.142.0 观测 8 档：enabled/disabled/minimal..max），故用字符串
@@ -417,7 +405,7 @@ const QoderConfigSchema = z.object({
     .enum([...QODER_PERMISSION_MODES, 'accept_edits', 'bypass_permissions', 'dont_ask', 'plan'])
     .default(QODER_DEFAULTS.permissionMode),
   /** Extra roots passed to session/new|resume (ACP additionalDirectories). */
-  additionalDirectories: z.array(z.string().min(1)).optional(),
+  additionalDirectories: AdditionalDirectoriesSchema,
   /** 显式上下文窗口（--context-window，正整数 tokens）。缺省 = 跟随 CLI/模型默认。 */
   contextWindow: z.number().int().min(1).optional(),
   /** CLI 子配置。 */
@@ -434,7 +422,6 @@ const QoderConfigSchema = z.object({
   configDir: z.string().optional(),
   /** 会话级空闲回收（分钟）：turn 之间无新消息超过该窗口则停止长驻进程。 */
   idleTtlMinutes: z.number().int().min(0).default(QODER_DEFAULTS.idleTtlMinutes),
-  stopGraceMs: z.number().int().min(0).default(DEFAULTS.STOP_GRACE_MS),
 });
 
 /** 首次启动的默认 agents 配置：codex 默认 app-server / on-request / workspace-write。 */
@@ -665,7 +652,7 @@ function coerceValue(raw: string): string | number | boolean {
  * `constructor.prototype.x` 会把垃圾键写进 config.yaml。三个危险段在合法
  * config 路径中不存在，写/删/读三条路径统一拒绝。
  */
-export function assertSafeKeyPart(part: string): void {
+function assertSafeKeyPart(part: string): void {
   if (part === '__proto__' || part === 'prototype' || part === 'constructor') {
     throw new Error(`[lark-remote] invalid config key segment: '${part}'`);
   }
@@ -679,7 +666,7 @@ export function assertSafeKeyPart(part: string): void {
  *
  * 危险段（__proto__/prototype/constructor）在每段统一拒绝。
  */
-export function walkNestedContainer(
+function walkNestedContainer(
   target: unknown,
   parts: string[],
   create: boolean,
@@ -697,23 +684,43 @@ export function walkNestedContainer(
   return current;
 }
 
-/** 在对象上按 dot-separated key 设置嵌套值（仅修改内存对象，不写盘）。 */
-function setNestedValue(target: AppConfig, key: string, value: unknown): void {
+interface NestedKeyTarget {
+  container: Record<string, unknown>;
+  lastPart: string;
+}
+
+/** 解析 dot-separated key 的父容器与最后一段，并校验最后一段。 */
+function resolveNestedKey(
+  target: unknown,
+  key: string,
+  create: boolean,
+): NestedKeyTarget | undefined {
   const parts = key.split('.');
-  const container = walkNestedContainer(target, parts, true);
+  const container = walkNestedContainer(target, parts, create);
+  if (!container) return undefined;
   const lastPart = parts[parts.length - 1];
   assertSafeKeyPart(lastPart);
-  container![lastPart] = value;
+  return { container, lastPart };
+}
+
+/**
+ * 在对象上按 dot-separated key 设置嵌套值（仅修改内存对象，不写盘）。
+ * value=undefined 表示删除该键。
+ */
+export function setNestedValue(target: AppConfig, key: string, value: unknown): void {
+  const resolved = resolveNestedKey(target, mapAgentKey(key), true);
+  if (!resolved) return;
+  if (value === undefined) {
+    delete resolved.container[resolved.lastPart];
+  } else {
+    resolved.container[resolved.lastPart] = value;
+  }
 }
 
 /** Get a nested value from config by dot-separated key, e.g. "feishu.appId" */
 export function getConfigValue(config: AppConfig, key: string): unknown {
-  const parts = key.split('.');
-  const container = walkNestedContainer(config, parts, false);
-  if (!container) return undefined;
-  const lastPart = parts[parts.length - 1];
-  assertSafeKeyPart(lastPart);
-  return container[lastPart];
+  const resolved = resolveNestedKey(config, key, false);
+  return resolved?.container[resolved.lastPart];
 }
 
 /** Set a nested value in config by dot-separated key, write back to YAML file */
@@ -743,9 +750,9 @@ export function setConfigValues(
     if (value === undefined) {
       // undefined 表示删除该键（如清空 reasoningEffort），
       // 不能写 "undefined" 字面量进 config.yaml
-      deleteNestedValue(draft, mapAgentKey(key));
+      deleteNestedValue(draft, key);
     } else {
-      setNestedValue(draft, mapAgentKey(key), coerceValue(value));
+      setNestedValue(draft, key, coerceValue(value));
     }
   }
 
@@ -809,12 +816,9 @@ function renderConfigPatch(
  * 按 dot-separated key 删除嵌套值（不存在的键静默忽略）。
  */
 function deleteNestedValue(target: AppConfig, key: string): void {
-  const parts = key.split('.');
-  const container = walkNestedContainer(target, parts, false);
-  if (!container) return;
-  const lastPart = parts[parts.length - 1];
-  assertSafeKeyPart(lastPart);
-  delete container[lastPart];
+  const resolved = resolveNestedKey(target, mapAgentKey(key), false);
+  if (!resolved) return;
+  delete resolved.container[resolved.lastPart];
 }
 
 /** Type helpers for agent config (used by getAgentConfig). */

@@ -55,6 +55,8 @@
     "src/router/config/config-card-controls.test.ts",
     "src/router/config/common/model-patch.test.ts",
     "src/router/config/common/catalog-signature.test.ts",
+    "src/router/actions/queue-actions.test.ts",
+    "src/router/commands/resume.test.ts",
     "src/router/update-command.test.ts",
     "src/router/codebuddy-config-refresh.test.ts",
     "src/router/commands/ls.test.ts",
@@ -93,6 +95,7 @@
     "tests/anchor/misc/readers-empty-dir-limit-bounds.test.ts"
   ],
   "infra-runner": [
+    "src/wiring/**/*.test.ts",
     "src/runner/common/**/*.test.ts",
     "src/runner/question-common.test.ts",
     "src/runner/agent-status.test.ts",
@@ -232,8 +235,6 @@
     "src/runner/qoder/**/*.test.ts",
     "src/session/qoder/**/*.test.ts",
     "src/config/qoder-config.test.ts",
-    "src/router/config/qoder.test.ts",
-    "src/router/actions/queue-actions.test.ts",
-    "src/router/commands/resume.test.ts"
+    "src/router/config/qoder.test.ts"
   ]
 }

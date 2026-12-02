@@ -23,7 +23,7 @@
  */
 import { getLogger } from '../logger/index.js';
 
-export interface SyncCatalogOptions<T, C = void> {
+interface SyncCatalogOptions<T, C = void> {
   /** 日志里的 agent 名（pi/codex/opencode/kimi…）。 */
   agent: string;
   /** 缓存键默认值：binary/configDir/文件指纹等，变化时旧快照作废。 */

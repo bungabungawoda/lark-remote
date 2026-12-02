@@ -870,7 +870,7 @@ export class OpencodeSessionReader implements AgentSessionReader {
       raw = this.captureExport(sessionId);
     } catch (err) {
       getLogger().warn(`[opencode-session-reader] captureExport failed: ${err}`);
-      return { events: [] };
+      return { events: [], error: `opencode export 失败: ${(err as Error).message}` };
     }
     const trimmed = raw?.trim() ?? '';
     if (!trimmed) {
@@ -883,7 +883,7 @@ export class OpencodeSessionReader implements AgentSessionReader {
       getLogger().warn(
         `[opencode-session-reader] export JSON parse failed (truncated/corrupt?), raw bytes=${trimmed.length}: ${err}`,
       );
-      return { events: [] };
+      return { events: [], error: `opencode export 解析失败: ${(err as Error).message}` };
     }
 
     try {
@@ -900,7 +900,7 @@ export class OpencodeSessionReader implements AgentSessionReader {
       return this.readV1SessionContent(data, opts);
     } catch (err) {
       getLogger().warn(`[opencode-session-reader] readSessionContent build failed: ${err}`);
-      return { events: [] };
+      return { events: [], error: `opencode 会话装配失败: ${(err as Error).message}` };
     }
   }
 

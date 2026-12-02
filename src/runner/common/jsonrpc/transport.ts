@@ -182,18 +182,33 @@ export class JsonlRpcTransport {
       this.handleClose('epipe');
     });
 
-    // Stderr: rolling buffer, last 64KB retained, only log
+    const stderrTail = this.wireStderr(proc);
+    const remainder = this.wireStdout(proc, events);
+    const onExit = (code: number | null, signal: string | null) => {
+      this.handleExit({ code, signal, pid: proc.pid, remainder, stderrTail, events });
+    };
+    proc.once('exit', onExit);
+    proc.once('error', (err) => {
+      getLogger().error(`[jsonrpc-transport] process error: ${err.message}`);
+      this.handleClose(`error:${err.message}`);
+    });
+  }
+
+  /**
+   * Stderr：滚动保留最后 64KB，只写日志。win32 command-not-found 嗅探只记
+   * 嫌疑标记，不立即杀——agent 正常输出可能引用该错误文本，见行即杀会误杀
+   * run；定性由 handleExit 的「标记 + 非零退出」双条件完成。
+   *
+   * @returns 读取 stderr 尾部的闭包（退出日志用）。
+   */
+  private wireStderr(proc: ChildProcess): () => string {
     let stderrBuf = '';
-    const stderrDecoder = new StringDecoder('utf8');
+    const decoder = new StringDecoder('utf8');
     const appendStderr = (text: string): void => {
       stderrBuf = (stderrBuf + text).slice(-MAX_STDERR_BYTES);
       if (text) {
         getLogger().debug(`[jsonrpc-transport] stderr: ${text.trimEnd()}`);
       }
-      // win32 command-not-found 嗅探：命中只记嫌疑标记，不立即杀——
-      // agent 正常输出可能引用该错误文本（调试 Windows 报错场景），见行即杀
-      // 会误杀 run；定性由 onExit 的「标记 + 非零退出」双条件完成，真挂起由
-      // 上层超时兜底
       if (isWindowsCommandNotFoundLine(text)) {
         this.commandNotFoundSeen = true;
         getLogger().error(
@@ -201,96 +216,105 @@ export class JsonlRpcTransport {
         );
       }
     };
-    proc.stderr?.on('data', (chunk: Buffer) => {
-      appendStderr(stderrDecoder.write(chunk));
-    });
-    proc.stderr?.once('end', () => {
-      appendStderr(stderrDecoder.end());
-    });
+    proc.stderr?.on('data', (chunk: Buffer) => appendStderr(decoder.write(chunk)));
+    proc.stderr?.once('end', () => appendStderr(decoder.end()));
+    return () => stderrBuf;
+  }
 
-    // Stdout: line-split with 10MB line limit
-    // decoder 跨 chunk 缓冲半个多字节字符：逐 chunk toString 会把中文/emoji 打成
-    // 不可逆的 U+FFFD，且 remainder 拼接后无法复原
+  /**
+   * Stdout：按行切分（单行上限 10MB 字节），逐帧交给 onMessage。
+   * decoder 跨 chunk 缓冲半个多字节字符——逐 chunk toString 会把中文/emoji
+   * 打成不可逆的 U+FFFD。
+   *
+   * @returns 读取未完成行缓冲的闭包（进程退出时冲刷）。
+   */
+  private wireStdout(proc: ChildProcess, events: TransportEvents): () => string {
     const decoder = new StringDecoder('utf8');
     let remainder = '';
     proc.stdout?.on('data', (chunk: Buffer) => {
       // handleClose（超长行/EPIPE/进程 error）判死通道后不再分发：子进程被
-      // terminator 停止前还会吐几帧，把这些帧交给 onMessage 等于向已判死的
-      // run 注入事件。
+      // terminator 停止前还会吐几帧，交给 onMessage 等于向已判死的 run 注入事件。
       if (this._closed) return;
       remainder += decoder.write(chunk);
       const lines = remainder.split('\n');
-      // Lines except the last (incomplete) one
       remainder = lines.pop() ?? '';
       for (const line of lines) {
-        if (line.length === 0) continue;
-        // 上限量的是 UTF-8 字节：中文 1 单元 = 3 字节，用 line.length 会低估 2-3×
-        if (Buffer.byteLength(line, 'utf8') > DEFAULT_JSONL_LINE_BYTES) {
-          getLogger().error(
-            `[jsonrpc-transport] line exceeds ${DEFAULT_JSONL_LINE_BYTES} bytes, disconnecting`,
-          );
-          this.handleClose('parse_error');
-          return;
-        }
-        let msg: unknown;
-        try {
-          msg = JSON.parse(line);
-        } catch (err) {
-          getLogger().warn(
-            `[jsonrpc-transport] failed to parse JSON: ${(err as Error).message} line=${line.slice(0, 200)}`,
-          );
-          continue;
-        }
-        // handler 抛错是消费方故障，与协议解码无关；单独捕获以免掩盖真实故障点，
-        // 且不能打断同一 chunk 里后续的帧
-        try {
-          events.onMessage(msg);
-        } catch (err) {
-          getLogger().error(
-            `[jsonrpc-transport] onMessage handler threw: ${
-              err instanceof Error ? err.message : String(err)
-            }`,
-          );
-        }
+        if (!this.dispatchLine(line, events)) return;
       }
     });
-
-    // Handle process exit
-    const onExit = (code: number | null, signal: string | null) => {
-      this._closed = true;
-      // 进程已经没了：留着旧 pid 的通道只会在 pid 复用后指向无关进程。
-      this.unregisterStopper();
-      this.proc = null;
-      // Flush remaining buffer（decoder.end() 吐出最后半个多字节字符）
+    return () => {
       remainder += decoder.end();
-      if (remainder.length > 0) {
-        try {
-          const msg = JSON.parse(remainder);
-          events.onMessage(msg);
-        } catch {
-          // ignore trailing incomplete line
-        }
-      }
-      // 双条件定性：嫌疑标记 + 非零正常退出 → command-not-found。
-      // reason 仅供日志/诊断，消费方不解析该字符串（启动失败时原样附在错误信息里）。
-      let reason = signal ? `signal:${signal}` : `exit:${code}`;
-      if (this.commandNotFoundSeen && signal === null && code !== null && code !== 0) {
-        getLogger().error(
-          `[jsonrpc-transport] command not found confirmed (win32 shim): exit=${code} stderr=${stderrBuf.slice(-512)}`,
-        );
-        reason = `command_not_found:${reason}`;
-      }
-      this._closeReason = reason;
-      events.onClose(reason);
-      getLogger().info(
-        `[jsonrpc-transport] process exited pid=${proc.pid} code=${code} signal=${signal}`,
-      );
+      return remainder;
     };
-    proc.once('exit', onExit);
-    proc.once('error', (err) => {
-      getLogger().error(`[jsonrpc-transport] process error: ${err.message}`);
-      this.handleClose(`error:${err.message}`);
-    });
+  }
+
+  /** 解析并分发一行；返回 false 表示通道已判死（超长行）。 */
+  private dispatchLine(line: string, events: TransportEvents): boolean {
+    if (line.length === 0) return true;
+    // 上限量的是 UTF-8 字节：中文 1 单元 = 3 字节，用 line.length 会低估 2-3×
+    if (Buffer.byteLength(line, 'utf8') > DEFAULT_JSONL_LINE_BYTES) {
+      getLogger().error(
+        `[jsonrpc-transport] line exceeds ${DEFAULT_JSONL_LINE_BYTES} bytes, disconnecting`,
+      );
+      this.handleClose('parse_error');
+      return false;
+    }
+    let msg: unknown;
+    try {
+      msg = JSON.parse(line);
+    } catch (err) {
+      getLogger().warn(
+        `[jsonrpc-transport] failed to parse JSON: ${(err as Error).message} line=${line.slice(0, 200)}`,
+      );
+      return true;
+    }
+    // handler 抛错是消费方故障，与协议解码无关；单独捕获以免掩盖真实故障点，
+    // 且不能打断同一 chunk 里后续的帧。
+    try {
+      events.onMessage(msg);
+    } catch (err) {
+      getLogger().error(
+        `[jsonrpc-transport] onMessage handler threw: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+    }
+    return true;
+  }
+
+  private handleExit(opts: {
+    code: number | null;
+    signal: string | null;
+    pid: number | undefined;
+    remainder: () => string;
+    stderrTail: () => string;
+    events: TransportEvents;
+  }): void {
+    const { code, signal, pid, events } = opts;
+    this._closed = true;
+    // 进程已经没了：留着旧 pid 的通道只会在 pid 复用后指向无关进程。
+    this.unregisterStopper();
+    this.proc = null;
+    const remainder = opts.remainder();
+    if (remainder.length > 0) {
+      try {
+        events.onMessage(JSON.parse(remainder));
+      } catch {
+        // ignore trailing incomplete line
+      }
+    }
+    // 双条件定性：嫌疑标记 + 非零正常退出 → command-not-found。
+    // reason 仅供日志/诊断，消费方不解析该字符串（启动失败时原样附在错误信息里）。
+    let reason = signal ? `signal:${signal}` : `exit:${code}`;
+    if (this.commandNotFoundSeen && signal === null && code !== null && code !== 0) {
+      getLogger().error(
+        `[jsonrpc-transport] command not found confirmed (win32 shim): exit=${code} stderr=${opts.stderrTail().slice(-512)}`,
+      );
+      reason = `command_not_found:${reason}`;
+    }
+    this._closeReason = reason;
+    events.onClose(reason);
+    getLogger().info(`[jsonrpc-transport] process exited pid=${pid} code=${code} signal=${signal}`);
   }
 
   /**

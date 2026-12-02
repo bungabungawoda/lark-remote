@@ -39,7 +39,6 @@ import {
   type SessionSetModeParams,
   type AcpMode,
   type ElicitationCreateResponse,
-  ServerRequestMethod,
 } from '../../common/acp/protocol-types.js';
 import { QODER_CLIENT_CAPABILITIES } from '../../../acp-protocol.js';
 import type { AcpApprovalKinds, AcpPendingApproval } from '../../common/acp/acp-approval.js';
@@ -235,30 +234,11 @@ export class QoderAcpRunner extends BaseAcpRunner<QoderAcpTranslator> {
   }
 
   /**
-   * AskUserQuestion 的 elicitation form 必须回信，否则服务端一直挂起等客户端。
    * 帧无法解析成问题时回 `{action:'cancel'}`（Qoder 按「用户跳过提问」继续
-   * turn），而不是默认的 METHOD_NOT_FOUND；其余 server request 走基类。
+   * turn），而不是默认的 METHOD_NOT_FOUND。
    */
-  protected override handleServerRequest(
-    id: number | string,
-    method: string,
-    params: unknown,
-  ): void {
-    if (method !== ServerRequestMethod.ELICITATION_CREATE) {
-      super.handleServerRequest(id, method, params);
-      return;
-    }
-    const events = this.currentTranslator?.handleServerRequest(id, method, params) ?? [];
-    if (events.length === 0) {
-      this.currentClient?.respond(id, { action: 'cancel' });
-      getLogger().info(
-        `[${this.logTag}] auto-responded cancel to unparseable elicitation requestId=${id}`,
-      );
-      return;
-    }
-    // 提问帧没有 permission options；登记与推流复用基类同一套逻辑。
-    this.registerApprovalEvents(events, [], 'elicitation');
-    this.pushEvents(events);
+  protected override unparseableElicitationResponse(): unknown {
+    return { action: 'cancel' };
   }
 
   /**

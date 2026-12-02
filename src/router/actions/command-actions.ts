@@ -480,7 +480,7 @@ function resumeCommandDeps(host: CommandRouter): ResumeCommandDeps {
     readerFor: (agent) => host.sessionReaderRegistry.get(agent),
     dshPresetMismatch: (reader, sessionId, cwd) => dshPresetMismatch(host, reader, sessionId, cwd),
     readDisplay: (sessionId, cwd, opts) => readSessionDisplayState(host, sessionId, cwd, opts),
-    buildActions: (opts) => buildResumeActionButtons(host, opts),
+    buildActions: (opts) => buildResumeActionButtons(opts),
     canCompact: (agent, cwd) => canCompactSession(host, agent, cwd),
   };
 }
@@ -523,7 +523,7 @@ export function cmdActive(
   }
 
   // Build CardKit 2.0 card showing memory-based active runs
-  return buildActiveCardFromMemory(host, activeRuns, activeBashRuns, offset);
+  return buildActiveCardFromMemory(activeRuns, activeBashRuns, offset);
 }
 
 export function cmdOrder(
@@ -542,7 +542,7 @@ export function cmdOrder(
   });
 }
 
-export function resolveOrderTarget(host: CommandRouter, target: string): OrderEntry | undefined {
+function resolveOrderTarget(host: CommandRouter, target: string): OrderEntry | undefined {
   const all = host.orderStore.get();
   const byId = all.find((o) => o.id === target);
   if (byId) return byId;
@@ -573,6 +573,8 @@ export function readSessionDisplayState(
    * Used to bind the stop button to the real UUID runId (not sessionId),
    * since bridge.interruptCurrentRun matches on active.runId. */
   activeRunRunId?: string;
+  /** 读取失败原因；有值时卡片显示错误而不是「暂无消息」。 */
+  error?: string;
 } {
   // Use the appropriate session reader based on agentKind
   let reader = host.sessionReader;
@@ -581,7 +583,7 @@ export function readSessionDisplayState(
     reader = host.sessionReaderRegistry.get(agentKind as AgentKind);
   }
 
-  const { events, usage, aiTitle, recap, displayTitle } = reader.readSessionContent(
+  const { events, usage, aiTitle, recap, displayTitle, error } = reader.readSessionContent(
     sessionId,
     cwd,
     { maxEvents: opts?.maxEvents },
@@ -601,7 +603,14 @@ export function readSessionDisplayState(
   if (effectiveAgent === 'dsh') {
     try {
       hostRunning = reader.isSessionActive(sessionId, cwd);
-    } catch {
+    } catch (err) {
+      // DSH 服务不可达时降级为「宿主未在跑」，但必须留痕：否则卡片会静默
+      // 隐藏 Compact，用户无从判断是服务端空闲还是探测失败。
+      getLogger().warn(
+        `[router] dsh isSessionActive failed session=${sessionId} cwd=${cwd}: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
       hostRunning = false;
     }
   }
@@ -620,6 +629,7 @@ export function readSessionDisplayState(
     // activeRunRunId is set, so bridge.interruptCurrentRun always matches
     // on the real UUID runId.
     activeRunRunId: activeRunning ? activeRun?.runId : undefined,
+    error,
   };
 }
 
@@ -718,6 +728,7 @@ export function buildResumeLikeCard(
     recap,
     displayTitle,
     activeRunRunId,
+    error,
   } = readSessionDisplayState(host, opts.sessionId, opts.cwd, {
     // 默认 agent 时 readSessionDisplayState 内部仍走 host.sessionReader
     //（agentKind === defaultAgent 不触发 registry 查找），与旧的不传等价。
@@ -725,7 +736,11 @@ export function buildResumeLikeCard(
     maxEvents: AUTO_RESUME_MAX_EVENTS,
   });
 
-  const actions = buildResumeActionButtons(host, {
+  if (error) {
+    return { text: `读取 session ${opts.sessionId} 失败：${error}` };
+  }
+
+  const actions = buildResumeActionButtons({
     isActive,
     activeRunRunId,
     cwd: opts.cwd,
@@ -769,7 +784,7 @@ export function buildResumeLikeCard(
  * card. duck-typing — check if the runner has `runCompact`
  * (codex app-server, kimi acp), instead of hardcoding agentKind === 'codex'.
  */
-export function canCompactSession(host: CommandRouter, agentKind: string, cwd?: string): boolean {
+function canCompactSession(host: CommandRouter, agentKind: string, cwd?: string): boolean {
   if (!cwd) return false;
   return host.bridge.hasRunCompact(agentKind as AgentKind);
 }
@@ -787,18 +802,15 @@ export function canCompactSession(host: CommandRouter, agentKind: string, cwd?: 
  *   fail). The caller passes `compact` only when canCompactSession holds.
  * - new-session: when requested (always shown on resume cards).
  */
-export function buildResumeActionButtons(
-  host: CommandRouter,
-  opts: {
-    isActive: boolean;
-    activeRunRunId?: string;
-    cwd: string;
-    compact?: { sessionId: string; agentKind: string };
-    /** 宿主侧仍有 turn：绑定 sessionId/cwd/agent，走 session/cancel。 */
-    hostStop?: { sessionId: string; agentKind: string; cwd: string };
-    newSession?: boolean;
-  },
-): object[] {
+function buildResumeActionButtons(opts: {
+  isActive: boolean;
+  activeRunRunId?: string;
+  cwd: string;
+  compact?: { sessionId: string; agentKind: string };
+  /** 宿主侧仍有 turn：绑定 sessionId/cwd/agent，走 session/cancel。 */
+  hostStop?: { sessionId: string; agentKind: string; cwd: string };
+  newSession?: boolean;
+}): object[] {
   const actions: object[] = [];
   if (opts.isActive) {
     actions.push(
@@ -870,7 +882,6 @@ export function dshPresetMismatch(
  * Paginates with ACTIVE_PAGE_SIZE (default 20) items per page.
  */
 export function buildActiveCardFromMemory(
-  host: CommandRouter,
   activeRuns: Array<{
     runId: string;
     sessionId: string;
@@ -903,7 +914,6 @@ export function buildActiveCardFromMemory(
 
   // Agent runs section（跨段 offset 分配：agent 段吃满 remaining 才轮到 bash 段）
   ({ remaining, skipped } = appendActiveCardSection(
-    host,
     elements,
     activeRuns,
     '## 🤖 Agent 任务',
@@ -926,7 +936,6 @@ export function buildActiveCardFromMemory(
 
   // Bash runs section（末段：不再使用返回的记账值）
   appendActiveCardSection(
-    host,
     elements,
     activeBashRuns,
     '## 💻 Bash 命令',
@@ -985,8 +994,7 @@ export function buildActiveCardFromMemory(
  * own head); a section the offset/page has moved past deducts its full size
  * from `skipped` instead, so agent runs eat the offset before bash runs do.
  */
-export function appendActiveCardSection<T extends { runId: string; cwd: string; terminal: string }>(
-  host: CommandRouter,
+function appendActiveCardSection<T extends { runId: string; cwd: string; terminal: string }>(
   elements: object[],
   runs: T[],
   title: string,

@@ -15,7 +15,7 @@
 import { spawnProcess, spawnProcessSync } from './spawn.js';
 
 /** 一次探测调用的边界：错误信息里的命令名、超时、输出上限。 */
-export interface TextCommandLimits {
+interface TextCommandLimits {
   /** 错误信息里的命令名，例如 'codex' / 'pi'。 */
   label: string;
   timeoutMs: number;

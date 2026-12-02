@@ -1,9 +1,9 @@
 // /config 卡片动作、写盘传播与配置卡构建。
 import type { CommandContext, CommandResult } from '../../bridge/index.js';
-import type { AppConfig } from '../../config/index.js';
 import {
   setConfigValue,
   setConfigValues,
+  setNestedValue,
   mapAgentKey,
   getAgentConfig,
 } from '../../config/index.js';
@@ -24,10 +24,7 @@ import {
   invalidateCodebuddyRegion,
   refreshCodebuddyCatalogForConfig,
 } from '../../config/codebuddy-catalog.js';
-import {
-  diffConfig as computeConfigDiff,
-  setNestedValue as assignNestedValue,
-} from '../config-diff.js';
+import { diffConfig } from '../config-diff.js';
 import type { CommandRouter } from '../index.js';
 import type { CardActionPayload, CardActionResponse } from './shared.js';
 import {
@@ -70,7 +67,7 @@ export function captureCatalogSignature(host: CommandRouter): string {
  *
  * apply 段全是内存操作（+ 目录 SWR 同步读），不含网络写；卡片渲染交给后台队列。
  */
-export async function applyConfigFieldChange(
+async function applyConfigFieldChange(
   host: CommandRouter,
   key: string,
   newValue: string,
@@ -84,7 +81,7 @@ export async function applyConfigFieldChange(
     const patches = configBuilder.handleFieldChange(key, newValue, host.pendingConfig!);
 
     for (const patch of patches) {
-      setNestedValue(host, host.pendingConfig!, patch.key, patch.value);
+      setNestedValue(host.pendingConfig!, patch.key, patch.value);
     }
 
     // 回调响应体直出这张卡（飞书原地替换 pre-click 卡，零额外网络写）。
@@ -186,7 +183,7 @@ export async function dispatchConfigAction(
         await host.bridge.sendResult({ text: '没有待保存的修改' }, ctx);
         return;
       }
-      const updates = diffConfig(host, host.config, host.pendingConfig);
+      const updates = diffConfig(host.config, host.pendingConfig);
       if (Object.keys(updates).length === 0) {
         host.pendingConfig = null;
         await host.bridge.sendResult({ text: '没有变更需要保存' }, ctx);
@@ -276,23 +273,6 @@ async function sendSwitchNotice(
   );
   // 回调体已经给出反馈（保存成功的卡片刷新由后台队列完成），不再补 toast。
   return;
-}
-
-export function setNestedValue(
-  host: CommandRouter,
-  target: AppConfig,
-  key: string,
-  value: unknown,
-): void {
-  assignNestedValue(target, key, value);
-}
-
-export function diffConfig(
-  host: CommandRouter,
-  original: AppConfig,
-  pending: AppConfig,
-): Record<string, string | undefined> {
-  return computeConfigDiff(original, pending);
 }
 
 /**
@@ -463,7 +443,7 @@ export async function cmdConfig(
       // 避免静默清空导致用户在卡片上的修改无反馈丢失。差异必须在 setConfigValue
       // 之前计算——直写本身也会改变 config，不应计入「被丢弃的未保存修改」。
       const discarded = host.pendingConfig
-        ? Object.keys(diffConfig(host, host.config, host.pendingConfig)).length
+        ? Object.keys(diffConfig(host.config, host.pendingConfig)).length
         : 0;
       host.config = setConfigValue(host.configPath, host.config, key, value);
       // 直写路径与 config.save 卡片路径共用运行时传播（idleTimeout /

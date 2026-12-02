@@ -62,7 +62,7 @@ function isVersioned(base: string): boolean {
 }
 
 /** 一个 base 要问的清单 URL，按顺序去重。 */
-export function listEndpointUrls(baseUrl: string, anthropic = false): string[] {
+function listEndpointUrls(baseUrl: string, anthropic = false): string[] {
   const base = normalizeBase(baseUrl);
   if (!base) return [];
   const urls: string[] = [];

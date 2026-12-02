@@ -790,28 +790,6 @@ describe('OpencodeAcpRunner', () => {
     await runner.dispose();
   });
 
-  it('captures advertised session capabilities', async () => {
-    const { wrapper, cwd } = writeScenario(tmpDir, serverScript, 'opencode', {
-      agentCapabilities: {
-        sessionCapabilities: {
-          list: {},
-          resume: {},
-          close: {},
-          delete: {},
-          fork: {},
-          additionalDirectories: {},
-        },
-        promptCapabilities: { image: true },
-      },
-    });
-    const runner = makeRunner(wrapper);
-
-    await runner.ensureCapabilities(cwd);
-    expect(runner.getCapabilities().session.fork).toBe(true);
-    expect(runner.getCapabilities().promptImage).toBe(true);
-    await runner.dispose();
-  });
-
   it('passes configured additionalDirectories only when the agent advertises the capability', async () => {
     const capturePath = join(tmpDir, 'capture-roots.jsonl');
     const { wrapper, cwd } = writeScenario(tmpDir, serverScript, 'opencode', {

@@ -94,6 +94,11 @@ export interface SessionContent {
   aiTitle?: string;
   recap?: string;
   displayTitle?: string;
+  /**
+   * 读取失败原因。为空 = 读取成功（`events: []` 表示确实没有可展示内容）。
+   * 调用方必须区分两者：把失败渲染成「未找到 session」会误导用户去 /cd 或换 id。
+   */
+  error?: string;
 }
 
 /**

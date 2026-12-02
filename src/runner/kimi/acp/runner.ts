@@ -584,41 +584,60 @@ export class KimiAcpRunner extends BaseAcpRunner<KimiAcpTranslator> {
       return;
     }
 
-    // 语义等待在 prompt 触发的那一刻武装。引擎静默超过 compactIdleTimeoutMs
-    // 就给出 compact 语义终态，不等 session/prompt 结算——否则挂住的 prompt 会把
-    // 用户拖到通用 turnIdleTimeout（默认 30min），拿到的还是一个语义泛化的 turn
-    // 超时，而不是「压缩状态未知 / 可重试」。
-    void this.waitForCompactionTerminal(snapshot, opts, baselineTerminalCount).then(
-      async (outcome) => {
-        if (!isCurrent()) return;
-        // outcome === 'stopped'：不推 result，由 consumeTurn 的 interrupted 兜底。
-        if (outcome === 'stopped' || this.forceFinish || this.stopRequested) return;
-        if (outcome === 'cancelled') {
-          this.pushEvents([
-            translator.produceErrorResult(
-              sessionId,
-              '压缩未完成：已被取消或压缩请求失败（可重试）',
-            ),
-          ]);
-          return;
-        }
-        if (outcome === 'unknown') {
-          this.pushEvents([
-            translator.produceErrorResult(
-              sessionId,
-              `压缩状态未知：超过 ${formatIdleWindow(this.compactIdleTimeoutMs)} 未观察到完成/取消记录，压缩可能仍在后台进行`,
-            ),
-          ]);
-          return;
-        }
-        // completed：成功 result 需要 prompt 的 stopReason/usage。§5.2 的正常时序里
-        // prompt 先于终态记录结算，这里通常是在等一个已完成的 promise。
-        const result = await promptSettled;
-        if (!result || promptRejected) return; // handlePromptRejected 已产 error result
-        if (!isCurrent() || this.forceFinish || this.stopRequested) return;
-        this.pushEvents([translator.handlePromptResponse(sessionId, result)]);
-      },
-    );
+    this.awaitCompactionOutcome({
+      snapshot,
+      baselineTerminalCount,
+      promptSettled,
+      promptRejected: () => promptRejected,
+      isCurrent,
+      translator,
+      sessionId,
+    });
+  }
+
+  /**
+   * 语义等待在 prompt 触发的那一刻武装。引擎静默超过 compactIdleTimeoutMs
+   * 就给出 compact 语义终态，不等 session/prompt 结算——否则挂住的 prompt 会把
+   * 用户拖到通用 turnIdleTimeout（默认 30min），拿到的还是一个语义泛化的 turn
+   * 超时，而不是「压缩状态未知 / 可重试」。
+   */
+  private awaitCompactionOutcome(input: {
+    snapshot: () => CompactionRecordLike[];
+    baselineTerminalCount: number;
+    promptSettled: Promise<SessionPromptResult | undefined>;
+    promptRejected: () => boolean;
+    isCurrent: () => boolean;
+    translator: KimiAcpTranslator;
+    sessionId: string;
+  }): void {
+    const { snapshot, baselineTerminalCount, promptSettled, isCurrent, translator, sessionId } =
+      input;
+    void this.waitForCompactionTerminal(snapshot, baselineTerminalCount).then(async (outcome) => {
+      if (!isCurrent()) return;
+      // outcome === 'stopped'：不推 result，由 consumeTurn 的 interrupted 兜底。
+      if (outcome === 'stopped' || this.forceFinish || this.stopRequested) return;
+      if (outcome === 'cancelled') {
+        this.pushEvents([
+          translator.produceErrorResult(sessionId, '压缩未完成：已被取消或压缩请求失败（可重试）'),
+        ]);
+        return;
+      }
+      if (outcome === 'unknown') {
+        this.pushEvents([
+          translator.produceErrorResult(
+            sessionId,
+            `压缩状态未知：超过 ${formatIdleWindow(this.compactIdleTimeoutMs)} 未观察到完成/取消记录，压缩可能仍在后台进行`,
+          ),
+        ]);
+        return;
+      }
+      // completed：成功 result 需要 prompt 的 stopReason/usage。§5.2 的正常时序里
+      // prompt 先于终态记录结算，这里通常是在等一个已完成的 promise。
+      const result = await promptSettled;
+      if (!result || input.promptRejected()) return; // handlePromptRejected 已产 error result
+      if (!isCurrent() || this.forceFinish || this.stopRequested) return;
+      this.pushEvents([translator.handlePromptResponse(sessionId, result)]);
+    });
   }
 
   /**
@@ -688,7 +707,6 @@ export class KimiAcpRunner extends BaseAcpRunner<KimiAcpTranslator> {
    */
   private async waitForCompactionTerminal(
     snapshot: () => CompactionRecordLike[],
-    opts: SpawnOptions,
     baselineTerminalCount: number,
   ): Promise<'completed' | 'cancelled' | 'stopped' | 'unknown'> {
     let lastActivityAt = Date.now();
@@ -1077,7 +1095,7 @@ export class KimiAcpRunner extends BaseAcpRunner<KimiAcpTranslator> {
   /**
    * 取 terminal handle；不存在时回 INVALID_PARAMS 错误并返回 undefined，
    * 调用方直接 return（terminal/output、wait_for_exit、kill、release 四个
-   * handler 共用的守卫，原为四份逐字相同的 get+respondError）。
+   * handler 共用的 get+respondError 守卫）。
    */
   private requireTerminal(id: number | string, terminalId: string): TerminalHandle | undefined {
     const handle = this.terminals.get(terminalId);

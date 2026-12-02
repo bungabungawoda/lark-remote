@@ -1736,41 +1736,57 @@ export function dshQuestionsOf(request: Record<string, unknown>): DshQuestion[] 
   const questions: DshQuestion[] = [];
   const seen = new Set<string>();
   for (const item of raw) {
-    if (item === null || typeof item !== 'object' || Array.isArray(item)) return undefined;
-    const record = item as Record<string, unknown>;
-    const id = typeof record.id === 'string' ? record.id : '';
-    const text = typeof record.question === 'string' ? record.question : '';
-    if (!id || !text) return undefined;
+    const record = asRecord(item);
+    if (!record) return undefined;
+    const question = parseDshQuestion(record);
+    if (!question) return undefined;
+    const text = question.question;
     if (seen.has(text)) return undefined;
     seen.add(text);
-    const options: DshQuestionOption[] = [];
-    if (record.options !== undefined) {
-      if (!Array.isArray(record.options)) return undefined;
-      for (const rawOption of record.options) {
-        if (rawOption === null || typeof rawOption !== 'object' || Array.isArray(rawOption)) {
-          return undefined;
-        }
-        const option = rawOption as Record<string, unknown>;
-        const label = typeof option.label === 'string' ? option.label : '';
-        if (!label) return undefined;
-        options.push({
-          label,
-          ...(typeof option.description === 'string' && option.description
-            ? { description: option.description }
-            : {}),
-        });
-      }
-    }
-    questions.push({
-      id,
-      question: text,
-      ...(typeof record.detail === 'string' && record.detail ? { detail: record.detail } : {}),
-      ...(typeof record.header === 'string' && record.header ? { header: record.header } : {}),
-      ...(options.length > 0 ? { options } : {}),
-      ...(record.multiSelect === true ? { multiSelect: true } : {}),
-    });
+    questions.push(question);
   }
   return questions;
+}
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  return value as Record<string, unknown>;
+}
+
+/** 单题：id/question 必填；detail/header/options/multiSelect 可选。 */
+function parseDshQuestion(record: Record<string, unknown>): DshQuestion | undefined {
+  const id = typeof record.id === 'string' ? record.id : '';
+  const question = typeof record.question === 'string' ? record.question : '';
+  if (!id || !question) return undefined;
+  const options = parseDshQuestionOptions(record.options);
+  if (options === null) return undefined;
+  return {
+    id,
+    question,
+    ...(typeof record.detail === 'string' && record.detail ? { detail: record.detail } : {}),
+    ...(typeof record.header === 'string' && record.header ? { header: record.header } : {}),
+    ...(options.length > 0 ? { options } : {}),
+    ...(record.multiSelect === true ? { multiSelect: true } : {}),
+  };
+}
+
+/** 选项列表；形状不合法返回 null（与「没有选项」的 [] 区分）。 */
+function parseDshQuestionOptions(raw: unknown): DshQuestionOption[] | null {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) return null;
+  const options: DshQuestionOption[] = [];
+  for (const item of raw) {
+    const record = asRecord(item);
+    const label = typeof record?.label === 'string' ? record.label : '';
+    if (!record || !label) return null;
+    options.push({
+      label,
+      ...(typeof record.description === 'string' && record.description
+        ? { description: record.description }
+        : {}),
+    });
+  }
+  return options;
 }
 
 /**

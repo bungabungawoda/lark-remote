@@ -83,7 +83,7 @@ export function registerExitCleanup(handler: ExitCleanupHandler): void {
 
 /**
  * 子进程存活性判定（SpawningRunner 与 BashProcessRunner 的 `isRunning` 共用）。
- * 两边曾是逐字相同的一段表达式，抽到共同依赖模块避免漂移。
+ * 抽到共同依赖模块，避免两边漂移。
  */
 export function isChildProcessRunning(proc: ChildProcess | null): boolean {
   return proc !== null && proc.exitCode === null && proc.signalCode === null;
@@ -410,7 +410,7 @@ export abstract class SpawningRunner {
    * 统一原则：只有身份匹配才杀，验证失败一律不杀（fail-closed）。
    *
    * 同步实现是有意为之：调用方（Bridge.getRunner）是同步方法，改成异步会级联
-   * 整个 runner 接口。posix 上的成本与迁移前逐字相同（一次 execFileSync ps）；
+   * 整个 runner 接口。posix 上的成本是一次 execFileSync ps；
    * **win32 上同步路径恒返回 `unknown`**（CIM 必须经 PowerShell 收 stdout，没有同步
    * 形态）→ 落到 fail-closed 分支「不杀 + 清文件」，语义正确而不是能力缺失。
    */

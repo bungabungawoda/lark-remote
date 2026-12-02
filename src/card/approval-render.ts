@@ -5,7 +5,7 @@
  * Uses CardKit 2.0 (no tag:"action" container — 200861 rule).
  */
 
-import type { ApprovalView } from '../runner/types.js';
+import type { ApprovalView, UserQuestion } from '../runner/types.js';
 import { collapsibleMarkdownPanel } from './collapsible.js';
 import { truncateMarkdownTables } from './text-truncate.js';
 import { truncateUtf8 } from '../common/truncate.js';
@@ -684,60 +684,112 @@ function renderQuestionBlock(approval: ApprovalView, qIndex: number, runId?: str
   // 越界防御（正常调用由循环边界保证）；不虚构题面。
   if (!q) return [];
 
-  const elements: object[] = [];
-  const selected = q.selected ?? [];
+  const elements: object[] = [renderQuestionHeader(q, qIndex)];
+  const detail = renderQuestionDetail(q.detail);
+  if (detail) elements.push(detail);
+
+  if ((q.options?.length ?? 0) === 0) {
+    // 自由文本题（Codex options:null / Pi extension input）：无选项行，
+    // 直接渲染题面 + 输入框，提交走 answerCustom（coordinator 不要求有选项）。
+    elements.push(renderFreeTextAnswerInput(approval.requestId, q, qIndex, runId));
+    // 已答回显：input_value 不跨卡片更新保留，多题场景下用户提交后若还有
+    // 其他问题未答，卡片必须展示已答文本（与自定义答案选中态同模式）。
+    const answered = renderAnsweredHint(q.selected);
+    if (answered) elements.push(answered);
+    return elements;
+  }
+
+  elements.push(...renderQuestionOptions(approval.requestId, q, qIndex, runId));
+
+  // 自定义答案（Other）的选中态展示：选项按钮无法表示自由文本，单独显示
+  // 已选文本，避免「点了没反应」的困惑。
+  const customSelected = renderCustomAnswerHint(q);
+  if (customSelected) elements.push(customSelected);
+
+  // 单选问题提供自定义答案（Other）输入——输入文本后提交
+  // （移动端键盘回车/完成键，桌面端输入框右侧提交图标），input_value 经
+  // connector raw 事件回传。
+  // 显隐按 isOther !== false：Kimi form 会丢弃非声明选项值，翻译时置
+  // isOther=false 隐藏输入；Claude 未设置该字段默认显示（行为不变）。
+  if (!q.multiSelect && q.isOther !== false) {
+    elements.push(renderAnswerInput(approval.requestId, qIndex, '自定义答案（Other）…', runId));
+  }
+
+  // Codex user_note：选项之外的补充说明（allowNote 数据驱动门控）。
+  // 提交走 answerNote（coordinator 记录 note，随答案一起提交），已填回显。
+  if (q.allowNote === true) {
+    elements.push(...renderNoteInputs(approval.requestId, q, qIndex, runId));
+  }
+
+  // 多选问题：有勾选才给提交按钮（单选在协调器内即时提交）。
+  const submit = renderMultiSelectSubmit(approval.requestId, q, qIndex, runId);
+  if (submit) elements.push(submit);
+
+  return elements;
+}
+
+/** 题面行：`**header**（可多选）` + 问题正文。 */
+function renderQuestionHeader(q: UserQuestion, qIndex: number): object {
   const header = capApprovalText(q.header || `问题 ${qIndex + 1}`, APPROVAL_LABEL_BYTES);
-  const freeText = (q.options?.length ?? 0) === 0;
-  elements.push({
+  return {
     tag: 'div',
     text: {
       tag: 'lark_md',
       content: `**${header}**${q.multiSelect ? '（可多选）' : ''}\n${capApprovalText(q.question)}`,
     },
+  };
+}
+
+/**
+ * 题面外的补充正文（DSH plan-review 提问把计划全文放这里）：必须随题渲染，
+ * 否则用户是在「看不见计划」的情况下批准。与 ExitPlanMode 的计划面板同口径：
+ * 反引号中和 + 表格限数 + 字节预算折叠展示。
+ */
+function renderQuestionDetail(detail: string | undefined): object | undefined {
+  if (!detail) return undefined;
+  const neutralized = detail.replace(/`/g, '·');
+  const content = truncateUtf8(truncateMarkdownTables(neutralized), PLAN_PANEL_BYTES);
+  return collapsibleMarkdownPanel({
+    title: '📋 详情',
+    expanded: false,
+    border: 'blue',
+    content,
   });
+}
 
-  if (q.detail) {
-    // 题面外的补充正文（DSH plan-review 提问把计划全文放这里）：必须随题
-    // 渲染，否则用户是在「看不见计划」的情况下批准。与 ExitPlanMode 的
-    // 计划面板同口径：反引号中和 + 表格限数 + 字节预算折叠展示。
-    const neutralized = q.detail.replace(/`/g, '·');
-    const content = truncateUtf8(truncateMarkdownTables(neutralized), PLAN_PANEL_BYTES);
-    elements.push(
-      collapsibleMarkdownPanel({
-        title: '📋 详情',
-        expanded: false,
-        border: 'blue',
-        content,
-      }),
-    );
-  }
+function renderFreeTextAnswerInput(
+  requestId: number | string,
+  q: UserQuestion,
+  qIndex: number,
+  runId?: string,
+): object {
+  return renderAnswerInput(requestId, qIndex, q.placeholder ?? '输入回答…', runId);
+}
 
-  if (freeText) {
-    // 自由文本题（Codex options:null / Pi extension input）：无选项行，
-    // 直接渲染题面 + 输入框，提交走 answerCustom（coordinator 不要求有选项）。
-    elements.push(
-      renderAnswerInput(approval.requestId, qIndex, q.placeholder ?? '输入回答…', runId),
-    );
-    // 已答回显：input_value 不跨卡片更新保留，多题场景下用户提交后若还有
-    // 其他问题未答，卡片必须展示已答文本（与自定义答案选中态同模式）。
-    const answered = q.selected?.find((s) => s.length > 0);
-    if (answered) {
-      elements.push({
-        tag: 'div',
-        text: { tag: 'lark_md', content: `✍️ 已答：${capApprovalText(answered)}` },
-      });
-    }
-    return elements;
-  }
+function renderAnsweredHint(selected: string[] | undefined): object | undefined {
+  const answered = selected?.find((s) => s.length > 0);
+  if (!answered) return undefined;
+  return {
+    tag: 'div',
+    text: { tag: 'lark_md', content: `✍️ 已答：${capApprovalText(answered)}` },
+  };
+}
 
-  // 选项渲染上限（label 是回调 payload 不可截断，只能按条数折叠）。
+/** 选项行；超过上限按条数折叠（label 是回调 payload，不可截断）。 */
+function renderQuestionOptions(
+  requestId: number | string,
+  q: UserQuestion,
+  qIndex: number,
+  runId?: string,
+): object[] {
+  const selected = q.selected ?? [];
   const options = q.options ?? [];
-  for (const option of options.slice(0, MAX_RENDERED_OPTIONS)) {
+  const elements: object[] = options.slice(0, MAX_RENDERED_OPTIONS).map((option) => {
     const isSelected = selected.includes(option.label);
     // 单选/多选图标区分：单选 ⚪/🔵（radio 隐喻），多选 ⬜/☑️（checkbox 隐喻）。
     const icon = q.multiSelect ? (isSelected ? '☑️' : '⬜') : isSelected ? '🔵' : '⚪';
-    elements.push(renderOptionRow(approval.requestId, qIndex, option, isSelected, icon, runId));
-  }
+    return renderOptionRow(requestId, qIndex, option, isSelected, icon, runId);
+  });
   if (options.length > MAX_RENDERED_OPTIONS) {
     elements.push({
       tag: 'div',
@@ -747,72 +799,56 @@ function renderQuestionBlock(approval: ApprovalView, qIndex: number, runId?: str
       },
     });
   }
+  return elements;
+}
 
-  // 自定义答案（Other）的选中态展示：选项按钮无法表示自由文本，单独显示
-  // 已选文本，避免「点了没反应」的困惑。
+function renderCustomAnswerHint(q: UserQuestion): object | undefined {
   const customSelected = q.selected?.find((s) => !q.options.some((o) => o.label === s));
-  if (customSelected) {
+  if (!customSelected) return undefined;
+  return {
+    tag: 'div',
+    text: { tag: 'lark_md', content: `✍️ 自定义答案：${capApprovalText(customSelected)}` },
+  };
+}
+
+/** Codex user_note：输入框 + 已填回显（answerNote 随答案一起提交）。 */
+function renderNoteInputs(
+  requestId: number | string,
+  q: UserQuestion,
+  qIndex: number,
+  runId?: string,
+): object[] {
+  const elements: object[] = [
+    renderAnswerInput(requestId, qIndex, '补充说明（可选）…', runId, 'approval.answerNote'),
+  ];
+  if (q.note) {
     elements.push({
       tag: 'div',
-      text: { tag: 'lark_md', content: `✍️ 自定义答案：${capApprovalText(customSelected)}` },
+      text: { tag: 'lark_md', content: `📝 ${capApprovalText(q.note)}` },
     });
   }
-
-  // 单选问题提供自定义答案（Other）输入——输入文本后提交
-  // （移动端键盘回车/完成键，桌面端输入框右侧提交图标），input_value 经
-  // connector raw 事件回传。
-  // 显隐按 isOther !== false：Kimi form 会丢弃非声明选项值，翻译时置
-  // isOther=false 隐藏输入；Claude 未设置该字段默认显示（行为不变）。
-  if (!q.multiSelect && q.isOther !== false) {
-    elements.push(
-      renderAnswerInput(
-        approval.requestId,
-        qIndex,
-        '自定义答案（Other）…',
-        runId,
-        'approval.answerCustom',
-      ),
-    );
-  }
-
-  // Codex user_note：选项之外的补充说明（allowNote 数据驱动门控）。
-  // 提交走 answerNote（coordinator 记录 note，随答案一起提交），已填回显。
-  if (q.allowNote === true) {
-    elements.push(
-      renderAnswerInput(
-        approval.requestId,
-        qIndex,
-        '补充说明（可选）…',
-        runId,
-        'approval.answerNote',
-      ),
-    );
-    if (q.note) {
-      elements.push({
-        tag: 'div',
-        text: { tag: 'lark_md', content: `📝 ${capApprovalText(q.note)}` },
-      });
-    }
-  }
-
-  // 多选问题：有勾选才给提交按钮（单选在协调器内即时提交）。
-  if (q.multiSelect && selected.length > 0) {
-    elements.push(
-      cardButton(
-        `✅ 提交答案（已选 ${selected.length} 项）`,
-        {
-          cmd: 'approval.answerSubmit',
-          requestId: approval.requestId,
-          questionIndex: qIndex,
-          runId,
-          nonce: mkNonce(),
-        },
-        { type: 'primary' },
-      ),
-    );
-  }
-
   return elements;
+}
+
+function renderMultiSelectSubmit(
+  requestId: number | string,
+  q: UserQuestion,
+  qIndex: number,
+  runId?: string,
+): object | undefined {
+  const selected = q.selected ?? [];
+  if (!q.multiSelect || selected.length === 0) return undefined;
+  return cardButton(
+    `✅ 提交答案（已选 ${selected.length} 项）`,
+    {
+      cmd: 'approval.answerSubmit',
+      requestId,
+      questionIndex: qIndex,
+      runId,
+      nonce: mkNonce(),
+    },
+    { type: 'primary' },
+  );
 }
 
 /**

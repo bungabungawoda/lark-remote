@@ -1,13 +1,4 @@
-import {
-  loadConfig,
-  getAgentConfig,
-  PI_DEFAULTS,
-  KIMI_DEFAULTS,
-  CODEBUDDY_DEFAULTS,
-  QODER_DEFAULTS,
-  warmClaudeEndpointModels,
-  type AppConfig,
-} from './config/index.js';
+import { loadConfig, getAgentConfig, warmClaudeEndpointModels } from './config/index.js';
 import type { AgentSessionContentEvent, AgentSessionUsage } from './session-contract.js';
 import { ensureConfig } from './config/wizard.js';
 import {
@@ -19,17 +10,7 @@ import {
 } from './config/dir.js';
 import { applyConfigDirPick } from './config/pick-dir.js';
 import { FeishuConnector } from './connector/index.js';
-import {
-  ClaudeRunner,
-  CodexAppServerRunner,
-  OpencodeAcpRunner,
-  PiRpcRunner,
-  KimiAcpRunner,
-  DshRunner,
-  CodebuddyAcpRunner,
-  QoderAcpRunner,
-} from './runner/index.js';
-import { AgentRegistry } from './runner/registry.js';
+import type { AgentRegistry } from './runner/registry.js';
 import { probeAllAgents } from './runner/probe.js';
 import { warmCodexCatalogCache, warmCodexEndpointModels } from './config/codex-config.js';
 import { warmPiListCache } from './config/pi-config.js';
@@ -38,26 +19,11 @@ import { warmKimiConfigCache } from './config/kimi-config.js';
 import {
   defaultCodebuddyProductConfigCacheDir,
   warmCodebuddyCatalogWithRegionDetection,
-  resolveCodebuddyEnv,
 } from './config/codebuddy-catalog.js';
-import {
-  configureCodebuddyModelState,
-  resolveCodebuddyModel,
-} from './config/codebuddy-model-state.js';
+import { configureCodebuddyModelState } from './config/codebuddy-model-state.js';
 import { warmQoderConfigCache } from './config/qoder-config.js';
 import { SessionReaderRegistry, SessionStore } from './session/index.js';
-import {
-  ClaudeSessionReader,
-  CodexSessionReader,
-  OpencodeSessionReader,
-  PiSessionReader,
-  KimiSessionReader,
-  DshSessionReader,
-  CodebuddySessionReader,
-  QoderSessionReader,
-} from './session/index.js';
 import { CommandRouter } from './router/index.js';
-import { DshDaemon } from './runner/dsh/daemon.js';
 import { DshClient } from './runner/dsh/client.js';
 import {
   DshInflightStore,
@@ -90,14 +56,7 @@ import {
 } from './card/card-shared.js';
 import path from 'node:path';
 import { setupMessageHandlers } from './message-handlers.js';
-
-/**
- * 分钟 → 毫秒（turn idle timeout 等 config 字段共用）。
- * 未配置（undefined/null）→ undefined = 不设该超时，与原三处内联三元逐字等价。
- */
-function minutesToMs(minutes?: number): number | undefined {
-  return minutes != null ? minutes * 60_000 : undefined;
-}
+import { createRunnerWiring, warmDshDaemon } from './wiring/runners.js';
 
 /** Session display state from readSessionContent */
 interface SessionDisplayState {
@@ -124,7 +83,6 @@ async function sendAutoResumeCard(
   if (!contact.userId) return;
 
   const recipient = contact.chatId ?? contact.userId;
-  if (!recipient) return;
 
   // Limit history events to prevent card size exceeded error (11310).
   // 窗口按"最后 N 条"截，但强制保住最后一条用户消息与最后一条 assistant 正文，
@@ -247,312 +205,6 @@ async function setupInstanceLockAndHandlers(
   });
 }
 
-/**
- * 各 agent 的 session reader 集合。runner factory 与 SessionReaderRegistry
- * 必须共享同一实例（bridge 读 usage / router 列 session 走同一份缓存）。
- */
-interface AgentSessionReaders {
-  claude: ClaudeSessionReader;
-  codex: CodexSessionReader;
-  opencode: OpencodeSessionReader;
-  pi: PiSessionReader;
-  kimi: KimiSessionReader;
-  dsh: DshSessionReader;
-  codebuddy: CodebuddySessionReader;
-  qoder: QoderSessionReader;
-}
-
-/**
- * 创建全部 session reader。runner 侧不 import session 层（否则 runner ↔ session
- * 互相依赖），统一由组合根注入。
- */
-function createSessionReaders(
-  config: ReturnType<typeof loadConfig>,
-  latest: () => AppConfig,
-): AgentSessionReaders {
-  // claude 的会话读取器与其余 agent 一样由组合根注入：runner 侧不 import session
-  // 层（否则 runner ↔ session 互相依赖），且 bridge 读 usage / router 列 session
-  // 用的是同一个实例（缓存共用）。
-  const claude = new ClaudeSessionReader();
-  const codex = new CodexSessionReader({ codexHome: process.env.CODEX_HOME });
-  // Register OpencodeSessionReader (CLI version)
-  // Using `opencode session list` and `session export` instead of HTTP API.
-  // Share the configured binary with the ACP runner so `opencode2` (v2) can
-  // be used without the reader silently falling back to a v1 `opencode`.
-  // The reader is registered once; changing acp.binary at runtime requires a
-  // lark-remote restart.
-  const opencode = new OpencodeSessionReader({
-    binary: getAgentConfig(config, 'opencode')?.acp?.binary,
-  });
-  const pi = new PiSessionReader();
-  const kimi = new KimiSessionReader();
-  // Qoder 会话目录随配置（configDir 缺省自动探测 ~/.qoder-cn → ~/.qoder）。
-  const qoder = new QoderSessionReader({
-    configDir: getAgentConfig(config, 'qoder')?.configDir,
-  });
-  // CodeBuddy 会话目录固定 ~/.codebuddy（无多形态安装），reader 免配置。
-  const codebuddy = new CodebuddySessionReader();
-  const dsh = new DshSessionReader({
-    // hostProvider 每次调用读最新 config：/config 修改 host 后 runner 重建为
-    // 新 host，reader（/resume、用量、完成卡）也跟随新 host。
-    hostProvider: () => getAgentConfig(latest(), 'dsh')?.host,
-    dshHomeProvider: () => getAgentConfig(latest(), 'dsh')?.dshHome,
-    tokenProvider: () => getAgentConfig(latest(), 'dsh')?.token,
-    credentialsFileProvider: () => getAgentConfig(latest(), 'dsh')?.credentialsFile,
-  });
-  return { claude, codex, opencode, pi, kimi, dsh, codebuddy, qoder };
-}
-
-/**
- * 按 agent 家族注册 runner factory。
- *
- * factory 一律从 registry 读最新 config（bridge.setConfig() +
- * clearRunners() 后运行时改动生效）；`latest()` 未接线时回退启动快照。
- *
- * 每个 factory 的构造逻辑抽到模块级命名函数（显式传 RunnerFactoryDeps 状态），
- * register 块内只保留转发，闭包决策点不再计入本函数圈复杂度。
- */
-interface RunnerFactoryDeps {
-  configDir: string;
-  cliArgs: { settings?: string };
-  latest: () => AppConfig;
-  dshDaemon: DshDaemon;
-  readers: AgentSessionReaders;
-}
-
-// Claude factory reads from the registry (not closure) so runtime
-// config changes (model, effort, stopGraceMs) take effect after
-// bridge.setConfig() + clearRunners(). Same pattern as codex/pi/kimi.
-function claudeRunnerOptions(deps: RunnerFactoryDeps, cwdOpt: { cwd: string }) {
-  const { cliArgs, configDir, latest, readers } = deps;
-  const claudeConfig = latest().claude;
-  return {
-    model: claudeConfig.model,
-    effort: claudeConfig.effort,
-    stopGraceMs: claudeConfig.stopGraceMs,
-    settings: cliArgs.settings,
-    pidDir: configDir,
-    cwd: cwdOpt.cwd,
-    sessionReader: readers.claude,
-    permissionMode: claudeConfig.permissionMode,
-    idleTtlMs:
-      claudeConfig.idleTtlMinutes != null ? claudeConfig.idleTtlMinutes * 60_000 : undefined,
-  };
-}
-
-// Register Codex runner (app-server only). The registry factory reads latest
-// config from container.current so runtime config changes (model, sandbox,
-// approvalPolicy, reasoningEffort, etc.) take effect after bridge.setConfig()
-// + clearRunners().
-function codexRunnerOptions(deps: RunnerFactoryDeps) {
-  const codexConfig = getAgentConfig(deps.latest(), 'codex');
-  return {
-    kind: 'codex' as const,
-    model: codexConfig?.model,
-    modelProvider: codexConfig?.modelProvider,
-    reasoningEffort: codexConfig?.reasoningEffort,
-    sessionReader: deps.readers.codex,
-    sandbox: codexConfig?.sandbox,
-    approvalPolicy: codexConfig?.approvalPolicy,
-    binary: codexConfig?.appServer?.binary,
-    requestTimeoutMs: codexConfig?.appServer?.requestTimeoutMs,
-    idleTtlMs: codexConfig?.appServer?.idleTtlMs,
-    turnTimeoutMs: minutesToMs(codexConfig?.appServer?.turnIdleTimeoutMinutes),
-  };
-}
-
-// Register OpencodeAcpRunner (pure ACP mode, `opencode acp` JSON-RPC over stdio)
-function opencodeRunnerOptions(deps: RunnerFactoryDeps) {
-  const ocConfig = getAgentConfig(deps.latest(), 'opencode');
-
-  // Build model string with validation: provider/model format
-  let model: string | undefined;
-  if (ocConfig?.modelID) {
-    const provider = ocConfig.providerID ?? 'anthropic';
-    // Validate: if modelID contains '/', it's already in provider/model format
-    if (ocConfig.modelID.includes('/')) {
-      model = ocConfig.modelID;
-    } else {
-      model = `${provider}/${ocConfig.modelID}`;
-    }
-  }
-
-  return {
-    kind: 'opencode' as const,
-    model,
-    sessionReader: deps.readers.opencode,
-    mode: ocConfig?.mode ?? 'build',
-    binary: ocConfig?.acp?.binary,
-    requestTimeoutMs: ocConfig?.acp?.requestTimeoutMs,
-    idleTtlMs: ocConfig?.acp?.idleTtlMs,
-    turnIdleTimeoutMs: minutesToMs(ocConfig?.acp?.turnIdleTimeoutMinutes),
-    additionalDirectories: ocConfig?.additionalDirectories,
-  };
-}
-
-// Register PiRpcRunner.
-// factory 闭包必须读最新 config 而不是启动时的快照，否则 /config 保存后
-// provider 等字段对 pi 不生效：config 引用放在可变容器里（见上文
-// registry），factory 每次取最新值。
-// PiSessionReader 的创建与注册见 registerSessionReaders。
-function piRunnerOptions(deps: RunnerFactoryDeps, cwdOpt: { cwd: string }) {
-  const piConf = getAgentConfig(deps.latest(), 'pi');
-  return {
-    provider: piConf?.provider ?? PI_DEFAULTS.provider,
-    model: piConf?.model ?? PI_DEFAULTS.model,
-    thinking: piConf?.thinking ?? PI_DEFAULTS.thinking,
-    tools: (piConf?.tools ?? PI_DEFAULTS.tools)
-      .split(',')
-      .map((t) => t.trim())
-      .filter(Boolean),
-    cwd: cwdOpt.cwd,
-    sessionReader: deps.readers.pi,
-  };
-}
-
-// Register KimiAcpRunner (pure ACP mode)
-function kimiRunnerOptions(deps: RunnerFactoryDeps) {
-  const kimiConf = getAgentConfig(deps.latest(), 'kimi');
-
-  const acpConf = kimiConf?.acp;
-  return {
-    kind: 'kimi' as const,
-    sessionReader: deps.readers.kimi,
-    binary: acpConf?.binary ?? 'kimi',
-    requestTimeoutMs: acpConf?.requestTimeoutMs,
-    idleTtlMs: acpConf?.idleTtlMs,
-    turnIdleTimeoutMs: minutesToMs(acpConf?.turnIdleTimeoutMinutes),
-    model: kimiConf?.model ?? KIMI_DEFAULTS.model,
-    thinkingEffort: kimiConf?.thinkingEffort,
-    permissionMode: kimiConf?.permissionMode ?? 'manual',
-    additionalDirectories: kimiConf?.additionalDirectories,
-  };
-}
-
-// Register CodebuddyAcpRunner (pure ACP mode, `codebuddy --acp`)
-function codebuddyRunnerOptions(deps: RunnerFactoryDeps) {
-  const conf = getAgentConfig(deps.latest(), 'codebuddy');
-  const acpConf = conf?.acp;
-  return {
-    kind: 'codebuddy' as const,
-    sessionReader: deps.readers.codebuddy,
-    binary: acpConf?.binary,
-    // env 透传（如 CN 版 CODEBUDDY_INTERNET_ENVIRONMENT），undefined 不覆盖。
-    // 显式配置优先；未配置时叠加启动双探针判定的区域，保持与目录探针同口径。
-    env: resolveCodebuddyEnv(conf?.env),
-    requestTimeoutMs: acpConf?.requestTimeoutMs,
-    idleTtlMs: acpConf?.idleTtlMs,
-    turnIdleTimeoutMs: minutesToMs(acpConf?.turnIdleTimeoutMinutes),
-    // 换区后配置里的 model 可能已不在当前目录（跨区域 id 不同），按目录对齐。
-    model: resolveCodebuddyModel(conf?.model),
-    permissionMode: conf?.permissionMode ?? CODEBUDDY_DEFAULTS.permissionMode,
-    thinkingLevel: conf?.thinkingLevel,
-    sandbox: conf?.sandbox,
-    additionalDirectories: conf?.additionalDirectories,
-  };
-}
-
-// Register QoderAcpRunner (pure ACP mode, `qodercn --acp`).
-// factory 闭包读最新 config（同 codebuddy/kimi 的 container 语义）。
-function qoderRunnerOptions(deps: RunnerFactoryDeps) {
-  const conf = getAgentConfig(deps.latest(), 'qoder');
-  return {
-    kind: 'qoder' as const,
-    sessionReader: deps.readers.qoder,
-    binary: conf?.cli?.binary,
-    model: conf?.model,
-    reasoningEffort: conf?.reasoningEffort,
-    contextWindow: conf?.contextWindow,
-    permissionMode: conf?.permissionMode ?? QODER_DEFAULTS.permissionMode,
-    turnIdleTimeoutMs: minutesToMs(conf?.idleTtlMinutes),
-    additionalDirectories: conf?.additionalDirectories,
-  };
-}
-
-// Warm the shared process in the background so the first message and
-// `/resume` do not pay the full startup delay. Failures surface from
-// DshRunner.run(), which awaits the same resolver.
-function warmDshDaemon(dshDaemon: DshDaemon, failureLabel: string): void {
-  void dshDaemon.ensure().catch((error: unknown) => {
-    getLogger().warn(`[dsh] ${failureLabel}: ${(error as Error).message}`);
-  });
-}
-
-// Register DshRunner (HTTP-only DSH Web Host agent).
-function dshRunnerOptions(deps: RunnerFactoryDeps) {
-  const dshConf = getAgentConfig(deps.latest(), 'dsh');
-  return {
-    kind: 'dsh' as const,
-    sessionReader: deps.readers.dsh,
-    daemon: deps.dshDaemon,
-    host: dshConf?.host,
-    dshHome: dshConf?.dshHome,
-    token: dshConf?.token,
-    credentialsFile: dshConf?.credentialsFile,
-    agentPreset: dshConf?.agentPreset,
-    permissionPreset: dshConf?.permissionPreset,
-    provider: dshConf?.provider,
-    model: dshConf?.model,
-    reasoningEffort: dshConf?.reasoningEffort,
-    // The daemon's start budget also covers the host's async session-service
-    // activation: 0.2.2 answers HTTP before `sessionController` is ready.
-    serviceReadyTimeoutMs: dshConf?.startTimeoutMs,
-    // Durable markers for turns that outlive this process; reconciled on the
-    // next startup (see reconcileInflightDshRuns).
-    inflightPath: dshInflightPath(deps.configDir),
-  };
-}
-
-function registerRunners(agentRegistry: AgentRegistry, deps: RunnerFactoryDeps): void {
-  agentRegistry.register('claude', (ws) => {
-    return new ClaudeRunner(claudeRunnerOptions(deps, { cwd: ws }));
-  });
-
-  agentRegistry.register('codex', (_ws: string) => {
-    return new CodexAppServerRunner(codexRunnerOptions(deps));
-  });
-
-  agentRegistry.register('opencode', (_ws: string) => {
-    return new OpencodeAcpRunner(opencodeRunnerOptions(deps));
-  });
-
-  agentRegistry.register('pi', (ws: string) => {
-    return new PiRpcRunner(piRunnerOptions(deps, { cwd: ws }));
-  });
-
-  agentRegistry.register('kimi', (_ws: string) => {
-    return new KimiAcpRunner(kimiRunnerOptions(deps));
-  });
-
-  agentRegistry.register('dsh', (_ws: string) => {
-    warmDshDaemon(deps.dshDaemon, 'background start failed');
-    return new DshRunner(dshRunnerOptions(deps));
-  });
-
-  agentRegistry.register('codebuddy', (_ws: string) => {
-    return new CodebuddyAcpRunner(codebuddyRunnerOptions(deps));
-  });
-
-  agentRegistry.register('qoder', (_ws: string) => {
-    return new QoderAcpRunner(qoderRunnerOptions(deps));
-  });
-}
-
-/** 按 agent 家族注册 session reader（与 runner factory 共享同一实例）。 */
-function registerSessionReaders(
-  registry: SessionReaderRegistry,
-  readers: AgentSessionReaders,
-): void {
-  registry.register('claude', readers.claude);
-  registry.register('codex', readers.codex);
-  registry.register('opencode', readers.opencode);
-  registry.register('pi', readers.pi);
-  registry.register('kimi', readers.kimi);
-  registry.register('dsh', readers.dsh);
-  registry.register('codebuddy', readers.codebuddy);
-  registry.register('qoder', readers.qoder);
-}
-
 /** 探测 agent CLI 可用性（fire-and-forget，填充 /config 卡片缓存）。 */
 function probeAgentsInBackground(): void {
   probeAllAgents().then(logAgentProbeResults).catch(logAgentProbeFailure);
@@ -571,25 +223,6 @@ function logAgentProbeFailure(err: unknown): void {
   getLogger().warn(`[probe] background probe failed: ${(err as Error).message}`);
 }
 
-/** runner factory 取最新 config 的唯一入口（未更新时回退启动快照）。 */
-function createConfigLatest(
-  agentRegistry: AgentRegistry,
-  config: ReturnType<typeof loadConfig>,
-): () => AppConfig {
-  return () => agentRegistry.getLatestConfig(config);
-}
-
-/** One global DSH per machine/DSH_HOME：provider 箭头在模块级函数内定义。 */
-function createDshDaemon(latest: () => AppConfig): DshDaemon {
-  return new DshDaemon({
-    host: () => getAgentConfig(latest(), 'dsh')?.host,
-    dshHome: () => getAgentConfig(latest(), 'dsh')?.dshHome,
-    dshCommand: () => getAgentConfig(latest(), 'dsh')?.dshCommand,
-    manageProcess: () => getAgentConfig(latest(), 'dsh')?.manageProcess ?? true,
-    startTimeoutMs: () => getAgentConfig(latest(), 'dsh')?.startTimeoutMs,
-  });
-}
-
 /** Initialize per-workspace runner factory + agent registry. */
 function initializeRunner(
   config: ReturnType<typeof loadConfig>,
@@ -599,20 +232,11 @@ function initializeRunner(
   agentRegistry: AgentRegistry;
   sessionReaderRegistry: SessionReaderRegistry;
 } {
-  const agentRegistry = new AgentRegistry();
-
-  // 单点化：runner factory 取最新 config 的唯一入口（未更新时回退启动快照）。
-  const latest = createConfigLatest(agentRegistry, config);
-
-  // One global DSH per machine/DSH_HOME. This resolver reuses a listening
-  // process or starts `dsh web` detached; it never owns the child's lifetime.
-  const dshDaemon = createDshDaemon(latest);
-
-  const readers = createSessionReaders(config, latest);
-  registerRunners(agentRegistry, { configDir, cliArgs, latest, dshDaemon, readers });
-
-  const sessionReaderRegistry = new SessionReaderRegistry();
-  registerSessionReaders(sessionReaderRegistry, readers);
+  const { agentRegistry, sessionReaderRegistry, dshDaemon } = createRunnerWiring({
+    config,
+    configDir,
+    cliArgs,
+  });
 
   if (config.defaultAgent === 'dsh') {
     warmDshDaemon(dshDaemon, 'startup probe failed');

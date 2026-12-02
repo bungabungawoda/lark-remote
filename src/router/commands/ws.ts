@@ -21,8 +21,8 @@ interface WsCommandDeps {
 }
 
 // ── 模块级命名原语 ─────────────────────────────────────────────────────────
-// crapper 把函数内部定义的箭头函数/闭包的决策点也算进外层函数：比较器、过滤
-// 谓词、payload 三元一律抽成模块顶层命名函数，显式传参（见 common/tool-summary.ts）。
+// 比较器、过滤谓词、payload 三元一律抽成模块顶层命名函数，显式传参
+// （与 common/tool-summary.ts 同口径），外层命令函数只做编排。
 
 // `withQuery`（q 恒为最后一个字段，钉住卡片 payload 顺序）从 ls.ts 复用，
 // ls / ws 共用同一实现，避免跨文件同形函数。
@@ -100,7 +100,7 @@ function wsEntryElements(
   ];
 }
 
-/** 排序栏 + 所有行；末尾多余 hr 由调用方 pop（与原实现完全一致）。 */
+/** 排序栏 + 所有行；行间 hr 由调用方按需裁掉末尾一个。 */
 function wsListRows(
   pageEntries: WorkspaceEntry[],
   sortMode: 'recent' | 'alpha',

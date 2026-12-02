@@ -31,8 +31,6 @@ import { makeQuestionApprovalEvent } from '../../question-common.js';
 import {
   type RequestPermissionParams,
   type ElicitationCreateParams,
-  type ElicitationPropertySchema,
-  type ElicitationEnumOption,
   type AgentMessageChunkEvent,
   type AgentThoughtChunkEvent,
 } from '../../common/acp/protocol-types.js';
@@ -211,7 +209,9 @@ export class KimiAcpTranslator extends BaseAcpTranslator {
     requestId: number | string,
     params: ElicitationCreateParams,
   ): AcpTranslatorEvent[] {
-    return this.buildElicitationQuestionEvent(requestId, params, elicitationPropertyToQuestion);
+    return this.buildElicitationQuestionEvent(requestId, params, (prop) =>
+      this.elicitationPropertyToQuestion(prop, { optionDescriptions: true }),
+    );
   }
 
   /**
@@ -247,27 +247,6 @@ export class KimiAcpTranslator extends BaseAcpTranslator {
 // =============================================================================
 
 /** elicitation schema property → UserQuestion（无法解析返回 null）。 */
-function elicitationPropertyToQuestion(prop: ElicitationPropertySchema): UserQuestion | null {
-  const title = prop.title?.trim();
-  if (!title) return null;
-  const multiSelect = prop.type === 'array';
-  const rawOptions = multiSelect ? prop.items?.anyOf : prop.oneOf;
-  const options = (rawOptions ?? [])
-    .filter((opt): opt is ElicitationEnumOption => typeof opt?.const === 'string')
-    .map((opt) => ({
-      label: opt.const,
-      ...(opt.description ? { description: opt.description } : {}),
-    }));
-  if (options.length === 0) return null;
-  return {
-    question: title,
-    header: title,
-    multiSelect,
-    isOther: false,
-    options,
-  };
-}
-
 /** 选项命名空间是否匹配 kimi question 桥（q{n}_opt_{i} / q{n}_skip）。 */
 function optionIdsMatchQuestionNamespace(options?: Array<{ optionId: string }>): boolean {
   return (options ?? []).some((opt) => /^q\d+_(opt_\d+|skip)$/.test(opt.optionId));

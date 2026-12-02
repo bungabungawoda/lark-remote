@@ -34,7 +34,6 @@ import {
   type SessionResumeResult,
   type SessionSetModeParams,
   type ElicitationCreateResponse,
-  ServerRequestMethod,
 } from '../../common/acp/protocol-types.js';
 import {
   OPENCODE_APPROVAL_KINDS,
@@ -272,30 +271,9 @@ export class OpencodeAcpRunner extends BaseAcpRunner<OpencodeAcpTranslator> {
     } satisfies ElicitationCreateResponse;
   }
 
-  /**
-   * Unparseable elicitation frames must still be answered (otherwise the
-   * server keeps the question tool pending forever); answer `cancel` and let
-   * the model continue without an answer.
-   */
-  protected override handleServerRequest(
-    id: number | string,
-    method: string,
-    params: unknown,
-  ): void {
-    if (method !== ServerRequestMethod.ELICITATION_CREATE) {
-      super.handleServerRequest(id, method, params);
-      return;
-    }
-    const events = this.currentTranslator?.handleServerRequest(id, method, params) ?? [];
-    if (events.length === 0) {
-      this.currentClient?.respond(id, { action: 'cancel' });
-      getLogger().info(
-        `[${this.logTag}] auto-responded cancel to unparseable elicitation requestId=${id}`,
-      );
-      return;
-    }
-    this.registerApprovalEvents(events, [], 'elicitation');
-    this.pushEvents(events);
+  /** 解析不出的 elicitation form 回 cancel，让模型跳过提问继续 turn。 */
+  protected override unparseableElicitationResponse(): unknown {
+    return { action: 'cancel' };
   }
 
   /**

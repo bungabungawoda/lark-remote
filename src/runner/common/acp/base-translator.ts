@@ -3,9 +3,8 @@
  *
  * Both agents' session/update notification envelopes, prompt-response
  * stopReason mapping, tool_call/tool_call_update normalization, usage_update
- * occupancy bookkeeping and self-produced turn_started events are
- * line-for-line identical — extracted here in the round-2
- * simplification. What genuinely diverges is the content channel:
+ * occupancy bookkeeping and self-produced turn_started events live here.
+ * What genuinely diverges is the content channel:
  * kimi accumulates wire deltas into turn_diff snapshots (snapshot semantics,
  * see KimiAcpTranslator header), opencode / codebuddy forward `assistant`
  * deltas directly — that is the DEFAULT handleAgentMessageChunk here; kimi
@@ -28,7 +27,6 @@ import type {
   ApprovalRequestedEvent,
   ApprovalView,
   ResultEvent,
-  SessionInfoEvent,
   TurnStartedEvent,
   UserQuestion,
 } from '../../types.js';
@@ -53,6 +51,7 @@ import {
   type SessionUpdateNotification,
   type RequestPermissionParams,
   type ElicitationCreateParams,
+  type ElicitationEnumOption,
   type ElicitationPropertySchema,
   type SessionPromptResult,
   type AcpPlanEvent,
@@ -148,8 +147,7 @@ function acpChunkText(content: unknown): string | undefined {
 
 /**
  * Best-effort stringify for tracked rawInput objects (never throws).
- * 导出供各 translator 的审批 reason 复用（opencode / codebuddy 原各有一份
- * 逐字相同的本地 stringify）。
+ * 导出供各 translator 的审批 reason 复用。
  */
 export function acpStringify(value: unknown): string {
   if (typeof value === 'string') return value;
@@ -161,9 +159,18 @@ export function acpStringify(value: unknown): string {
 }
 
 /**
+ * elicitation 题面：完整题干在 description 首行；与 title 相同时用 title。
+ * opencode / qoder 共用（两者只在选项 label / description 透传上有差异）。
+ */
+export function questionFromDescription(title: string, prop: ElicitationPropertySchema): string {
+  const firstLine = prop.description?.split('\n')[0]?.trim();
+  return firstLine && firstLine !== title ? firstLine : title;
+}
+
+/**
  * tool_result rawOutput 的文本提取兜底链：对象取 `.text` 字符串、字符串原样、
  * 其余空串。codebuddy/qoder 的 tool_result 形状口径（qoder 沿用 codebuddy
- * 已验证的链，两份覆写原来逐字相同）。
+ * 已验证的链）。
  */
 export function textFromRawOutput(rawOutput: unknown): unknown {
   if (rawOutput && typeof rawOutput === 'object') {
@@ -209,7 +216,6 @@ export function approvalCommandFrom(
 
 /**
  * 记录最新值并给 map 封顶（删最老 key，近似 LRU）。
- * `trackToolCallArgs` 与 `trackToolCallName` 曾是逐字相同的两段，合并到这里。
  */
 function trackBounded(map: Map<string, string>, key: string, value: string): void {
   map.delete(key);
@@ -326,64 +332,18 @@ export abstract class BaseAcpTranslator {
         return this.handleUsageUpdate(update as UsageUpdateEvent);
       case SessionEventType.PLAN:
         return this.handlePlan(update as AcpPlanEvent);
-      case SessionEventType.SESSION_INFO_UPDATE: {
-        // 会话标题更新 → session_info 事件（title 缺省时不发，避免空事件噪声）。
-        const info = update as SessionInfoUpdateEvent;
-        // opencode reports cancelled/failed compactions on this channel
-        // instead of compaction_update (`_meta['opencode/compaction']`).
-        const meta = (info as { _meta?: Record<string, unknown> })._meta;
-        const compaction = meta?.['opencode/compaction'];
-        if (compaction && typeof compaction === 'object') {
-          const status = (compaction as { status?: unknown }).status;
-          if (typeof status === 'string') {
-            return this.handleCompactionUpdate({ sessionUpdate: 'compaction_update', status });
-          }
-        }
-        if (!info.title) return [];
-        const event: SessionInfoEvent = {
-          type: 'session_info',
-          title: info.title,
-          timestamp: new Date().toISOString(),
-        };
-        return [event];
-      }
-      case SessionEventType.CURRENT_MODE_UPDATE: {
-        // 模式切换 → session_info 事件（mode 字段）。
-        const mode = update as CurrentModeUpdateEvent;
-        const event: SessionInfoEvent = {
-          type: 'session_info',
-          mode: mode.currentModeId,
-          timestamp: new Date().toISOString(),
-        };
-        return [event];
-      }
-      case SessionEventType.AVAILABLE_COMMANDS_UPDATE: {
-        // Control-plane data, not content: keep it for slash-command forwarding.
-        const commands = (update as AvailableCommandsUpdateEvent).availableCommands;
-        this.availableCommands = Array.isArray(commands) ? commands : [];
-        return [];
-      }
-      case SessionEventType.CONFIG_OPTION_UPDATE: {
-        // Same: an updated option list is surfaced through /status, not the card.
-        const options = (update as ConfigOptionUpdateEvent).configOptions;
-        this.configOptions = Array.isArray(options) ? options : undefined;
-        return [];
-      }
+      case SessionEventType.SESSION_INFO_UPDATE:
+        return this.handleSessionInfoUpdate(update as SessionInfoUpdateEvent);
+      case SessionEventType.CURRENT_MODE_UPDATE:
+        return this.handleCurrentModeUpdate(update as CurrentModeUpdateEvent);
+      case SessionEventType.AVAILABLE_COMMANDS_UPDATE:
+        return this.captureAvailableCommands(update as AvailableCommandsUpdateEvent);
+      case SessionEventType.CONFIG_OPTION_UPDATE:
+        return this.captureConfigOptions(update as ConfigOptionUpdateEvent);
       case SessionEventType.COMPACTION_UPDATE:
         return this.handleCompactionUpdate(update as CompactionUpdateEvent);
-      case SessionEventType.NOTICE: {
-        const notice = update as NoticeSessionEvent;
-        const text = notice.message ?? notice.text;
-        if (!text) return [];
-        return [
-          {
-            type: 'notice',
-            level: notice.level ?? 'info',
-            text,
-            timestamp: new Date().toISOString(),
-          },
-        ];
-      }
+      case SessionEventType.NOTICE:
+        return this.handleNotice(update as NoticeSessionEvent);
       default:
         // user_message_chunk / plan_update / plan_removed / subagent_update /
         // session_message* are replay/control-plane frames with no card
@@ -396,6 +356,68 @@ export abstract class BaseAcpTranslator {
         );
         return [];
     }
+  }
+
+  /**
+   * 会话标题更新 → session_info 事件（title 缺省时不发，避免空事件噪声）。
+   * opencode 把 cancelled/failed 的 compaction 也发在这个通道上
+   * （`_meta['opencode/compaction']`），先按 compaction 处理。
+   */
+  private handleSessionInfoUpdate(info: SessionInfoUpdateEvent): AcpTranslatorEvent[] {
+    const meta = (info as { _meta?: Record<string, unknown> })._meta;
+    const compaction = meta?.['opencode/compaction'];
+    if (compaction && typeof compaction === 'object') {
+      const status = (compaction as { status?: unknown }).status;
+      if (typeof status === 'string') {
+        return this.handleCompactionUpdate({ sessionUpdate: 'compaction_update', status });
+      }
+    }
+    if (!info.title) return [];
+    return [
+      {
+        type: 'session_info',
+        title: info.title,
+        timestamp: new Date().toISOString(),
+      },
+    ];
+  }
+
+  /** 模式切换 → session_info 事件（mode 字段）。 */
+  private handleCurrentModeUpdate(mode: CurrentModeUpdateEvent): AcpTranslatorEvent[] {
+    return [
+      {
+        type: 'session_info',
+        mode: mode.currentModeId,
+        timestamp: new Date().toISOString(),
+      },
+    ];
+  }
+
+  /** Control-plane data, not content: keep it for slash-command forwarding. */
+  private captureAvailableCommands(update: AvailableCommandsUpdateEvent): AcpTranslatorEvent[] {
+    this.availableCommands = Array.isArray(update.availableCommands)
+      ? update.availableCommands
+      : [];
+    return [];
+  }
+
+  /** 更新后的 option 列表走 /status，不进卡片正文。 */
+  private captureConfigOptions(update: ConfigOptionUpdateEvent): AcpTranslatorEvent[] {
+    this.configOptions = Array.isArray(update.configOptions) ? update.configOptions : undefined;
+    return [];
+  }
+
+  private handleNotice(notice: NoticeSessionEvent): AcpTranslatorEvent[] {
+    const text = notice.message ?? notice.text;
+    if (!text) return [];
+    return [
+      {
+        type: 'notice',
+        level: notice.level ?? 'info',
+        text,
+        timestamp: new Date().toISOString(),
+      },
+    ];
   }
 
   /**
@@ -473,8 +495,8 @@ export abstract class BaseAcpTranslator {
   }
 
   /**
-   * elicitation form 公共脚手架（kimi/qoder 原两份逐字相同，仅属性解析器
-   * 与日志前缀不同）：requestedSchema.properties 按顺序经 toQuestion 解析
+   * elicitation form 公共脚手架（kimi/qoder 仅属性解析器与日志前缀不同）：
+   * requestedSchema.properties 按顺序经 toQuestion 解析
    * 为 UserQuestion[]，解析失败的逐题 warn 跳过；全失败返回 []（交还
    * runner 自动兜底）；form 级 message 作为卡片概要行（view.intro）透传，
    * 单题且 message 与题面相同时不重复。isOther=false 由各 parser 决定
@@ -504,6 +526,45 @@ export abstract class BaseAcpTranslator {
     const event = makeQuestionApprovalEvent(requestId, questions, params.sessionId);
     if (intro) event.view.intro = intro;
     return [event];
+  }
+
+  /**
+   * elicitation property → UserQuestion 的公共形状：title 必填作 header，
+   * type:array → 多选，选项在 oneOf / items.anyOf 的 `const`。各 agent 只在
+   * 「题面取 title 还是 description 首行」「选项是否透传 description / 用哪个
+   * label」上有差异，通过参数表达；无题面/无选项返回 null（调用方逐题 warn）。
+   */
+  protected elicitationPropertyToQuestion(
+    prop: ElicitationPropertySchema,
+    opts: {
+      /** 题面来源；返回空则回退 title。 */
+      question?: (title: string, prop: ElicitationPropertySchema) => string;
+      /** 是否把选项 description 透传进卡片。 */
+      optionDescriptions?: boolean;
+      /** 选项 label 来源（默认 title || const）。 */
+      optionLabel?: (opt: ElicitationEnumOption) => string;
+    } = {},
+  ): UserQuestion | null {
+    const title = prop.title?.trim();
+    if (!title) return null;
+    const multiSelect = prop.type === 'array';
+    const rawOptions = multiSelect ? prop.items?.anyOf : prop.oneOf;
+    const label =
+      opts.optionLabel ?? ((opt: ElicitationEnumOption) => opt.title?.trim() || opt.const);
+    const options = (rawOptions ?? [])
+      .filter((opt): opt is ElicitationEnumOption => typeof opt?.const === 'string')
+      .map((opt) => ({
+        label: label(opt),
+        ...(opts.optionDescriptions && opt.description ? { description: opt.description } : {}),
+      }));
+    if (options.length === 0) return null;
+    return {
+      question: opts.question?.(title, prop) || title,
+      header: title,
+      multiSelect,
+      isOther: false,
+      options,
+    };
   }
 
   /**

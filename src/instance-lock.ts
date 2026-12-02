@@ -32,6 +32,7 @@ import path from 'node:path';
 import { bestEffortUnlink } from './common/fs.js';
 import { isPidAlive } from './common/process.js';
 import { sleep } from './common/sleep.js';
+import { getLogger } from './logger/index.js';
 import { isWin32 } from './platform/select.js';
 import { binaryName, verifyPidIdentityVerdict, type IdentityVerdict } from './platform/identity.js';
 
@@ -236,18 +237,26 @@ export class InstanceLock {
   private restoreQuarantine(quarantine: string): void {
     try {
       fs.linkSync(quarantine, this.lockPath);
-    } catch {
+      bestEffortUnlink(quarantine);
+      return;
+    } catch (linkErr) {
       // EEXIST：已有更新的锁（不要覆盖）；文件系统不支持 hardlink 时目标通常
       // 仍不存在，退化为 rename 恢复（目标已存在则不碰）。
-      if (!fs.existsSync(this.lockPath)) {
-        try {
-          fs.renameSync(quarantine, this.lockPath);
-        } catch {
-          /* 放弃恢复：当前锁文件仍可能属于一个活实例，拒绝取锁是对的。 */
-        }
+      if (fs.existsSync(this.lockPath)) {
+        bestEffortUnlink(quarantine);
+        return;
+      }
+      try {
+        fs.renameSync(quarantine, this.lockPath);
+        return;
+      } catch (renameErr) {
+        // 恢复失败：quarantine 是活锁的唯一副本，不能删；拒绝取锁仍是对的。
+        getLogger().warn(
+          `[instance-lock] failed to restore quarantined lock ${quarantine} -> ${this.lockPath}: ` +
+            `${(renameErr as Error).message} (link: ${(linkErr as Error).message})`,
+        );
       }
     }
-    bestEffortUnlink(quarantine);
   }
 
   /** 读取锁文件内容（无副作用：不再在读取失败时 unlink 当前锁）。 */
@@ -258,7 +267,8 @@ export class InstanceLock {
     let raw: string;
     try {
       raw = fs.readFileSync(file, 'utf-8').trim();
-    } catch {
+    } catch (err) {
+      getLogger().debug(`[instance-lock] failed to read lock file ${file}:`, err);
       return { pid: undefined, name: undefined };
     }
     const [pidStr, ...nameParts] = raw.split('\n');

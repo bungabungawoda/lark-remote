@@ -80,14 +80,25 @@ function uniqueModels(ids: readonly string[]): string[] {
 export function loadCodebuddyModelState(): CodebuddyModelState {
   if (cached) return cached;
   if (!statePath) return EMPTY_STATE;
+  let raw: string;
   try {
-    const parsed = JSON.parse(fs.readFileSync(statePath, 'utf-8')) as Partial<CodebuddyModelState>;
+    raw = fs.readFileSync(statePath, 'utf-8');
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
+      getLogger().warn(`[codebuddy-model] state unreadable: ${(err as Error).message}`);
+    }
+    cached = EMPTY_STATE;
+    return cached;
+  }
+  try {
+    const parsed = JSON.parse(raw) as Partial<CodebuddyModelState>;
     cached = {
       supported: Array.isArray(parsed.supported) ? uniqueModels(parsed.supported) : [],
       lastSuccess: isModelId(parsed.lastSuccess) ? parsed.lastSuccess : undefined,
       updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : undefined,
     };
-  } catch {
+  } catch (err) {
+    getLogger().warn(`[codebuddy-model] state corrupt, ignoring: ${(err as Error).message}`);
     cached = EMPTY_STATE;
   }
   return cached;

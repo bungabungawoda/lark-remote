@@ -45,7 +45,7 @@ const PI_COMMAND = {
 } as const;
 
 /** pi 列出的一个模型：provider 决定下拉分组，model 是喂给 `pi --model` 的 ID。 */
-export interface PiListedModel {
+interface PiListedModel {
   provider: string;
   model: string;
 }

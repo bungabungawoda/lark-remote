@@ -59,70 +59,96 @@ async function defaultWaitForExit(proc: ChildProcess, ms: number): Promise<boole
   });
 }
 
-export function createWin32Terminator(deps: Win32TerminatorDeps): Terminator {
-  // 默认走 platform/spawn.ts 单点收口：taskkill 是系统二进制，
-  // cross-spawn 在 win32 之外直通、在 win32 垫片场景下受控执行。
-  const spawnFn = deps.spawn ?? spawnProcess;
-  const stoppers = deps.stoppers ?? agentStopperRegistry;
-  const waitForExit = deps.waitForExit ?? defaultWaitForExit;
-  const log = deps.log;
+interface Win32Runtime {
+  spawn: SpawnLike;
+  stoppers: AgentStopperRegistry;
+  waitForExit: WaitForExit;
+  graceMs: number;
+  agent?: string;
+  log?: (message: string) => void;
+}
 
-  /** 树杀：taskkill /PID <pid> /T /F —— posix 负 PID 组杀的等价物。 */
-  function killTree(pid: number | undefined): void {
-    if (pid === undefined) {
-      log?.(`win32 树杀跳过：子进程没有 pid（spawn 未成功）`);
-      return;
-    }
-    try {
-      // fire-and-forget：不等 taskkill 自身返回，退出由 proc 的 exit 事件驱动
-      const killer = spawnFn('taskkill', ['/PID', String(pid), '/T', '/F'], {
-        stdio: 'ignore',
-        windowsHide: true,
-      });
-      killer?.on?.('error', (err) => {
-        // taskkill 拉起失败不致命：调用方仍可走 killOrphan / 陈旧锁自愈
-        log?.(`win32 树杀失败：taskkill error 事件 ${err?.message ?? err}`);
-      });
-    } catch (error) {
-      log?.(`win32 树杀失败：taskkill 拉起异常 ${String(error)}`);
-    }
+/** 树杀：taskkill /PID <pid> /T /F —— posix 负 PID 组杀的等价物。 */
+function killTree(runtime: Win32Runtime, pid: number | undefined): void {
+  if (pid === undefined) {
+    runtime.log?.(`win32 树杀跳过：子进程没有 pid（spawn 未成功）`);
+    return;
   }
+  try {
+    // fire-and-forget：不等 taskkill 自身返回，退出由 proc 的 exit 事件驱动
+    const killer = runtime.spawn('taskkill', ['/PID', String(pid), '/T', '/F'], {
+      stdio: 'ignore',
+      windowsHide: true,
+    });
+    killer?.on?.('error', (err) => {
+      // taskkill 拉起失败不致命：调用方仍可走 killOrphan / 陈旧锁自愈
+      runtime.log?.(`win32 树杀失败：taskkill error 事件 ${err?.message ?? err}`);
+    });
+  } catch (error) {
+    runtime.log?.(`win32 树杀失败：taskkill 拉起异常 ${String(error)}`);
+  }
+}
+
+/**
+ * 优雅停止：协议通道 → grace 等待 → 仍存活则树杀。
+ * 调用前已确认进程存活且有 pid。
+ */
+async function cooperativeStop(
+  runtime: Win32Runtime,
+  proc: ChildProcess,
+  pid: number,
+): Promise<TerminateResult> {
+  // 按 agent + pid 查：同一 agent 可能有多条长驻连接（每 cwd 一条），
+  // 只有 pid 能把通道归属钉到手上这个 proc 上。
+  const stopper =
+    runtime.agent === undefined ? undefined : runtime.stoppers.get(runtime.agent, pid);
+  if (!stopper) {
+    // 无通道是合法状态：显式记录后走树杀，不做无意义的优雅空转
+    runtime.log?.(
+      `win32 优雅停止跳过：agent=${runtime.agent ?? '(unknown)'} pid=${pid} 无协议停止通道，直接树杀`,
+    );
+    killTree(runtime, pid);
+    return { requested: true, via: 'skipped-no-channel' };
+  }
+  try {
+    await stopper(proc);
+  } catch (error) {
+    // 通道异常不能吞掉终止流程：记录后继续走树杀兜底
+    runtime.log?.(`win32 协议停止通道异常，转入树杀：${String(error)}`);
+  }
+  if (!isAlive(proc)) return { requested: true, via: 'cooperative' };
+  const stillAlive = await runtime.waitForExit(proc, runtime.graceMs);
+  if (!stillAlive) return { requested: true, via: 'cooperative' };
+  killTree(runtime, pid);
+  return { requested: true, via: 'taskkill' };
+}
+
+export function createWin32Terminator(deps: Win32TerminatorDeps): Terminator {
+  const runtime: Win32Runtime = {
+    // 默认走 platform/spawn.ts 单点收口：taskkill 是系统二进制，
+    // cross-spawn 在 win32 之外直通、在 win32 垫片场景下受控执行。
+    spawn: deps.spawn ?? spawnProcess,
+    stoppers: deps.stoppers ?? agentStopperRegistry,
+    waitForExit: deps.waitForExit ?? defaultWaitForExit,
+    graceMs: deps.graceMs,
+    agent: deps.agent,
+    log: deps.log,
+  };
 
   return {
     async stop(proc, opts): Promise<TerminateResult> {
       if (!isAlive(proc)) return { requested: false, via: 'already-exited' };
-      if (proc.pid === undefined) {
+      const pid = proc.pid;
+      if (pid === undefined) {
         // 与 posix 同口径：拿不到 pid 就没有可请求的终止目标，不能谎报 requested
-        log?.('win32 停止跳过：子进程没有 pid（spawn 未成功），按已退出处理');
+        runtime.log?.('win32 停止跳过：子进程没有 pid（spawn 未成功），按已退出处理');
         return { requested: false, via: 'already-exited' };
       }
       if (opts.immediate) {
-        killTree(proc.pid);
+        killTree(runtime, pid);
         return { requested: true, via: 'taskkill' };
       }
-      const agent = deps.agent;
-      // 按 agent + pid 查：同一 agent 可能有多条长驻连接（每 cwd 一条），
-      // 只有 pid 能把通道归属钉到手上这个 proc 上。
-      const stopper = agent === undefined ? undefined : stoppers.get(agent, proc.pid);
-      if (!stopper) {
-        // 无通道是合法状态：显式记录后走树杀，不做无意义的优雅空转
-        log?.(
-          `win32 优雅停止跳过：agent=${agent ?? '(unknown)'} pid=${proc.pid} 无协议停止通道，直接树杀`,
-        );
-        killTree(proc.pid);
-        return { requested: true, via: 'skipped-no-channel' };
-      }
-      try {
-        await stopper(proc);
-      } catch (error) {
-        // 通道异常不能吞掉终止流程：记录后继续走树杀兜底
-        log?.(`win32 协议停止通道异常，转入树杀：${String(error)}`);
-      }
-      if (!isAlive(proc)) return { requested: true, via: 'cooperative' };
-      const stillAlive = await waitForExit(proc, deps.graceMs);
-      if (!stillAlive) return { requested: true, via: 'cooperative' };
-      killTree(proc.pid);
-      return { requested: true, via: 'taskkill' };
+      return cooperativeStop(runtime, proc, pid);
     },
 
     cleanupOnExit(proc): void {
@@ -131,7 +157,7 @@ export function createWin32Terminator(deps: Win32TerminatorDeps): Terminator {
       // 大概率可用（uv_spawn 本身同步），但与 posix 路径（同步 process.kill）
       // 可靠性不等价；失败表现为 win32 上 lark-remote 退出后 agent 变孤儿。
       if (!isAlive(proc)) return;
-      killTree(proc.pid);
+      killTree(runtime, proc.pid);
     },
   };
 }

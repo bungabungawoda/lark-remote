@@ -34,6 +34,7 @@ import type {
   AgentSession,
   AgentSessionContentEvent,
   AgentSessionUsage,
+  SessionContent,
 } from '../../session-contract.js';
 import { resolveCodebuddyConfigDir } from '../../config/codebuddy-config.js';
 import {
@@ -470,12 +471,7 @@ export function readCodebuddySessionContent(
   sessionId: string,
   cwd: string,
   opts: { maxEvents?: number; configDir?: string } = {},
-): {
-  events: AgentSessionContentEvent[];
-  usage?: AgentSessionUsage;
-  aiTitle?: string;
-  displayTitle?: string;
-} {
+): SessionContent {
   // sessionId 来自用户 /resume 输入：净化防路径穿越（同 opencode reader 的
   // path.basename 口径）。
   const safeId = path.basename(sessionId);
@@ -499,7 +495,7 @@ export function readCodebuddySessionContent(
     getLogger().warn(
       `[codebuddy-session-reader] read ${filePath} failed: ${(err as Error).message}`,
     );
-    return { events: [] };
+    return { events: [], error: `codebuddy 会话读取失败: ${(err as Error).message}` };
   }
 
   const scan = scanRows(rows);

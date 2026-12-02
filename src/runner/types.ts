@@ -134,8 +134,6 @@ export interface UserQuestion {
   detail?: string;
   /** 是否允许自定义答案（Codex isOther 预留；当前单选渲染层恒提供 Other 输入）。 */
   isOther?: boolean;
-  /** 敏感输入（Codex isSecret 预留）。 */
-  isSecret?: boolean;
   /** 自由文本题的输入框占位提示（渲染层自由文本题 input）。 */
   placeholder?: string;
   /**

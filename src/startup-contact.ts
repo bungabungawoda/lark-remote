@@ -29,6 +29,7 @@ interface ContactCache {
 
 export class StartupContactStore {
   private cache: ContactCache | undefined;
+  private statErrorLogged = false;
 
   constructor(private readonly filePath: string) {}
 
@@ -41,12 +42,16 @@ export class StartupContactStore {
     let stat: fs.Stats;
     try {
       stat = fs.statSync(this.filePath);
-    } catch {
-      // 文件不存在（未绑定）或不可达：保持与旧实现一致的 undefined。
-      // 不缓存缺失态，文件随后出现时下一次调用即可读到。
+    } catch (err) {
+      // 文件不存在（未绑定）是常态；其它错误只报一次，避免每消息刷日志。
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT' && !this.statErrorLogged) {
+        this.statErrorLogged = true;
+        getLogger().warn(`[startup-contact] stat failed for ${this.filePath}:`, err);
+      }
       this.cache = undefined;
       return undefined;
     }
+    this.statErrorLogged = false;
     if (this.cache && this.cache.mtimeMs === stat.mtimeMs && this.cache.size === stat.size) {
       return this.cache.contact;
     }

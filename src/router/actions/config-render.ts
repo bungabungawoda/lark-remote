@@ -21,7 +21,7 @@ import { MAX_CONFIG_CARDS, CONFIG_RENDER_DEBOUNCE_MS } from './shared.js';
 import { getLogger } from '../../logger/index.js';
 import { enforceCardBudget } from '../../card/card-budget.js';
 
-export interface ConfigRenderRequest {
+interface ConfigRenderRequest {
   ctx: CommandContext;
   /** config.save 后需要刷新 DSH / CodeBuddy 动态目录。 */
   refreshCatalogs: boolean;

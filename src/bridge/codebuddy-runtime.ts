@@ -33,7 +33,7 @@ const CODEBUDDY_AUTH_RECOVERY_HINT =
 type ResultEvent = Extract<AgentEvent, { type: 'result' }>;
 type LearnedModelError = ReturnType<typeof readCodebuddyModelError>;
 
-export interface CodebuddyRuntimeDeps {
+interface CodebuddyRuntimeDeps {
   getConfig(): AppConfig;
   sessionStore: { clearSessionId(userId: string, agent: AgentKind): void };
   clearRunners(): void;

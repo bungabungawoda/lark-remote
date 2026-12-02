@@ -17,6 +17,7 @@ import type {
   AgentSession,
   AgentSessionContentEvent,
   AgentSessionUsage,
+  SessionContent,
 } from '../../session-contract.js';
 import {
   SessionIndex,
@@ -300,6 +301,8 @@ interface ScanResult {
   recap: string | undefined;
   /** Last real user text input (non-meta, non-tool-result, non-summary). */
   lastUserMessage: string | undefined;
+  /** 扫描失败原因（文件打不开）；undefined = 读取成功。 */
+  error?: string;
 }
 
 /**
@@ -582,7 +585,7 @@ function scanScalarLine(
 
 function scalarScan(filePath: string): ScanResult {
   const state = newScalarScanState();
-  scanJsonlOnce(filePath, scanScalarLine.bind(null, state));
+  const scanned = scanJsonlOnce(filePath, scanScalarLine.bind(null, state));
   return {
     tailOffset: state.tailOffset,
     usage: buildClaudeUsage(state.usageByMessageId.values(), {
@@ -593,6 +596,7 @@ function scalarScan(filePath: string): ScanResult {
     aiTitle: state.lastAiTitle,
     recap: state.lastRecap,
     lastUserMessage: state.lastUserMessage,
+    ...(scanned ? {} : { error: `读取会话文件失败: ${filePath}` }),
   };
 }
 
@@ -629,13 +633,7 @@ export function readSessionContent(
   sessionId: string,
   cwd: string,
   opts: { projectsDir?: string; maxEvents?: number } = {},
-): {
-  events: AgentSessionContentEvent[];
-  usage?: AgentSessionUsage;
-  aiTitle?: string;
-  recap?: string;
-  displayTitle?: string;
-} {
+): SessionContent {
   const { maxEvents } = opts;
   const projectsDir = opts.projectsDir ?? defaultProjectsDir();
   let filePath: string | undefined;
@@ -673,6 +671,7 @@ export function readSessionContent(
   // 见 `src/session/common/two-pass.ts` 头注释；claude 侧只多一项：索引 miss
   // 时的 fallback 守卫另有固定 ~2 次早停解析，与行数无关。
   const scan = scalarScan(filePath);
+  if (scan.error) return { events: [], error: scan.error };
 
   // 有 usage 即返回：非累计字段已是末轮 scope，命中判定用 session 累计兜底
   // （末轮可能 input/output 为 0 而仍有 cacheRead，累计口径不会被末轮遮挡）。

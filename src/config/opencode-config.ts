@@ -12,7 +12,7 @@ import { spawnProcessSync } from '../platform/spawn.js';
 import { getLogger } from '../logger/index.js';
 import { SyncCatalog } from './catalog-cache.js';
 
-export interface OpencodeConfigResult {
+interface OpencodeConfigResult {
   /** provider 名称列表 */
   providerNames: string[];
   /** 根据 provider 获取可用模型列表（返回纯 model ID，不带 provider 前缀） */

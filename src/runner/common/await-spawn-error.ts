@@ -1,7 +1,7 @@
 import type { ChildProcess } from 'node:child_process';
 
 /** Upper bound for the spawn lead-in when the child never emits `error`. */
-export const SPAWN_ERROR_TIMEOUT_MS = 5000;
+const SPAWN_ERROR_TIMEOUT_MS = 5000;
 
 /**
  * Await the spawn `error` event when `proc.pid === undefined`.

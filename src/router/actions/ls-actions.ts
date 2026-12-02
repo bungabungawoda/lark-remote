@@ -33,7 +33,6 @@ function readTrail(value: CardActionPayload): LsTrailEntry[] {
  * 非法页码返回 `{ error }`，调用方应回错误 toast 且不刷新卡片。
  */
 export function pagingOffset(
-  host: CommandRouter,
   value: CardActionPayload,
   defaultPageSize: number,
 ): { offset: number } | { error: string } {
@@ -122,7 +121,7 @@ export async function handleLsRefresh(
  * updateCardInPlace 失败后 sendResult({card:undefined}) 也直接返回 false，
  * 用户点了按钮没有任何反馈、真实错误被吞掉。
  */
-export async function refreshLsCard(
+async function refreshLsCard(
   host: CommandRouter,
   result: CommandResult,
   ctx: CommandContext,
@@ -147,7 +146,7 @@ export async function handleLsPage(
   if (!targetPath) {
     return { toast: { type: 'error', content: '卡片 payload 缺少 path' } };
   }
-  const paging = pagingOffset(host, value, LS_PAGE_SIZE);
+  const paging = pagingOffset(value, LS_PAGE_SIZE);
   if ('error' in paging) {
     return { toast: { type: 'error', content: paging.error } };
   }

@@ -713,7 +713,7 @@ function applySnapshotDiff(spec: SnapshotDiffSpec, next: RunState, event: TurnDi
   return withCappedBlocks(next, capped, spec.footer);
 }
 
-/** 五个字段按固定顺序依次应用（与原实现的 5 个 if 分支顺序一致）。 */
+/** 五个字段按固定顺序依次应用；顺序即卡片块的渲染顺序。 */
 const TURN_DIFF_APPLIERS: ReadonlyArray<TurnDiffApplier> = [
   applyTextDiff,
   applySnapshotDiff.bind(null, REASONING_DIFF_SPEC),

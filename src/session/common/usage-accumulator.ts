@@ -3,7 +3,8 @@
  *
  * Aggregates per-turn token component records into cumulative totals
  * and exposes the last record for "current turn" semantics.
- * All public getters return deep copies to prevent accidental mutation.
+ * Public getters return readonly views: readers consume them immediately and
+ * never mutate, so copying every snapshot is pure overhead.
  */
 
 /** Components of a single usage record. Optional fields default to 0. */
@@ -16,48 +17,22 @@ interface TokenComponents {
   total?: number;
 }
 
-function emptyTotals(): {
+export interface UsageTotals {
   input: number;
   output: number;
   cacheRead: number;
   cacheCreation: number;
   total: number;
-} {
-  return { input: 0, output: 0, cacheRead: 0, cacheCreation: 0, total: 0 };
 }
 
-function cloneTotals(t: {
-  input: number;
-  output: number;
-  cacheRead: number;
-  cacheCreation: number;
-  total: number;
-}): {
-  input: number;
-  output: number;
-  cacheRead: number;
-  cacheCreation: number;
-  total: number;
-} {
-  return {
-    input: t.input,
-    output: t.output,
-    cacheRead: t.cacheRead,
-    cacheCreation: t.cacheCreation,
-    total: t.total,
-  };
+function emptyTotals(): UsageTotals {
+  return { input: 0, output: 0, cacheRead: 0, cacheCreation: 0, total: 0 };
 }
 
 export class UsageAccumulator {
   private readonly _totals = emptyTotals();
   private _count = 0;
-  private _last: {
-    input: number;
-    output: number;
-    cacheRead: number;
-    cacheCreation: number;
-    total: number;
-  } | null = null;
+  private _last: UsageTotals | null = null;
   private _compactCount = 0;
 
   /** Number of records added. */
@@ -70,26 +45,14 @@ export class UsageAccumulator {
     return this._compactCount;
   }
 
-  /** Cumulative totals across all added records (deep copy). */
-  get totals(): {
-    input: number;
-    output: number;
-    cacheRead: number;
-    cacheCreation: number;
-    total: number;
-  } {
-    return cloneTotals(this._totals);
+  /** Cumulative totals across all added records. */
+  get totals(): Readonly<UsageTotals> {
+    return this._totals;
   }
 
-  /** Last added record (deep copy), or null if none. */
-  get last(): {
-    input: number;
-    output: number;
-    cacheRead: number;
-    cacheCreation: number;
-    total: number;
-  } | null {
-    return this._last ? cloneTotals(this._last) : null;
+  /** Last added record, or null if none. */
+  get last(): Readonly<UsageTotals> | null {
+    return this._last;
   }
 
   /**

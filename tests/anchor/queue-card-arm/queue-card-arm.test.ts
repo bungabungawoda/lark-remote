@@ -155,7 +155,7 @@ describe('QueueManager - queue card for a meta task enqueued while an interrupte
     // ——与已知故障「消息入队却无卡」相同的用户可见
     // 失败：实际有任务在执行，新消息却拿不到排队反馈。
     //
-    // 依据：编排者裁决（round 2 分歧裁决）——按字面是
+    // 依据：按字面是
     // 通用的（"有任务在排队或执行"，未按 taskMeta 区分）；EnqueueOptions.taskMeta
     // 是可选字段，无 meta 是合法 API 形态；队列卡片服务于用户消息的可见性，
     // 与占用队列的任务是否带 meta 无关。当前无生产无-meta 调用点

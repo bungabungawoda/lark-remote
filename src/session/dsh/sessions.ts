@@ -371,7 +371,7 @@ export class DshSessionReader implements AgentSessionReader {
       // 降级为空卡（与 claude/pi 同口径），但完整错误对象入日志保留 stack，
       // 否则 wire 截断 / 权限问题只剩一句 message 无法定位。
       getLogger().error(`[dsh-session-reader] readSessionContent failed: ${error}`);
-      return { events: [] };
+      return { events: [], error: `dsh 会话读取失败: ${(error as Error).message}` };
     }
   }
 

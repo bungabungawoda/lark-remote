@@ -47,7 +47,7 @@ interface KimiProviderListJson {
 }
 
 /** Load Kimi config and return available models */
-export interface KimiConfigResult {
+interface KimiConfigResult {
   /** Current default model */
   currentModel: string;
   /** Available model list */

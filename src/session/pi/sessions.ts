@@ -224,6 +224,8 @@ interface PiScanResult {
   usage: AgentSessionUsage | undefined;
   /** Last real user text input (skill-injection compressed), or undefined. */
   displayTitle: string | undefined;
+  /** 扫描失败原因（文件打不开）；undefined = 读取成功。 */
+  error?: string;
 }
 
 /**
@@ -248,7 +250,7 @@ function piScalarScan(filePath: string): PiScanResult {
   let tailOffset = -1;
   let lastUserText: string | undefined;
 
-  scanJsonlOnce(filePath, (rawObj, line, offset) => {
+  const scanned = scanJsonlOnce(filePath, (rawObj, line, offset) => {
     const obj = rawObj as PiJsonlEntry;
 
     if (obj.type === 'message') {
@@ -294,6 +296,7 @@ function piScalarScan(filePath: string): PiScanResult {
     // the consumer truncates). Normalization collapses the skill-injection
     // newlines so the title stays on one line.
     displayTitle: lastUserText ? lastUserText.replace(/\s+/g, ' ').trim() : undefined,
+    ...(scanned ? {} : { error: `读取会话文件失败: ${filePath}` }),
   };
 }
 
@@ -446,6 +449,7 @@ export class PiSessionReader implements AgentSessionReader {
     // CodexSessionReader's slice(-maxEvents), so auto-resume cards don't
     // load the entire session).
     const scan = piScalarScan(filePath);
+    if (scan.error) return { events: [], error: scan.error };
     const events = scanTailEvents(filePath, scan.tailOffset, mapPiTailLine, opts?.maxEvents);
 
     return {

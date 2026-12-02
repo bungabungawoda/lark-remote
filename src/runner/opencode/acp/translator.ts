@@ -27,11 +27,9 @@
  *   session/request_permission     → approval_requested (optionId echo)
  */
 
-import type { AgentEvent, ApprovalView, UserQuestion } from '../../types.js';
+import type { AgentEvent, ApprovalView } from '../../types.js';
 import type {
   ElicitationCreateParams,
-  ElicitationEnumOption,
-  ElicitationPropertySchema,
   RequestPermissionParams,
   ToolCallUpdateEvent,
 } from '../../common/acp/protocol-types.js';
@@ -43,6 +41,7 @@ import { getLogger } from '../../../logger/index.js';
 import {
   acpStringify,
   BaseAcpTranslator,
+  questionFromDescription,
   type AcpTranslatorEvent,
 } from '../../common/acp/base-translator.js';
 
@@ -190,23 +189,11 @@ export class OpencodeAcpTranslator extends BaseAcpTranslator {
     requestId: number | string,
     params: ElicitationCreateParams,
   ): AcpTranslatorEvent[] {
-    return this.buildElicitationQuestionEvent(requestId, params, opencodeQuestionFromProperty);
+    return this.buildElicitationQuestionEvent(requestId, params, (prop) =>
+      this.elicitationPropertyToQuestion(prop, {
+        question: questionFromDescription,
+        optionDescriptions: true,
+      }),
+    );
   }
-}
-
-function opencodeQuestionFromProperty(prop: ElicitationPropertySchema): UserQuestion | null {
-  const title = prop.title?.trim();
-  if (!title) return null;
-  const multiSelect = prop.type === 'array';
-  const rawOptions = multiSelect ? prop.items?.anyOf : prop.oneOf;
-  const options = (rawOptions ?? [])
-    .filter((opt): opt is ElicitationEnumOption => typeof opt?.const === 'string')
-    .map((opt) => ({
-      label: opt.title?.trim() || opt.const,
-      ...(opt.description ? { description: opt.description } : {}),
-    }));
-  if (options.length === 0) return null;
-  const firstLine = prop.description?.split('\n')[0]?.trim();
-  const question = firstLine && firstLine !== title ? firstLine : title;
-  return { question, header: title, multiSelect, isOther: false, options };
 }

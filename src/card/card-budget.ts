@@ -89,17 +89,24 @@ export const MAX_CARD_COMPONENTS = FEISHU_MAX_CARD_COMPONENTS - 10; // 实测 20
  * `behaviors`/`value` 也不计入。用它做预算才既不误伤能发出去的卡片，也不放过
  * 真正超限的卡片。
  */
-export function countCardElements(card: unknown): number {
-  let total = 0;
+interface CardCounts {
+  elements: number;
+  components: number;
+}
+
+/** 单次遍历同时统计 elements 成员数与带 tag 组件数（两个预算共用一棵树）。 */
+function countCardTree(card: unknown): CardCounts {
+  const counts: CardCounts = { elements: 0, components: 0 };
   const walk = (value: unknown): void => {
     if (Array.isArray(value)) {
       for (const item of value) walk(item);
       return;
     }
     if (!value || typeof value !== 'object') return;
+    if (typeof (value as { tag?: unknown }).tag === 'string') counts.components++;
     const rec = value as { elements?: unknown; columns?: unknown };
     if (Array.isArray(rec.elements)) {
-      total += rec.elements.length;
+      counts.elements += rec.elements.length;
       walk(rec.elements);
     }
     if (Array.isArray(rec.columns)) {
@@ -113,7 +120,11 @@ export function countCardElements(card: unknown): number {
     }
   };
   walk(card);
-  return total;
+  return counts;
+}
+
+export function countCardElements(card: unknown): number {
+  return countCardTree(card).elements;
 }
 
 /**
@@ -124,18 +135,7 @@ export function countCardElements(card: unknown): number {
  * 与 `select` 密集卡片的低估（见 `FEISHU_MAX_CARD_COMPONENTS` 的实测表）。
  */
 export function countCardComponents(card: unknown): number {
-  let total = 0;
-  const walk = (value: unknown): void => {
-    if (Array.isArray(value)) {
-      for (const item of value) walk(item);
-      return;
-    }
-    if (!value || typeof value !== 'object') return;
-    if (typeof (value as { tag?: unknown }).tag === 'string') total++;
-    for (const child of Object.values(value as Record<string, unknown>)) walk(child);
-  };
-  walk(card);
-  return total;
+  return countCardTree(card).components;
 }
 
 interface CardBudgetOptions {
@@ -200,18 +200,14 @@ export function enforceCardBudget(
   const cardStr = JSON.stringify(card);
   const bytesBefore = Buffer.byteLength(cardStr, 'utf8');
   const parsed = JSON.parse(cardStr) as CardNode;
-  const elementsBefore = countCardElements(parsed);
-  const componentsBefore = countCardComponents(parsed);
+  const countsBefore = countCardTree(parsed);
   const droppedTables = capCardMarkdownTables(parsed, FEISHU_MAX_TABLES);
   if (droppedTables > 0) {
     const fixedStr = JSON.stringify(parsed);
+    const fixedCounts = countCardTree(parsed);
     // table 截断后可能仍超预算（字节、元素总数或组件总数），继续走后续阶段
     if (
-      fitsBudget(
-        Buffer.byteLength(fixedStr, 'utf8'),
-        countCardElements(parsed),
-        countCardComponents(parsed),
-      )
+      fitsBudget(Buffer.byteLength(fixedStr, 'utf8'), fixedCounts.elements, fixedCounts.components)
     ) {
       return {
         card: parsed,
@@ -224,14 +220,14 @@ export function enforceCardBudget(
     return enforceElementBudget(parsed, opts, bytesBefore);
   }
 
-  if (fitsBudget(bytesBefore, elementsBefore, componentsBefore)) {
+  if (fitsBudget(bytesBefore, countsBefore.elements, countsBefore.components)) {
     return { card, wasTruncated: false, bytesBefore, bytesAfter: bytesBefore };
   }
 
   // 元素总数或组件总数超限：table 与字节可能都正常，必须先按数量裁剪。
   if (
     bytesBefore <= CARD_BUDGET_BYTES &&
-    (elementsBefore > MAX_CARD_ELEMENTS || componentsBefore > MAX_CARD_COMPONENTS)
+    (countsBefore.elements > MAX_CARD_ELEMENTS || countsBefore.components > MAX_CARD_COMPONENTS)
   ) {
     return enforceElementBudget(parsed, opts, bytesBefore);
   }
@@ -249,18 +245,18 @@ function fitsBudget(bytes: number, elements: number, components: number): boolea
 
 /** 已序列化卡片是否同时满足飞书的字节、元素、组件三轴预算。 */
 export function fitsCardBudget(card: unknown): boolean {
+  const counts = countCardTree(card);
   return fitsBudget(
     Buffer.byteLength(JSON.stringify(card), 'utf8'),
-    countCardElements(card),
-    countCardComponents(card),
+    counts.elements,
+    counts.components,
   );
 }
 
 /** 元素总数或组件总数是否超预算。 */
 function cardQuantityExceeded(card: CardNode): boolean {
-  return (
-    countCardElements(card) > MAX_CARD_ELEMENTS || countCardComponents(card) > MAX_CARD_COMPONENTS
-  );
+  const counts = countCardTree(card);
+  return counts.elements > MAX_CARD_ELEMENTS || counts.components > MAX_CARD_COMPONENTS;
 }
 
 /**
@@ -342,10 +338,8 @@ type BudgetResult = {
 /**
  * 字节预算降级各阶段共享的可变状态。
  *
- * 原实现把这些状态（reasons / omitted / modifications / ...）连同 size /
- * done / dropOldestPanels / elementsWithinBudgetWithHint 四个箭头闭包一起塞在
- * `enforceByteBudget` 内部——crapper 把闭包里的决策点也算进外层函数（CC 37）。
- * 现在状态显式装进 ctx，闭包全部抽成模块顶层命名函数，外层只做线性编排。
+ * 降级阶段与判定各自需要读写同一批计数；显式装进 ctx 后，各阶段是模块顶层
+ * 命名函数，外层 `enforceByteBudget` 只做线性编排，不持有分支决策。
  */
 interface ByteBudgetContext {
   truncated: CardNode;
@@ -420,9 +414,10 @@ function elementBudgetExceeded(ctx: ByteBudgetContext): boolean {
   const hasHint = ctx.omitted > 0 || ctx.optionsTrimmed > 0;
   const hintElements = hasHint ? 1 : 0;
   const hintComponents = hasHint ? 2 : 0;
+  const counts = countCardTree(ctx.truncated);
   return (
-    countCardElements(ctx.truncated) + hintElements > MAX_CARD_ELEMENTS ||
-    countCardComponents(ctx.truncated) + hintComponents > MAX_CARD_COMPONENTS
+    counts.elements + hintElements > MAX_CARD_ELEMENTS ||
+    counts.components + hintComponents > MAX_CARD_COMPONENTS
   );
 }
 

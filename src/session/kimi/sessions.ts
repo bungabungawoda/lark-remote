@@ -755,7 +755,7 @@ export class KimiSessionReader implements AgentSessionReader {
       };
     } catch (error) {
       getLogger().error(`[kimi-session-reader] readSessionContent error: ${error}`);
-      return { events: [] };
+      return { events: [], error: `kimi 会话读取失败: ${(error as Error).message}` };
     }
   }
 

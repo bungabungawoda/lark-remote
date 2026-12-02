@@ -75,8 +75,6 @@ export interface CardActionPayload {
   selected?: boolean;
   /** Claude AskUserQuestion 问题索引（approval.answer / approval.answerSubmit）。 */
   questionIndex?: number;
-  /** 多选组件（multi_select_static 等）回传的选中值数组（预留公共层能力）。 */
-  options?: string[];
 }
 
 /**
@@ -173,7 +171,7 @@ export interface ConfigSwitchResult {
   sessionId?: string;
 }
 
-export interface DefaultAgentSwitchOutcome {
+interface DefaultAgentSwitchOutcome {
   notice: string | undefined;
   newAgent: AgentKind | undefined;
   sessionId: string | undefined;
@@ -184,7 +182,7 @@ export interface DefaultAgentSwitchOutcome {
  * 从哪儿开新对话」类回执（/new 与 agent 切换的清空分支）共用此格式，避免
  * 两处各写一份文案后漂移。
  */
-export function workspaceLine(sessionStore: SessionStore, userId: string): string {
+function workspaceLine(sessionStore: SessionStore, userId: string): string {
   // 空串同样是「未设置」：SessionStore 为任何写过的用户建条目，cwd 缺省是 ''，
   // 只判 undefined 会把 `📁 ` 发到用户面前。
   const cwd = sessionStore.getCwd(userId);
@@ -235,7 +233,7 @@ export const CONFIG_SWITCH_NOTICE_BUDGET_MS = 1_200;
  */
 export const CONFIG_EXIT_FLUSH_BUDGET_MS = 800;
 
-export const APPROVAL_AGENT_KINDS: string[] = ['codex', 'kimi', 'opencode'];
+const APPROVAL_AGENT_KINDS: string[] = ['codex', 'kimi', 'opencode'];
 
 /**
  * 校验并发送本地文件到飞书（≤30MB）。成功返回 null（文件已发出），失败返回
@@ -277,7 +275,7 @@ export async function deliverFileToFeishu(
  * approval 热推），每加一个 agent 都得记得改两遍，与 AGENT_KINDS 名单漂移是
  * 同一种事故，这里收成一处。
  */
-export function touchesAgentConfig(keys: readonly string[], kind: string): boolean {
+function touchesAgentConfig(keys: readonly string[], kind: string): boolean {
   return keys.some(
     (k) =>
       k === `agents.${kind}` ||
@@ -287,19 +285,21 @@ export function touchesAgentConfig(keys: readonly string[], kind: string): boole
   );
 }
 
+function anyAgentChanged(
+  changedKeys: readonly string[],
+  kinds: readonly string[],
+  extraKeys: readonly string[] = [],
+): boolean {
+  if (extraKeys.some((key) => changedKeys.includes(key))) return true;
+  return kinds.some((kind) => touchesAgentConfig(changedKeys, kind));
+}
+
 export function computeHasAgentConfigChange(changedKeys: string[]): boolean {
-  if (changedKeys.includes('defaultAgent')) return true;
-  for (const kind of AGENT_KINDS) {
-    if (touchesAgentConfig(changedKeys, kind)) return true;
-  }
-  return false;
+  return anyAgentChanged(changedKeys, AGENT_KINDS, ['defaultAgent']);
 }
 
 export function computeHasApprovalConfigChange(changedKeys: string[]): boolean {
-  for (const kind of APPROVAL_AGENT_KINDS) {
-    if (touchesAgentConfig(changedKeys, kind)) return true;
-  }
-  return changedKeys.includes('agents.dsh.permissionPreset');
+  return anyAgentChanged(changedKeys, APPROVAL_AGENT_KINDS, ['agents.dsh.permissionPreset']);
 }
 
 /**

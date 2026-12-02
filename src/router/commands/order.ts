@@ -20,7 +20,7 @@ const ORDER_USAGE_TEXT =
 const ORDER_ALIAS_USAGE_TEXT =
   '用法: /order alias [add <orderId|序号> <别名名> | rm <orderId|序号> | list]';
 
-// ── 模块级命名原语（crapper 把函数内部闭包/三元的决策点也算进外层）──────────
+// ── 模块级命名原语：行/按钮构造显式传参，命令函数只做编排 ──────────────────
 
 /** 单行指令的 3 个元素（div + column_set + 行间 hr）。 */
 function orderRowElements(order: OrderEntry, safeOffset: number, isLast: boolean): object[] {
@@ -280,7 +280,7 @@ function orderEdit(
   }
 }
 
-/** 子命令 → handler。未知 sub 回退到长用法文案（与拆分前一致）。 */
+/** 子命令 → handler。未知 sub 回退到长用法文案。 */
 const ORDER_SUB_HANDLERS = new Map<string, OrderSubHandler>([
   ['list', orderList],
   ['alias', orderAlias],

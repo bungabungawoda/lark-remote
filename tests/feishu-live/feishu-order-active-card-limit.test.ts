@@ -1,19 +1,14 @@
 /**
  * 飞书 API 集成测试 - /order /active 卡片元素上限（ErrCode 11310）
  *
- * 背景：
- * - /order 每行 2 个元素（div + column_set，行间 hr），ORDER_PAGE_SIZE=20 时
- *   21+ 条指令第 1 页 = 20 行 + 分页栏 = 61 个 body 元素 → 11310。
- *   修复后每页 15 行 = 46 个元素。
- * - /active 每行 4 个元素（div + div + button + hr），每页最多 20 行，
- *   满页（含两个分组头 + 分页栏）= 84 个顶层元素，实测不超限；本文件锁定
- *   该结论，防止未来行结构膨胀回归。
+ * 背景：卡片顶层元素超过飞书上限（ErrCode 11310）时整卡发送失败。本文件用
+ * 真实构建器生成分页卡，锁定「最坏一页仍可发送」这一结论，防止行结构膨胀回归。
+ * 元素数直接读构建器产物，不再手抄一份结构副本。
  *
  * 验收标准：
- * 1. /order 旧结构（21 条，20/页）→ 11310（复现）
- * 2. /order 新结构（21 条，15/页）第 1、2 页 → 发送成功
- * 3. /active 最坏情况（15 agent + 20 bash，第 1 页混合 20 行）→ 发送成功
- * 4. /active 中间页（40 agent + 40 bash，offset=20）→ 发送成功
+ * 1. /order 21 条第 1、2 页 → 发送成功
+ * 2. /active 最坏情况（15 agent + 20 bash，第 1 页混合 20 行）→ 发送成功
+ * 3. /active 中间页（40 agent + 40 bash，offset=20）→ 发送成功
  *
  * 运行方式（真实飞书 API，默认不跑）：
  *   FEISHU_LIVE_TEST=1 bun run test:live
@@ -26,6 +21,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { FeishuConnector } from '../../src/connector/index.js';
 import { loadConfig } from '../../src/config/index.js';
+import { buildOrderCommand } from '../../src/router/commands/order.js';
+import { buildActiveCardFromMemory } from '../../src/router/actions/command-actions.js';
 import {
   TEST_CONFIG_DIR,
   configPath,
@@ -37,217 +34,48 @@ import {
 let connector: FeishuConnector;
 let testChatId: string;
 
-function wrap(elements: object[]) {
-  return {
-    schema: '2.0',
-    config: { wide_screen_mode: true },
-    header: { title: { tag: 'plain_text', content: 'probe' } },
-    body: { elements },
-  };
+/** 走真实 /order 构建器，元素数与线上结构同源（ORDER_PAGE_SIZE=8）。 */
+function buildOrderCard(n: number, offset: number) {
+  const orders = Array.from({ length: n }, (_, i) => ({
+    id: `id-${i}`,
+    text: `order-${i}`,
+    createdAt: '2026-01-01T00:00:00.000Z',
+  }));
+  const result = buildOrderCommand(['list'], { userId: 'u', chatId: 'c', messageId: 'm' }, offset, {
+    reload: () => {},
+    list: () => orders,
+    save: () => {},
+    updateText: () => {},
+    setAlias: () => {},
+    resolveTarget: (target) => orders.find((o) => o.id === target),
+  });
+  if (!result.card) throw new Error('/order list 未返回卡片');
+  return result.card;
 }
 
-/** 与 CommandRouter.cmdOrder 完全一致的结构（修复后 ORDER_PAGE_SIZE=15）。 */
-function buildOrderCard(n: number, offset: number, pageSize: number) {
-  const orders = Array.from({ length: n }, (_, i) => `order-${i}`);
-  const totalPages = Math.max(1, Math.ceil(n / pageSize));
-  const maxOffset = Math.max(0, (totalPages - 1) * pageSize);
-  const safeOffset = Math.min(Math.max(offset, 0), maxOffset);
-  const currentPage = Math.floor(safeOffset / pageSize) + 1;
-  const page = orders.slice(safeOffset, safeOffset + pageSize);
-  const elements: object[] = [];
-  for (let i = 0; i < page.length; i++) {
-    elements.push({ tag: 'div', text: { tag: 'lark_md', content: page[i] } });
-    elements.push({
-      tag: 'column_set',
-      columns: [
-        {
-          tag: 'column',
-          width: 'auto',
-          elements: [
-            {
-              tag: 'button',
-              text: { tag: 'plain_text', content: '▶ 执行' },
-              type: 'primary',
-              size: 'small',
-              behaviors: [{ type: 'callback', value: { cmd: 'order.exec', orderId: `id-${i}` } }],
-            },
-          ],
-        },
-        {
-          tag: 'column',
-          width: 'auto',
-          elements: [
-            {
-              tag: 'button',
-              text: { tag: 'plain_text', content: '删除' },
-              type: 'danger',
-              size: 'small',
-              behaviors: [
-                {
-                  type: 'callback',
-                  value: { cmd: 'order.delete', orderId: `id-${i}`, offset: safeOffset },
-                },
-              ],
-            },
-          ],
-        },
-      ],
-    });
-    if (i < page.length - 1) elements.push({ tag: 'hr' });
-  }
-  if (n > pageSize) {
-    const hasPrev = safeOffset > 0;
-    const hasNext = safeOffset + pageSize < n;
-    const columns: object[] = [];
-    if (hasPrev) {
-      columns.push({
-        tag: 'column',
-        width: 'auto',
-        vertical_align: 'center',
-        elements: [
-          {
-            tag: 'button',
-            text: { tag: 'plain_text', content: '⬅ 上一页' },
-            type: 'default',
-            size: 'small',
-            behaviors: [
-              { type: 'callback', value: { cmd: 'order.page', offset: safeOffset - pageSize } },
-            ],
-          },
-        ],
-      });
-    }
-    columns.push({
-      tag: 'column',
-      width: 'weighted',
-      weight: 1,
-      vertical_align: 'center',
-      elements: [
-        {
-          tag: 'div',
-          text: {
-            tag: 'lark_md',
-            content: `**第 ${currentPage}/${totalPages} 页**（共 ${n} 条）`,
-          },
-        },
-      ],
-    });
-    if (hasNext) {
-      columns.push({
-        tag: 'column',
-        width: 'auto',
-        vertical_align: 'center',
-        elements: [
-          {
-            tag: 'button',
-            text: { tag: 'plain_text', content: '下一页 ➡' },
-            type: 'default',
-            size: 'small',
-            behaviors: [
-              { type: 'callback', value: { cmd: 'order.page', offset: safeOffset + pageSize } },
-            ],
-          },
-        ],
-      });
-    }
-    elements.push({ tag: 'hr' });
-    elements.push({ tag: 'column_set', columns });
-  }
-  return wrap(elements);
-}
-
-/** 与 CommandRouter.buildActiveCardFromMemory 完全一致的结构（ACTIVE_PAGE_SIZE=20）。 */
-function buildActiveCard(agentRuns: number, bashRuns: number, offset: number, pageSize: number) {
-  const totalCount = agentRuns + bashRuns;
-  const safeOffset = Math.max(0, Math.min(offset, Math.max(0, totalCount - 1)));
-  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
-  const currentPage = Math.floor(safeOffset / pageSize) + 1;
-  const elements: object[] = [];
-  if (totalPages > 1) {
-    elements.push({
-      tag: 'div',
-      text: {
-        tag: 'lark_md',
-        content: `**第 ${currentPage}/${totalPages} 页** （共 ${totalCount} 项）`,
-      },
-    });
-  }
-  let remaining = pageSize;
-  let skipped = safeOffset;
-  if (agentRuns > 0 && skipped < agentRuns && remaining > 0) {
-    elements.push({ tag: 'div', text: { tag: 'lark_md', content: '## 🤖 Agent 任务' } });
-    const start = skipped;
-    const end = Math.min(start + remaining, agentRuns);
-    for (let i = start; i < end; i++) {
-      elements.push({ tag: 'div', text: { tag: 'lark_md', content: `**📂 project-${i}**` } });
-      elements.push({
-        tag: 'div',
-        text: { tag: 'lark_md', content: `> session: sess-${i}...  \n> 状态: 运行中` },
-      });
-      elements.push({
-        tag: 'button',
-        text: { tag: 'plain_text', content: '⏹ 停止' },
-        type: 'danger',
-        size: 'small',
-        behaviors: [{ type: 'callback', value: { cmd: 'stop', runId: `run-${i}` } }],
-      });
-      elements.push({ tag: 'hr' });
-    }
-    remaining -= end - start;
-    skipped = 0;
-  } else {
-    skipped -= agentRuns;
-  }
-  if (bashRuns > 0 && skipped < bashRuns && remaining > 0) {
-    elements.push({ tag: 'div', text: { tag: 'lark_md', content: '## 💻 Bash 命令' } });
-    const start = skipped;
-    const end = Math.min(start + remaining, bashRuns);
-    for (let i = start; i < end; i++) {
-      elements.push({ tag: 'div', text: { tag: 'lark_md', content: `**\`echo ${i}\`**` } });
-      elements.push({
-        tag: 'div',
-        text: { tag: 'lark_md', content: `> 目录: /home/user/project-${i}  \n> 状态: 运行中` },
-      });
-      elements.push({
-        tag: 'button',
-        text: { tag: 'plain_text', content: '⏹ 停止' },
-        type: 'danger',
-        size: 'small',
-        behaviors: [{ type: 'callback', value: { cmd: 'stop', runId: `bash-${i}` } }],
-      });
-      elements.push({ tag: 'hr' });
-    }
-  }
-  if (totalPages > 1) {
-    const buttons: object[] = [];
-    if (currentPage > 1) {
-      buttons.push({
-        tag: 'button',
-        text: { tag: 'plain_text', content: '◀ 上一页' },
-        type: 'default',
-        size: 'small',
-        behaviors: [
-          { type: 'callback', value: { cmd: 'active.page', offset: (currentPage - 2) * pageSize } },
-        ],
-      });
-    }
-    if (currentPage < totalPages) {
-      buttons.push({
-        tag: 'button',
-        text: { tag: 'plain_text', content: '下一页 ▶' },
-        type: 'primary',
-        size: 'small',
-        behaviors: [
-          { type: 'callback', value: { cmd: 'active.page', offset: currentPage * pageSize } },
-        ],
-      });
-    }
-    elements.push({
-      tag: 'column_set',
-      columns: buttons.map((btn) => ({ tag: 'column', width: 'auto', elements: [btn] })),
-    });
-  }
-  return wrap(elements);
+/** 走真实 /active 构建器，元素数与线上结构同源（ACTIVE_PAGE_SIZE=20）。 */
+function buildActiveCard(agentRuns: number, bashRuns: number, offset: number) {
+  const result = buildActiveCardFromMemory(
+    Array.from({ length: agentRuns }, (_, i) => ({
+      runId: `run-${i}`,
+      sessionId: `sess-${i}`,
+      cwd: `/home/user/project-${i}`,
+      userId: 'u',
+      chatId: 'c',
+      terminal: 'running',
+    })),
+    Array.from({ length: bashRuns }, (_, i) => ({
+      runId: `bash-${i}`,
+      cwd: `/home/user/project-${i}`,
+      userId: 'u',
+      chatId: 'c',
+      terminal: 'running',
+      command: `echo ${i}`,
+    })),
+    offset,
+  );
+  if (!result.card) throw new Error('/active 未返回卡片');
+  return result.card;
 }
 
 describeLive('飞书 API 集成测试 - /order /active 卡片元素上限（11310）', () => {
@@ -270,41 +98,21 @@ describeLive('飞书 API 集成测试 - /order /active 卡片元素上限（1131
     if (connector) await connector.disconnect();
   });
 
-  it('/order 旧结构（21 条，20/页）应触发 11310', async () => {
+  it('/order 21 条第 1、2 页均应发送成功', async () => {
     if (skipIfNoConfig() || !connector || !testChatId) {
       console.log('⚠️ 跳过：connector 或 chatId 不可用');
       return;
     }
-    const card = buildOrderCard(21, 0, 20);
-    // 20 行 + 分页栏 = 61 个 body 元素
-    expect((card.body.elements as object[]).length).toBe(61);
-    logCardMetrics('order-old-20rows', card);
-    await expect(connector.sendWithRetry(testChatId, { card })).rejects.toMatchObject({
-      cause: expect.objectContaining({
-        response: expect.objectContaining({
-          data: expect.objectContaining({
-            msg: expect.stringContaining('11310'),
-          }),
-        }),
-      }),
-    });
-  });
-
-  it('/order 新结构（21 条，15/页）第 1、2 页均应发送成功', async () => {
-    if (skipIfNoConfig() || !connector || !testChatId) {
-      console.log('⚠️ 跳过：connector 或 chatId 不可用');
-      return;
-    }
-    const page1 = buildOrderCard(21, 0, 15);
-    // 15 行 + 分页栏 = 46 个 body 元素
-    expect((page1.body.elements as object[]).length).toBe(46);
+    const page1 = buildOrderCard(21, 0);
+    // 8 行 + 分页栏 = 26 个 body 元素
+    expect((page1.body.elements as object[]).length).toBe(26);
     const id1 = await connector.sendWithRetry(testChatId, { card: page1 });
     expect(typeof id1).toBe('string');
     expect(id1.length).toBeGreaterThan(0);
 
-    const page2 = buildOrderCard(21, 15, 15);
-    logCardMetrics('order-paged-15rows-p1', page1);
-    logCardMetrics('order-paged-15rows-p2', page2);
+    const page2 = buildOrderCard(21, 8);
+    logCardMetrics('order-paged-8rows-p1', page1);
+    logCardMetrics('order-paged-8rows-p2', page2);
     const id2 = await connector.sendWithRetry(testChatId, { card: page2 });
     expect(typeof id2).toBe('string');
     expect(id2.length).toBeGreaterThan(0);
@@ -315,8 +123,8 @@ describeLive('飞书 API 集成测试 - /order /active 卡片元素上限（1131
       console.log('⚠️ 跳过：connector 或 chatId 不可用');
       return;
     }
-    const card = buildActiveCard(15, 20, 0, 20);
-    // 页信息 1 + Agent 头 1 + 15*4 + Bash 头 1 + 5*4 + 分页栏 1 = 84 顶层元素
+    const card = buildActiveCard(15, 20, 0);
+    // Agent 头 1 + 15*4 + Bash 头 1 + 5*4 + 分页栏 1 = 84 顶层元素
     expect((card.body.elements as object[]).length).toBe(84);
     logCardMetrics('active-worst', card);
     const id = await connector.sendWithRetry(testChatId, { card });
@@ -329,7 +137,7 @@ describeLive('飞书 API 集成测试 - /order /active 卡片元素上限（1131
       console.log('⚠️ 跳过：connector 或 chatId 不可用');
       return;
     }
-    const card = buildActiveCard(40, 40, 20, 20);
+    const card = buildActiveCard(40, 40, 20);
     const id = await connector.sendWithRetry(testChatId, { card });
     expect(typeof id).toBe('string');
     expect(id.length).toBeGreaterThan(0);
