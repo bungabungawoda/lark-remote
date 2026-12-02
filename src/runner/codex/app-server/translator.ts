@@ -872,7 +872,6 @@ export class CodexAppServerTranslator {
       {
         type: 'notice',
         level: 'warn',
-        code: params.code,
         text: params.message,
         timestamp: this.now(),
       },
@@ -888,7 +887,7 @@ export class CodexAppServerTranslator {
         type: 'notice',
         level: 'warn',
         code: 'model/rerouted',
-        text: `模型已切换为 ${params.model}${params.reason ? `：${params.reason}` : ''}`,
+        text: `模型已从 ${params.fromModel} 切换为 ${params.toModel}${params.reason ? `：${params.reason}` : ''}`,
         timestamp: this.now(),
       },
     ];
@@ -901,7 +900,11 @@ export class CodexAppServerTranslator {
   private handleTurnPlanUpdated(params: TurnPlanUpdatedNotification['params']): AgentEvent[] {
     // 图标表 + status 归一与 ACP handlePlan 共用 renderPlanMarkdown
     // （未知/缺省 status 一律按 pending，防 wire 枚举漂移）。
-    return [{ type: 'plan', plan: renderPlanMarkdown(params.plan), timestamp: this.now() }];
+    const plan = params.plan.map((entry) => ({
+      title: entry.step,
+      status: entry.status === 'inProgress' ? 'in_progress' : entry.status,
+    }));
+    return [{ type: 'plan', plan: renderPlanMarkdown(plan), timestamp: this.now() }];
   }
 
   private handleError(params: ErrorNotification['params']): AgentEvent[] {

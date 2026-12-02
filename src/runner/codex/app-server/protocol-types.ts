@@ -59,8 +59,8 @@ export interface InitializeResult {
 
 export type SandboxMode = 'read-only' | 'workspace-write' | 'danger-full-access';
 
-/** Response-side sandbox policy object (the request side uses `SandboxMode`
- *  strings; the response reports the active policy as a structured object). */
+/** Structured sandbox policy used by turn/settings updates and responses.
+ *  `thread/start` and `thread/resume` still use `SandboxMode` strings. */
 export interface SandboxPolicy {
   type: 'dangerFullAccess' | 'readOnly' | 'externalSandbox' | 'workspaceWrite';
   networkAccess?: boolean;
@@ -77,8 +77,8 @@ export type AskForApproval =
         mcp_elicitations: boolean;
         rules: boolean;
         sandbox_approval: boolean;
-        request_permissions?: boolean;
-        skill_approval?: boolean;
+        request_permissions: boolean;
+        skill_approval: boolean;
       };
     };
 
@@ -181,7 +181,7 @@ export interface TurnStartParams {
   effort?: string | null;
   cwd?: string | null;
   approvalPolicy?: AskForApproval;
-  sandboxPolicy?: SandboxMode;
+  sandboxPolicy?: SandboxPolicy | null;
 }
 
 export interface TurnStartResponse {
@@ -316,11 +316,9 @@ export type ThreadItem =
   | { type: 'contextCompaction'; id: string; [key: string]: unknown }
   | { type: string; id: string; [key: string]: unknown };
 
-export interface PlanStep {
-  id?: string;
-  title: string;
-  subtitle?: string;
-  status?: 'pending' | 'in_progress' | 'completed' | 'error';
+export interface TurnPlanStep {
+  step: string;
+  status: 'pending' | 'inProgress' | 'completed';
 }
 
 // =============================================================================
@@ -488,11 +486,9 @@ export interface ErrorNotification {
 export interface WarningNotification {
   method: 'warning';
   params: {
-    threadId?: string;
-    turnId?: string;
-    code: string;
+    /** Optional thread target when the warning applies to a specific thread. */
+    threadId: string | null;
     message: string;
-    timestamp?: string;
   };
 }
 
@@ -500,16 +496,21 @@ export interface ModelReroutedNotification {
   method: 'model/rerouted';
   params: {
     threadId: string;
-    turnId?: string;
-    model: string;
-    reason?: string;
-    timestamp?: string;
+    turnId: string;
+    fromModel: string;
+    toModel: string;
+    reason: 'highRiskCyberActivity';
   };
 }
 
 export interface TurnPlanUpdatedNotification {
   method: 'turn/plan/updated';
-  params: { threadId: string; turnId?: string; plan: PlanStep[] };
+  params: {
+    threadId: string;
+    turnId: string;
+    explanation: string | null;
+    plan: TurnPlanStep[];
+  };
 }
 
 // =============================================================================
@@ -622,6 +623,7 @@ export interface ToolRequestUserInputQuestion {
   header: string;
   question: string;
   isOther: boolean;
+  isSecret: boolean;
   options: ToolRequestUserInputOption[] | null;
 }
 
@@ -630,7 +632,9 @@ export interface ToolRequestUserInputParams {
   turnId: string;
   itemId: string;
   questions: ToolRequestUserInputQuestion[];
-  autoResolutionMs?: number | null;
+  isBlocking: boolean;
+  /** @deprecated Use `isBlocking` to decide whether the request should block. */
+  autoResolutionMs: number | null;
 }
 
 /** Unsupported / ignored server request methods. */
@@ -639,7 +643,6 @@ export const UNSUPPORTED_SERVER_REQUEST_METHODS = new Set<string>([
   'item/tool/call',
   'account/chatgptAuthTokens/refresh',
   'attestation/generate',
-  'currentTime/read',
   'applyPatchApproval',
   'execCommandApproval',
 ]);

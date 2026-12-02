@@ -58,8 +58,8 @@ describe('protocol-types', () => {
       expect(UNSUPPORTED_SERVER_REQUEST_METHODS.has('mcpServer/elicitation/request')).toBe(true);
       expect(UNSUPPORTED_SERVER_REQUEST_METHODS.has('execCommandApproval')).toBe(true);
       // 真实协议（v2 schema）的 server-request 全集里的其余方法必须显式归类，
-      // 不能靠 default 兜底（currentTime/read 曾缺失）。
-      expect(UNSUPPORTED_SERVER_REQUEST_METHODS.has('currentTime/read')).toBe(true);
+      // 不能靠 default 兜底。
+      expect(UNSUPPORTED_SERVER_REQUEST_METHODS.has('applyPatchApproval')).toBe(true);
     });
 
     it('does not contain supported methods', () => {
@@ -71,6 +71,8 @@ describe('protocol-types', () => {
         false,
       );
       expect(UNSUPPORTED_SERVER_REQUEST_METHODS.has('item/tool/requestUserInput')).toBe(false);
+      // 0.173 已从 ServerRequest 中移除。
+      expect(UNSUPPORTED_SERVER_REQUEST_METHODS.has('currentTime/read')).toBe(false);
     });
   });
 });

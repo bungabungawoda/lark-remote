@@ -861,8 +861,8 @@ describe('Codex App Server Runner', () => {
       it('warning notification produces a notice event', () => {
         const translator = new CodexAppServerTranslator();
         const events = translator.handleNotification('warning', {
-          code: 'rate_limit',
           message: 'placeholder',
+          threadId: null,
         });
         expect(events).toHaveLength(1);
         const notice = events[0] as {
@@ -873,7 +873,7 @@ describe('Codex App Server Runner', () => {
         };
         expect(notice.type).toBe('notice');
         expect(notice.level).toBe('warn');
-        expect(notice.code).toBe('rate_limit');
+        expect(notice.code).toBeUndefined();
         expect(notice.text).toBe('placeholder');
       });
 
@@ -881,25 +881,30 @@ describe('Codex App Server Runner', () => {
         const translator = new CodexAppServerTranslator();
         const events = translator.handleNotification('model/rerouted', {
           threadId: 'th-aaa-111',
-          model: 'test-model-2',
-          reason: 'placeholder',
+          turnId: 'tn-111',
+          fromModel: 'test-model-1',
+          toModel: 'test-model-2',
+          reason: 'highRiskCyberActivity',
         });
         expect(events).toHaveLength(1);
         const notice = events[0] as { type: string; level: string; code?: string; text: string };
         expect(notice.type).toBe('notice');
         expect(notice.level).toBe('warn');
         expect(notice.code).toBe('model/rerouted');
+        expect(notice.text).toContain('test-model-1');
         expect(notice.text).toContain('test-model-2');
-        expect(notice.text).toContain('placeholder');
+        expect(notice.text).toContain('highRiskCyberActivity');
       });
 
       it('turn/plan/updated notification produces a plan event with status icons', () => {
         const translator = new CodexAppServerTranslator();
         const events = translator.handleNotification('turn/plan/updated', {
           threadId: 'th-aaa-111',
+          turnId: 'tn-111',
+          explanation: null,
           plan: [
-            { title: 'step one', status: 'completed' },
-            { title: 'step two', status: 'in_progress' },
+            { step: 'step one', status: 'completed' },
+            { step: 'step two', status: 'inProgress' },
           ],
         });
         expect(events).toHaveLength(1);
@@ -1250,6 +1255,7 @@ describe('Codex App Server Runner', () => {
               header: 'Setup',
               question: 'Which database?',
               isOther: false,
+              isSecret: false,
               options: [
                 { label: 'PostgreSQL', description: 'Robust' },
                 { label: 'SQLite', description: 'Lightweight' },
@@ -1260,9 +1266,11 @@ describe('Codex App Server Runner', () => {
               header: 'Stack',
               question: 'Pick frameworks',
               isOther: true,
+              isSecret: false,
               options: [{ label: 'React' }, { label: 'Vue' }],
             },
           ],
+          isBlocking: true,
           autoResolutionMs: 120000,
         });
 
@@ -1311,9 +1319,11 @@ describe('Codex App Server Runner', () => {
               header: '',
               question: 'Commit message',
               isOther: false,
+              isSecret: false,
               options: null,
             },
           ],
+          isBlocking: false,
           autoResolutionMs: null,
         });
 

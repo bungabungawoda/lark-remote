@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### 修复
 
+- **Codex 0.173 app-server 兼容**：适配 `warning`（`message` + 可空 `threadId`）、`model/rerouted`（`fromModel` / `toModel`）、`turn/plan/updated`（`step` + `inProgress`）与 `request_user_input`（`isBlocking`、`isSecret`）的 wire 形状。模型重路由不再显示 `undefined`，计划步骤恢复标题与进行中图标；同步 `turn/start.sandboxPolicy` 为结构化策略，并移除已删除的 `currentTime/read` server request 归类
 - **Qoder `idleTtlMinutes` 不生效**：该配置此前没有映射到 ACP 连接空闲回收，设了也不会回收长驻连接；现在按分钟映射到 `idleTtlMs`，与 claude/codex 等 agent 的口径一致
 
 ## [0.7.8] - 2026-11-29

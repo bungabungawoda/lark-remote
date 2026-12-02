@@ -71,7 +71,7 @@ interface CodexAppServerRunnerOptions {
  *
  * codex resolves a turn's provider against the **process-level** default
  * (`~/.codex/config.toml` `model_provider`, or `-c` overrides), not against the
- * per-thread `modelProvider` we pass to `thread/start`. 0.166–0.167 compare the
+ * per-thread `modelProvider` we pass to `thread/start`. 0.166–0.173 compare the
  * two before every input and reject the run with `modelProviderMismatch` when
  * they differ (`check_thread_model_provider_for_input`), so a provider picked
  * in `/config` only works while both sides agree. Pinning the spawn-level
