@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest';
+import os from 'node:os';
+import path from 'node:path';
 import {
   AppConfigSchema,
   type AppConfig,
@@ -26,6 +28,9 @@ import {
   type RunnerFactoryDeps,
 } from './runners.js';
 
+/** 只作断言数据，不落盘；用 os.tmpdir() 保证 win32 上也是合法绝对路径。 */
+const TEST_CONFIG_DIR = path.join(os.tmpdir(), 'lark-remote-wiring-test');
+
 function makeConfig(agents: Record<string, unknown> = {}): AppConfig {
   return AppConfigSchema.parse({
     feishu: { appId: 'test-app', appSecret: 'test-secret' },
@@ -36,7 +41,7 @@ function makeConfig(agents: Record<string, unknown> = {}): AppConfig {
 /** runner 选项映射不碰 reader / daemon 的方法，用空壳即可。 */
 function makeDeps(config: AppConfig, latest: () => AppConfig = () => config): RunnerFactoryDeps {
   return {
-    configDir: '/tmp/lark-remote-wiring-test',
+    configDir: TEST_CONFIG_DIR,
     cliArgs: {},
     latest,
     dshDaemon: {} as DshDaemon,
@@ -133,7 +138,7 @@ describe('runner option mapping', () => {
     const opts = dshRunnerOptions(makeDeps(config));
 
     expect(opts.serviceReadyTimeoutMs).toBe(45_000);
-    expect(opts.inflightPath).toBe('/tmp/lark-remote-wiring-test/dsh-inflight.json');
+    expect(opts.inflightPath).toBe(path.join(TEST_CONFIG_DIR, 'dsh-inflight.json'));
   });
 });
 
