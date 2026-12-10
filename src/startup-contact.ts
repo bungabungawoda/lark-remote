@@ -12,15 +12,7 @@ interface StartupHelloChannel {
   sendWithRetry(to: string, input: { text: string }): Promise<string>;
 }
 
-/**
- * 已解析联系人的读缓存：按 (mtimeMs, size) 指纹复用。
- *
- * getContact 在每条入站消息 / 每个卡片动作的 owner 判定上都会被调用，原先每次
- * 都是 existsSync + readFileSync + JSON.parse。文件由本程序独占写入（save；
- * 外部改动 = 删文件重绑，文档约定需重启），指纹一致时直接返回缓存，把每消息
- * 成本压到一次 statSync。外部改写文件（测试/手工修复）mtime 必然变化，下一次
- * 调用自动重读，语义不变。
- */
+/** 已解析联系人的读缓存：按 (mtimeMs, size) 指纹复用。 */
 interface ContactCache {
   mtimeMs: number;
   size: number;

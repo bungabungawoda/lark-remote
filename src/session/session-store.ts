@@ -4,9 +4,8 @@ import { atomicWriteJson } from '../persistence/atomic-write.js';
 import type { AgentKind } from '../agent-kinds.js';
 
 /**
- * session reader 共用的失败留痕（claude stat / kimi realpath）：ENOENT 是两次
- * 查询之间的正常竞态，静默；其余 errno 必须 debug 留痕，否则「文件不可读」
- * 会被误判成「会话不活跃」。文案由调用方按场景给出，逐字保持。
+ * session reader 共用的失败留痕（claude stat / kimi realpath）：ENOENT 是两次查询之间的正常竞态，静默；其余
+ * errno 必须 debug 留痕，否则「文件不可读」会被误判成「会话不活跃」。
  */
 export function logNonEnoentDebug(err: unknown, message: (errText: string) => string): void {
   if ((err as NodeJS.ErrnoException).code === 'ENOENT') return;
@@ -29,12 +28,7 @@ interface SessionEntry {
 /** 落盘时机：'now' 即时原子写（默认，用户命令路径）；'soon' 走 run 写回去抖窗口。 */
 type PersistTiming = 'now' | 'soon';
 
-/**
- * per-agent 字符串 Map 的字段名：sessions / sessionCwds / previousSessions /
- * arrivalSessions。四类 getter 的方法体原本完全重复，唯一差异就是读/写
- * 哪一个 Map；合并成单一实现后用这个键显式选择，行为（空串归一、agent
- * 隔离、落盘）逐项保持。
- */
+/** per-agent 字符串 Map 的字段名：sessions / sessionCwds / previousSessions / arrivalSessions。 */
 type SessionIdMapKey = 'sessions' | 'sessionCwds' | 'previousSessions' | 'arrivalSessions';
 
 /** 四类 getter 共用的单一实现：entry 缺失 / 空串 → undefined。 */
@@ -66,9 +60,8 @@ function hasRequiredSessionFields(entry: PersistedEntry): boolean {
 }
 
 /**
- * 持久化 record → 内存 Map。两种口径：
- * - keepEmpty=false（sessions/previousSessions/sessionCwds）：只保留 truthy 值；
- * - keepEmpty=true（arrivalSessions）：'' 是显式清空基线，必须跨重启存活。
+ * 持久化 record → 内存 Map。 — 两种口径：- keepEmpty=false（sessions/previousSessions/sessionCwds）：只保留
+ * truthy 值；- keepEmpty=true（arrivalSessions）：'' 是显式清空基线，必须跨重启存活。
  */
 function sessionMapFromRecord(
   record: Record<string, string>,
@@ -128,32 +121,14 @@ function preserveCorruptStore(persistPath: string | undefined, err: unknown): vo
 }
 
 /**
- * Per-user session store. Persists cwd + per-agent sessions to disk so that
- * the last cwd AND the last-used sessionId per agent are restored after
- * a lark-remote restart.
- *
- * Persistence strategy:
- * - Persists `cwd`, `sessions` (per-agent sessionId), `previousSessions`
- *   (parked restore slots for `/config` agent switching), and `arrivalSessions`
- *   (arrival baseline; '' entries are meaningful and must survive restart).
- * - Atomic write (temp + rename) to avoid truncated files on crash
- * - Corrupt files are treated as empty (with a warning)
- *
- * 3: sessions is Map<AgentKind, sessionId> (one session per agent), allowing
- * each agent to maintain its own session context when switching between agents.
+ * Per-user session store. — Persistence strategy: - Persists `cwd`, `sessions` (per-agent sessionId),
+ * `previousSessions` (parked restore slots for `/config` agent switching), and `arrivalSessions` (arrival b…
  */
 export class SessionStore {
   private sessions = new Map<string, SessionEntry>();
   private readonly persistPath?: string;
 
-  /**
-   * 进程内会话代际（防 /new 被在途 run init 写回撤销）：
-   * 每次「用户意图移动 session 指针」+1。system.init 写回通道不 bump。
-   * Bridge 在 run 启动时快照 epoch，init 写回前比较——不一致说明 /new、
-   * /cd、/resume 等在 run 在途时移动了指针，该 run 的写回是 stale 的，丢弃。
-   * 不持久化：重启后无在途 run，stale 写回不可能发生。
-   * 独立 Map 而非 SessionEntry 字段：entry 有 ~10 处整体重构点，字段易漏传。
-   */
+  /** 进程内会话代际（防 /new 被在途 run init 写回撤销）：每次「用户意图移动 session 指针」+1。 */
   private agentEpochs = new Map<string, number>(); // key: userId agent
   private userEpochs = new Map<string, number>(); // key: userId（/cd 跨 agent 清全部）
 
@@ -185,12 +160,7 @@ export class SessionStore {
     if (persistPath) this.load();
   }
 
-  /**
-   * run 生命周期写回（system.init / turn_started / result）的落盘去抖窗口。
-   * 一次 run 至少 3 次写回，每次都是带 fsync 的全量原子写（mkdir+write+fsync+
-   * rename+unlink 六个同步 syscall）；窗口内合并为一次。用户命令（/new、/cd、
-   * /resume、/config 切换）不经过此路径，仍即时落盘。
-   */
+  /** run 生命周期写回（system.init / turn_started / result）的落盘去抖窗口。 */
   private static readonly PERSIST_DEBOUNCE_MS = 1_500;
   private persistTimer: NodeJS.Timeout | undefined;
 
@@ -205,12 +175,7 @@ export class SessionStore {
     this.persistTimer.unref?.();
   }
 
-  /**
-   * 立即落盘尚在去抖窗口内的写回（幂等；无 pending 时是 no-op）。
-   * 进程退出路径（index.ts 的 'exit' 钩子）调用，防止最近一次指针更新丢失；
-   * SIGKILL/断电场景丢失最近 ≤1.5s 的指针更新是已接受的损耗——指针只是
-   * 恢复便利，agent 会话本身已持久化。
-   */
+  /** 立即落盘尚在去抖窗口内的写回（幂等；无 pending 时是 no-op）。 */
   flushPendingPersist(): void {
     if (!this.persistTimer) return;
     clearTimeout(this.persistTimer);
@@ -229,13 +194,7 @@ export class SessionStore {
     };
   }
 
-  /**
-   * Clone the user's entry, apply `mutate` to it, and store the result.
-   * Creates a fresh empty entry when the user has none. All the per-field
-   * setters (clearSessionId / setPreviousSessionId / setArrivalSessionId /
-   * setCwd / setSessionId / setSessionIdAndCwd / setSessionIdAndSessionCwd)
-   * use this to avoid each re-spelling the "clone entry, tweak one Map" dance.
-   */
+  /** Clone the user's entry, apply `mutate` to it, and store the result. */
   private mutateEntry(
     userId: string,
     mutate: (entry: SessionEntry) => SessionEntry,

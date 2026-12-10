@@ -38,18 +38,7 @@ const DEGRADED_THINKING_BYTES = 1_000;
 const DEGRADED_TOOL_KEEP = 3; // Degraded: keep last 3 tool panels
 const EXTREME_TOOL_KEEP = 1; // Extreme: keep last 1 tool panel
 
-/**
- * Compact 按钮可见性：到达任意终态即可压缩。
- * 异常退出（error/interrupted/idle_timeout）时上下文往往更大，更需要压缩后
- * 再继续，因此不再要求 resultSubtype==='success'。compaction 卡
- * （operationKind='compaction'）永不显示，防止递归 Compact。
- *
- * 能力门控（compactSupported !== false）由声明式能力表给出：claude 走
- * stream-json，不发射 turn_started，operationKind
- * 恒 undefined——若以 operationKind==='turn' 作门控，claude 终态卡永远拿
- * 不到按钮。compaction 卡的「防递归」仍由 operationKind
- * 保证，两者是不同质的判断。
- */
+/** Compact 按钮可见性：到达任意终态即可压缩。 */
 function shouldShowCompactButton(state: RunState, options: RunCardRenderOptions): boolean {
   if (state.operationKind === 'compaction') return false;
   if (options.compactSupported === false) return false;
@@ -67,12 +56,8 @@ function shouldShowCompactButton(state: RunState, options: RunCardRenderOptions)
 }
 
 /**
- * goal 区块：目标是什么、跑到第几轮、当前什么状态。
- *
- * 为什么放在状态行下面（而不是摘要区）：手机上用户只会扫前两屏。goal 是解释
- * "这轮为什么结束却没收尾/为什么不能压缩"的唯一线索，必须靠前。
- *
- * 窄屏约束：每行一个 div，段间用 ` · `，不做 auto+grow 并排。
+ * goal 区块：目标是什么、跑到第几轮、当前什么状态。 — goal
+ * 是解释"这轮为什么结束却没收尾/为什么不能压缩"的唯一线索，必须靠前。
  */
 const GOAL_INLINE_WIDTH = 64;
 const GOAL_FULL_MAX_BYTES = 2_400;
@@ -85,12 +70,7 @@ function goalPhaseLabel(goal: GoalView): string {
   return '目标已完成';
 }
 
-/**
- * Build the goal block (empty when the session has no goal).
- *
- * 状态来源是宿主的 `goal` 投影/`goal/change`，不是桥的推断：把"我这一轮结束
- * 了"当任务结束，就是"卡片写完成、任务还在跑"那类缺陷的来源。
- */
+/** Build the goal block (empty when the session has no goal). */
 function buildGoalSection(state: RunState): object[] {
   const goal = state.goal;
   if (!goal) return [];
@@ -179,24 +159,11 @@ function renderTextBlock(content: string, timestamp?: string): object[] {
 }
 
 export interface RunCardRenderOptions {
-  /**
-   * Agent kind for the run card header title (e.g. "Claude · 思考中").
-   * Defaults to 'claude' when not provided; the bridge passes `config.defaultAgent`.
-   */
+  /** Agent kind for the run card header title (e.g. "Claude · 思考中"). */
   agentKind?: string;
-  /**
-   * Whether the terminal-state Compact button may be rendered. Defaults to true.
-   * The bridge passes the declared capability（与 resume 卡 / auto-resume 卡
-   * 一致），保证「有能力才渲染」：claude（stream-json，
-   * 无 turn_started → operationKind undefined）同样能拿到按钮。
-   */
+  /** Whether the terminal-state Compact button may be rendered. */
   compactSupported?: boolean;
-  /**
-   * 卡片没有 `state.sessionId` 时，是否仍有可压缩的会话（bridge 在开跑前从
-   * sessionStore 探到的会话）。`false` 表示「本轮没有 init，之前也没有任何
-   * 会话」——此时 Compact 按钮点了必然反查不到记录，不渲染。缺省（undefined）
-   * 保持原有「按钮可见」语义，供渲染层独立调用方使用。
-   */
+  /** 卡片没有 `state.sessionId` 时，是否仍有可压缩的会话（bridge 在开跑前从 sessionStore 探到的会话）。 */
   sessionFallbackAvailable?: boolean;
 }
 
@@ -242,11 +209,7 @@ function groupTimeMs(group: BlockGroup): number | undefined {
   return group.timestamp ? Date.parse(group.timestamp) : undefined;
 }
 
-/**
- * 把 notices 作为普通消息并入内容时间线：按到达时间插到对应内容组之间。
- * 内容组自身的相对顺序不被改动（仍由 run-state 的块数组决定），时间戳只决定
- * notice 的落点；无时间戳的 notice 无法定位，兜底置于内容流末尾。
- */
+/** 把 notices 作为普通消息并入内容时间线：按到达时间插到对应内容组之间。 */
 function mergeNoticesIntoContent(
   groups: BlockGroup[],
   notices: RunNotice[] | undefined,
@@ -305,10 +268,7 @@ function prepareGroupContent(groups: BlockGroup[]): GroupContentPrepared {
   return prepared;
 }
 
-/**
- * Group blocks by type. Each tool is emitted independently.
- * This enables per-tool compression (keep last N, discard older ones).
- */
+/** Group blocks by type. */
 function groupBlocks(blocks: RunBlock[]): BlockGroup[] {
   const groups: BlockGroup[] = [];
   for (const block of blocks) {
@@ -365,16 +325,7 @@ function groupBlocks(blocks: RunBlock[]): BlockGroup[] {
   return groups;
 }
 
-/**
- * 工具块 = **原生折叠面板**（与 thinking/plan 同一交互）。
- *
- * 早先试过"一行 + 服务端「详情」按钮"：折叠不省字节所以正文不入 payload，展开
- * 只能回服务端重出卡。代价是手机上要多点一次、按钮还占掉标题宽度（长 URL 被挤
- * 成两行）。现在改成折叠面板 + **按工具数量缩放的正文截断**：
- * 正文始终随卡下发（面板折叠时不显示），点标题即展开，无往返、无按钮。
- *
- * 展开态：运行中/失败的默认展开（用户在等结果、错误要立刻可见），其余折叠。
- */
+/** 工具块 = **原生折叠面板**（与 thinking/plan 同一交互）。 */
 function renderTool(tool: ToolEntry, outputMax: number): object {
   const body = toolBodyMd(tool, { outputMax });
   return collapsibleMarkdownPanel({
@@ -386,48 +337,25 @@ function renderTool(tool: ToolEntry, outputMax: number): object {
   });
 }
 
-/**
- * 每个工具的正文输出预算：工具越多，单个工具留的字符越少。
- *
- * 24 个工具（`MAX_BLOCKS`，也是上限）× 1200 字符的正文会把卡片顶到 28KB 以上
- * （实测 13 个 1200 字符的面板就开始走 skeleton 降级）。这里按总量反推：正文
- * 合计约 8KB，单个工具 160–1200 字符——够看清前几行输出，又不会让整卡超预算。
- */
+/** 每个工具的正文输出预算：工具越多，单个工具留的字符越少。 */
 function toolOutputBudget(state: RunState): number {
   let count = 0;
   for (const block of state.blocks) if (block.kind === 'tool') count += 1;
   return Math.max(160, Math.min(1200, Math.floor(8000 / Math.max(1, count))));
 }
 
-/**
- * 工具面板标题：`✅ **bash** — npm test (21:23)`。
- *
- * 标题连同时间戳一起收进 `HEADER_DISPLAY_MAX`（见 tool-render）——手机上折叠
- * 面板的标题只有一行可用，超了就会断在 URL/命令中间。时间戳用 `HH:mm` 而不是
- * 完整日期：同一张卡里的时间戳只需要区分先后。
- */
+/** 工具面板标题：`✅ **bash** — npm test (21:23)`。 */
 function toolTitle(tool: ToolEntry): string {
   const clock = formatClock(tool.completedAt ?? tool.startedAt);
   const title = toolHeaderText(tool, clock ? ` (${clock})` : '');
   return title;
 }
 
-/**
- * 内容组的元素成本（口径 = 递归 `elements` 数组成员，与飞书实测判据一致）。
- *
- * 工具是折叠面板：面板 1 + 内部 div 1 = 2 个元素，与展开态无关（折叠跟展开的
- * payload 一样，这正是"折叠不省字节"的含义——所以靠截断控制大小，而不是靠
- * 不发送正文）。
- */
+/** 内容组的元素成本（口径 = 递归 `elements` 数组成员，与飞书实测判据一致）。 */
 const TOOL_PANEL_ELEMENTS = 2;
 const PANEL_ELEMENTS = 2;
 const TEXT_BLOCK_ELEMENTS = 1;
-/**
- * 内容区（blocks）可用的元素预算 = 总预算 − 固定开销预留。
- *
- * 固定开销：状态行 1 + summary 1 + 操作行 4 + 省略提示/通知若干，实测约 10；
- * 预留 20 留出通知与提示的波动空间。
- */
+/** 内容区（blocks）可用的元素预算 = 总预算 − 固定开销预留。 */
 const CONTENT_ELEMENT_BUDGET = MAX_CARD_ELEMENTS - 20;
 
 /** 单个内容组的元素成本（保守：宁多不少）。 */
@@ -438,13 +366,8 @@ function groupElementCost(group: BlockGroup): number {
 }
 
 /**
- * 元素预算内从最新往回选择可见的内容组。
- *
- * 为什么在正常路径里先裁剪而不是整卡降级：降级档（degraded）只保留最后 3 个
- * 工具 + 2 个思考块，对一次跑了几十步的 run 是灾难性的信息损失；元素超限的
- * 成因只是"元素多"，砍掉最旧的几步就能同时保住元素预算和最新内容的完整渲染。
- * 被省略的数量由调用方与 `omittedBlocks` 合并后渲染成一条
- * `_已省略 N 个早期步骤_`——同一时间线的两个省略来源不能各出一行。
+ * 元素预算内从最新往回选择可见的内容组。 — 被省略的数量由调用方与 `omittedBlocks` 合并后渲染成一条 `_已省略 N
+ * 个早期步骤_`——同一时间线的两个省略来源不能各出一行。
  */
 function selectVisibleGroups(groups: BlockGroup[]): {
   visible: BlockGroup[];
@@ -524,9 +447,7 @@ function actionRow(state: RunState, options: RunCardRenderOptions): object[] {
   ];
 }
 
-/** 审批区位于 body 最底部（底部操作行之后）：待审批时决策按钮不遮挡内容流。
- *  例外：skeleton 兜底路径中 approvalArea 在 actionRow 之前（信息保真），
- *  保证极端降级时审批入口与 stop/new-session 按钮同时可见。 */
+/** 审批区位于 body 最底部（底部操作行之后）：待审批时决策按钮不遮挡内容流。 */
 function approvalArea(state: RunState): object[] {
   const elements: object[] = [];
   for (const slot of state.approvals ?? []) {
@@ -542,11 +463,8 @@ function approvalArea(state: RunState): object[] {
 }
 
 /**
- * 紧凑审批区（skeleton/truncatedSkeleton 兜底专用）：完整审批区不受估算器
- * 管辖、不参与 degraded/extreme 分层裁剪，pathological 输入（超长 reason、
- * 题数×选项爆元素数）会让所有兜底层一起超限——超限卡被飞书整卡拒收（11310），
- * 审批彻底不可见，run 挂到审批超时/看门狗。兜底层换用紧凑形态（固定小体积、
- * 保留决策/跳过按钮），结构性保证审批入口在任何降级档都活着。
+ * 紧凑审批区（skeleton/truncatedSkeleton 兜底专用）：完整审批区不受估算器管辖、不参与 degraded/extreme
+ * 分层裁剪，pathological 输入（超长 reason、题数×选项爆元素数）会让所有兜…
  */
 function approvalAreaCompact(state: RunState): object[] {
   const elements: object[] = [];
@@ -562,14 +480,7 @@ function approvalAreaCompact(state: RunState): object[] {
   return elements;
 }
 
-/**
- * 「早期步骤」省略提示：同一时间线的所有省略来源共用一个计数、只出一行。
- *
- * 来源：状态层 MAX_BLOCKS 丢弃的块（omittedBlocks）、渲染预算裁掉的早期组、
- * 降级档裁掉的早期思考/工具、以及降级路径不渲染内容的计划/文件变更。按类型
- * 各出一行（「早期思考」「工具调用」「计划/文件变更」）只会让同一时间线出现
- * 三四个同类提示；用户只需要知道「前面一共省了多少步」。
- */
+/** 「早期步骤」省略提示：同一时间线的所有省略来源共用一个计数、只出一行。 */
 function omittedStepsHint(total: number): object[] {
   return total > 0 ? [markdownDiv(`_💡 已省略 ${total} 个早期步骤_`)] : [];
 }
@@ -598,21 +509,15 @@ function assembleRunCard(
   };
 }
 
-/**
- * 把目标区块插到状态行之后。所有预算档位的 elements 都以 statusRow 开头；
- * 空数组时原样返回，避免把 `undefined` 塞进飞书卡片数组。
- */
+/** 把目标区块插到状态行之后。 */
 function insertAfterStatusRow(elements: object[], extra: object[]): object[] {
   if (extra.length === 0) return elements;
   return [elements[0], ...extra, ...elements.slice(1)];
 }
 
 /**
- * Build a budget-fallback tier (degraded or extreme): keep the last N thinking
- * blocks and last N tools, truncate text/thinking per tier, then render in
- * chronological order. Shared by buildDegradedElements / buildExtremeFallback.
- *
- * 所有省略来源合并成一条「早期步骤」提示（见 omittedStepsHint），不按类型分行。
+ * Build a budget-fallback tier (degraded or extreme): keep the last N thinking blocks and last N tools,
+ * truncate text/thi…
  */
 function buildFallbackElements(
   state: RunState,
@@ -704,40 +609,17 @@ function buildFallbackElements(
   return elements;
 }
 
-/**
- * Build degraded elements when full card exceeds 28KB budget.
- * Strategy: text fully preserved, thinking keeps last 2, tools keep last N (compressed).
- */
+/** Build degraded elements when full card exceeds 28KB budget. */
 function buildDegradedElements(state: RunState, options: RunCardRenderOptions): object[] {
   return buildFallbackElements(state, options, DEGRADED_TIER);
 }
 
-/**
- * Extreme fallback when even degraded card exceeds 28KB.
- * Strategy: text truncated to 5KB tail, thinking only last 1 truncated to 1KB,
- * tools keep last N (more aggressive than degraded).
- */
+/** Extreme fallback when even degraded card exceeds 28KB. */
 function buildExtremeFallbackElements(state: RunState, options: RunCardRenderOptions): object[] {
   return buildFallbackElements(state, options, EXTREME_TIER);
 }
 
-/**
- * 状态行内容：**一行、一个 div、窄屏不换行**。
- *
- * 设计约束（手机端）：旧版把「状态标签」和「耗时/指标」放进
- * `column_set` 的 auto + grow 两列，窄屏上 auto 列被挤到只剩两个字宽，
- * "运行中" 被拆成 "运行 / 中"。列式布局的可用宽度取决于对端渲染，服务端无法
- * 保证；所以这里改成单 div，段间用 " · " 分隔——换行只会发生在分隔符处，
- * 而且整行控制在 ~26 个半角宽度内，320px 宽的手机也能放下。
- *
- * 状态标签（运行中/已完成…）不再重复：header 已经写了（`🔧 dsh · 调用工具`
- * / `✅ dsh · 已完成`），终态 summary 还有一次。
- *
- * 终态也保留状态行：耗时定格，DSH 的步数/上下文投影展示最后一次快照。
- * summary 的最终 usage 与状态行并存。
- *
- * 导出供窄屏守卫测试断言分段宽度。
- */
+/** 状态行内容：**一行、一个 div、窄屏不换行**。 */
 export function statusLine(state: RunState): string {
   const parts: string[] = [];
   // 等待人工决策是「现在卡在哪儿」的唯一线索，值得在状态行重复一次 header
@@ -787,27 +669,14 @@ function elapsedLabel(state: RunState): string {
   return `${Math.floor(hours / 24)}d${String(hours % 24).padStart(2, '0')}h`;
 }
 
-/**
- * 状态行元素（full/degraded/extreme/skeleton 共用）。
- *
- * 单 div + `notation` 字号：列式布局在窄屏会把短标签挤成竖排（手机端实测），
- * 单行文本的换行点只在 " · " 处，可预期。
- */
+/** 状态行元素（full/degraded/extreme/skeleton 共用）。 */
 function statusRow(state: RunState): object {
   return markdownDiv(statusLine(state), 'notation');
 }
 
 /**
- * Minimal skeleton card — the final safety net when even the extreme fallback
- * exceeds the 28KB budget (pathological high-escape content: backslash inflates
- * 4× via escapeMarkdown + JSON.stringify). The extreme fallback is the last
- * degradation layer and used to `return` without a budget check, leaking >28KB
- * cards to Feishu (ErrCode 11310, card unusable).
- *
- * This guarantees a structurally tiny card: status row + a fixed "output too
- * large" notice + summary + the bottom action buttons (new session always;
- * stop while running/finalizing). No block content is rendered, so the size is
- * bounded by static structure regardless of input — closing the safety-net gap.
+ * Minimal skeleton card — the final safety net when even the extreme fallback exceeds the 28KB budget
+ * (pathological high-…
  */
 function buildSkeletonElements(state: RunState, options: RunCardRenderOptions): object[] {
   const elements: object[] = [];
@@ -831,12 +700,7 @@ function buildSkeletonElements(state: RunState, options: RunCardRenderOptions): 
   return elements;
 }
 
-/**
- * Single-pass bucket of thinking/tool blocks, preserving original relative
- * order. Shared by degraded and extreme fallback (replaces repeated
- * `state.blocks.filter()` scans). Returning precise element types lets
- * callers access `.timestamp` / `.tool.id` without a redundant type guard.
- */
+/** Single-pass bucket of thinking/tool blocks, preserving original relative order. */
 function bucketThinkingAndTool(blocks: RunBlock[]): {
   thinking: Extract<RunBlock, { kind: 'thinking' }>[];
   tool: Extract<RunBlock, { kind: 'tool' }>[];
@@ -854,10 +718,8 @@ function bucketThinkingAndTool(blocks: RunBlock[]): {
 }
 
 /**
- * 镜像对单源：thinking/plan/file_change 三个 collapsible 面板组的
- * { title, expanded, border, content } 描述，供 renderContentGroups 渲染。
- * text（renderTextBlock）与 tool（renderTool）形态特殊，由调用方各自处理；
- * 返回 null 表示该组不是 collapsible 面板。
+ * 镜像对单源：thinking/plan/file_change 三个 collapsible 面板组的{ title, expanded, border, content } 描述，供
+ * renderContentGroups 渲染。
  */
 function describePanelGroup(
   group: BlockGroup,
@@ -892,18 +754,12 @@ function describePanelGroup(
   return null;
 }
 
-/**
- * CardKit 2.0 renderer - simplified for streaming (no tabs)
- */
+/** CardKit 2.0 renderer - simplified for streaming (no tabs) */
 export function renderRunCard(state: RunState, options: RunCardRenderOptions = {}): object {
   return renderRunCardDetailed(state, options).card;
 }
 
-/**
- * Render a run card with metadata the bridge needs to deliver an answer that
- * cannot fit in one Feishu card. `renderRunCard` remains the card-only API used
- * by streaming sessions.
- */
+/** Render a run card with metadata the bridge needs to deliver an answer that cannot fit in one Feishu card. */
 export function renderRunCardDetailed(
   state: RunState,
   options: RunCardRenderOptions = {},
@@ -995,18 +851,9 @@ function renderTimelineRunCard(state: RunState, options: RunCardRenderOptions): 
 export const FINAL_ANSWER_OVERFLOW_MARKER = '_最终回答较长，完整内容见随附的 Markdown 文件_';
 
 /**
- * Build a card around the authoritative final answer.
- *
- * The answer is measured first with the fixed controls. Progress groups are
- * added newest-first only while the whole card still fits. If the answer
- * cannot fit even without progress/summary, the card carries an explicit
- * marker and the bridge sends the complete answer as a Markdown file
- * attachment (never as plain chat text).
- *
- * 「卡片装不下正文」与「表格数超上限」是两件事，只有前者才走补发通道：
- * 飞书单卡最多 5 张 markdown 表（11310），多出来的最旧表格会被删掉并在原位
- * 留 `_💡 前 N 个表格已省略_`——正文仍在卡片里，再补发一遍就是把用户已经看到
- * 的整篇回答重复。
+ * Build a card around the authoritative final answer. — If the answer cannot fit even without
+ * progress/summary, the card carries an explicit marker and the bridge sends the complete answer as a Markdown
+ * file attachment (never as plain…
  */
 function buildFinalAnswerPriorityCard(
   state: RunState,
@@ -1084,14 +931,8 @@ function buildFinalAnswerPriorityCard(
 }
 
 /**
- * 正常路径内容循环，时间线卡（buildChronologicalContent）与答案优先卡的进度
- * 后缀（buildFinalAnswerPriorityCard）共用：notices 作为普通消息按到达时间
- * 插入内容流（有内容时不再沉到 summary），tool/text/panel 组逐个渲染。
- *
- * prepared 的键是组对象引用：传入的组数组必须保持元素引用（slice 可以，重建
- * 数组会让 prepared.get 永远 miss，退化为二次截断）。面板组描述经
- * describePanelGroup 与估算共享同一份模板。
- * 「已省略 N 个早期步骤」提示与空态兜底 `_暂无输出_` 由调用方各自负责。
+ * 正常路径内容循环，时间线卡（buildChronologicalContent）与答案优先卡的进度后缀（buildFinalAnswerPriorityCard）
+ * 共用：notices 作为普通消息按到达时间插入内容流（有内容时不再沉到 s…
  */
 function renderContentGroups(
   state: RunState,
@@ -1210,10 +1051,7 @@ function summaryIdleTimeout(state: RunState, elements: object[]): void {
   );
 }
 
-/**
- * 终态用量区块（纯文本）：run 卡 summary、溢出卡都从这里取，保证「统计长什么样」
- * 只有一份定义。
- */
+/** 终态用量区块（纯文本）：run 卡 summary、溢出卡都从这里取，保证「统计长什么样」只有一份定义。 */
 function usageStatsMarkdown(state: RunState): string {
   const result = state.resultSubtype ?? 'success';
   // goal 本 run 读不到（known=false）时不能写「已完成」：这是 GoalStateEvent
@@ -1259,11 +1097,7 @@ function summaryResult(state: RunState, elements: object[]): void {
   elements.push(...buildBackgroundJobsSection(state));
 }
 
-/**
- * terminal → summary handler。用 Map 而非对象字面量（constructor/toString 等
- * 键会命中 Object.prototype）；未登记的 terminal 走 summaryResult，与原 else
- * 兜底分支一致。
- */
+/** terminal → summary handler。 */
 const SUMMARY_HANDLERS = new Map<RunTerminal, SummaryHandler>([
   ['running', summaryRunning],
   ['finalizing', summaryFinalizing],
@@ -1298,29 +1132,14 @@ function buildSummaryContent(
 /** 终态卡最多列几个后台任务（多出来的只报数）。 */
 const MAX_BACKGROUND_JOB_LINES = 3;
 
-/**
- * 命令在手机上可直接内联的显示宽度上限（半角单位，CJK/emoji 记 2）。
- *
- * 手机内容区约 320–360px，36 个半角单位约一行；再长会折成"每个词一行"。
- * 超过这个宽度改用代码块整段展示（完整、可读），而不是截断。
- */
+/** 命令在手机上可直接内联的显示宽度上限（半角单位，CJK/emoji 记 2）。 */
 const BACKGROUND_JOB_INLINE_MAX = 36;
 
-/**
- * 代码块再长到这个程度才折叠：约 180 个半角宽度或 6 行。
- *
- * 低于阈值直接展示完整命令（用户一眼能看到，不用点）；只有确实很长的
- * 脚本/链式命令才收进折叠面板，避免一张卡被一条命令占满。
- */
+/** 代码块再长到这个程度才折叠：约 180 个半角宽度或 6 行。 */
 const BACKGROUND_JOB_FOLD_DISPLAY_MAX = 180;
 const BACKGROUND_JOB_FOLD_LINES = 6;
 
-/**
- * 任务状态标签：宿主的两态 + 桥侧观测出的「已结束 / 状态未知」。
- *
- * 「已结束」不是可有可无的修饰：卡片上曾经只有「运行中/停止中」，任务跑完之
- * 后卡片仍然这么写，用户只能靠点一次停止按钮看它报错来判断任务是否还在。
- */
+/** 任务状态标签：宿主的两态 + 桥侧观测出的「已结束 / 状态未知」。 */
 function backgroundJobStatusLabel(status: string | undefined): string {
   if (status === 'ended') return '已结束';
   if (status === 'unknown') return '状态未知';
@@ -1352,21 +1171,7 @@ function codeFenceFor(content: string): string {
   return '`'.repeat(Math.max(3, longest + 1));
 }
 
-/**
- * 后台任务小节：命令独占一行，停止按钮单独一行。
- *
- * 布局约束（手机端）：
- * - 命令 + 按钮不再并排（grow + auto）：窄屏下 auto 列会被挤成「🟥…」，
- *   命令也被截断。按钮现在独占一个单列 column_set，宽度由按钮自身决定。
- * - 命令不 truncate：短命令/单行直接内联；中等长度的多行命令用代码块
- *   整段展示；只有超长命令（> 180 显示宽度或 > 6 行）才进折叠面板。
- *   面板折叠只影响视觉，JSON 里始终带全文。
- * - 含反引号的命令不走行内代码（无法安全包含反引号），改走代码块；
- *   围栏长度按内容自动加长，命令原文不改写。
- *
- * 按钮 payload 只带 runId/jobId：sessionId 与 cwd 由 bridge 的快照解析，卡片
- * 上少放一个可变字段就少一处不一致。
- */
+/** 后台任务小节：命令独占一行，停止按钮单独一行。 */
 function buildBackgroundJobsSection(state: RunState): object[] {
   const jobs = state.backgroundJobs ?? [];
   if (jobs.length === 0) return [];

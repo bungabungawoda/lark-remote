@@ -1,29 +1,6 @@
 /**
- * KimiAcpTranslator: translates ACP session/update notifications and
- * session/request_permission server requests into AgentEvents.
- *
- * Extends BaseAcpTranslator (shared envelope dispatch, prompt-response
- * stopReason mapping, tool_call normalization, usage occupancy). Kimi's
- * divergence from opencode is the content channel: per-turn stateful —
- * accumulates text/thinking deltas and emits turn_diff snapshots (NOT
- * assistant deltas — see handleAgentMessageChunk), plus question elicitation.
- *
- * Wire envelope (source: kimi-code packages/acp-server/src/events-map.ts,
- * verified against kimi 0.36.0):
- *   session/update params = {sessionId, update: {sessionUpdate: '<kind>', ...}}
- *   — the discriminator is `update.sessionUpdate`, NOT a nested `event.type`.
- *
- * Event mapping:
- *   agent_message_chunk   → turn_diff text snapshot (content.text accumulation)
- *   agent_thought_chunk   → turn_diff reasoning snapshot (content.text accumulation)
- *   tool_call / tool_call_update / usage_update / plan / control-plane noise →
- *                         base class (BaseAcpTranslator)
- *   prompt stopReason:'end_turn'   → result success
- *   prompt stopReason:'cancelled'  → result interrupted (独立终态)
- *   prompt other stopReason/error  → result error
- *   turn_started (self-produced)   → operationKind 'turn'/'compaction'
- *   session/request_permission     → approval_requested（含 question 桥）
- *   elicitation/create             → question approval event
+ * KimiAcpTranslator: translates ACP session/update notifications and session/request_permission server
+ * requests into Agen…
  */
 
 import type { ApprovalView, UserQuestion } from '../../types.js';
@@ -42,9 +19,8 @@ import { getLogger } from '../../../logger/index.js';
 import { BaseAcpTranslator, type AcpTranslatorEvent } from '../../common/acp/base-translator.js';
 
 /**
- * Fixed snapshot item ids: ACP has exactly one text stream and one thinking
- * stream per turn (no itemId on the wire), so turn_diff snapshots use these
- * stable ids for in-place block replacement.
+ * Fixed snapshot item ids: ACP has exactly one text stream and one thinking stream per turn (no itemId on the
+ * wire), so t…
  */
 const TEXT_ITEM_ID = 'text';
 const THINKING_ITEM_ID = 'thinking';
@@ -57,11 +33,8 @@ export class KimiAcpTranslator extends BaseAcpTranslator {
   protected readonly logTag = 'kimi-acp-translator';
 
   /**
-   * 非终态 tool_call_update 不附带空 tool_result：kimi 非 Bash 工具的
-   * in-progress 只带流式 args（rawOutput 缺省 → content ''），空 tool_result
-   * 会让 reducer 把运行中的工具提前置 ✅ + 空输出（终态到达后自愈，但终态
-   * 丢失时面板停在错误的「已完成」）。opencode 走基类默认 true（其
-   * in-progress 带输出快照，seam 契约钉死要发）。
+   * 非终态 tool_call_update 不附带空 tool_result：kimi 非 Bash 工具的 in-progress 只带流式 args（rawOutput
+   * 缺省 → content ''），空 tool_result 会让…
    */
   protected override emitToolResultForNonTerminalUpdate(content: unknown): boolean {
     return !(content === undefined || content === null || content === '');
@@ -80,16 +53,8 @@ export class KimiAcpTranslator extends BaseAcpTranslator {
     event: AgentMessageChunkEvent,
     sessionId: string,
   ): AcpTranslatorEvent[] {
-    // Use a stable key for the current text stream. Kimi ACP doesn't
-    // provide an itemId in agent_message_chunk; we use 'text' as the
-    // single logical text accumulator (one text stream per turn).
-    // wire chunk text lives at content.text and is a DELTA
-    // (kimi-code events-map.ts assistantDeltaToSessionUpdate:
-    // content.text = event.delta), so we accumulate here into a full-text
-    // snapshot and emit it as turn_diff. The card reducer's turn_diff path
-    // REPLACES the block in place (snapshot semantics). Emitting the full
-    // text as assistant/text (delta semantics) made the reducer append the
-    // full text to itself on every chunk — duplicated card output.
+    // kimi 无 itemId，固定 'text' 单流；wire 是 delta，必须累积成 turn_diff 快照
+    // （reducer 原地替换）。按 assistant/text 发全文会被追加，卡片重复。
     return this.appendTurnDiffSnapshot(TEXT_ITEM_ID, 'text', event.content.text, sessionId);
   }
 
@@ -97,9 +62,7 @@ export class KimiAcpTranslator extends BaseAcpTranslator {
     event: AgentThoughtChunkEvent,
     sessionId: string,
   ): AcpTranslatorEvent[] {
-    // Same delta→snapshot contract as handleAgentMessageChunk: accumulate
-    // wire deltas and emit a full reasoning snapshot via turn_diff so the
-    // reducer replaces the thinking block instead of appending.
+    // 与正文同口径：delta 累积成 reasoning 快照，避免 thinking 被追加。
     return this.appendTurnDiffSnapshot(
       THINKING_ITEM_ID,
       'reasoning',
@@ -109,10 +72,8 @@ export class KimiAcpTranslator extends BaseAcpTranslator {
   }
 
   /**
-   * delta→snapshot 公共机制（text / reasoning 两通道共用）：按 itemId 累积
-   * wire delta，emit 整段 turn_diff 快照（reducer 原地替换而非追加）。
-   * refreshTimestamp 把卡片块锚点刷新为本次 diff 时间——整轮累积流在工具
-   * 间隙仍会续写，首见时间会让标题与 move-to-end 后的位置看起来“乱序”。
+   * delta→snapshot 公共机制（text / reasoning 两通道共用）：按 itemId 累积 wire delta，emit 整段 turn_diff
+   * 快照（reducer 原地替换而非追加）。
    */
   private appendTurnDiffSnapshot(
     itemId: string,
@@ -199,11 +160,8 @@ export class KimiAcpTranslator extends BaseAcpTranslator {
   }
 
   /**
-   * Kimi elicitation form 的属性解析：type:array → 多选；oneOf/anyOf const →
-   * 选项 label；title → header??question。form 会丢弃非声明选项值 →
-   * isOther=false（卡片隐藏自定义答案输入）。公共脚手架（顺序解析 / 逐题
-   * warn / form 级 message 作 view.intro 透传——题面完整文本只在 form 级
-   * message 里合并出现）在基类。
+   * Kimi elicitation form 的属性解析：type:array → 多选；oneOf/anyOf const →选项 label；title →
+   * header??question。 — form 会丢弃非声明选项值 → isOther=false（卡片隐藏自定义答案输入）。
    */
   protected override handleElicitationCreate(
     requestId: number | string,
@@ -215,9 +173,8 @@ export class KimiAcpTranslator extends BaseAcpTranslator {
   }
 
   /**
-   * request_permission 兜底桥（elicitation/create 失败或旧版 kimi）：
-   * 选项为 q{n}_opt_{i}（allow_once，label 直取 name）+ q{n}_skip（reject_once，
-   * 跳过语义）。单题单选、无 Other（kimi 桥丢弃非声明值）。
+   * request_permission 兜底桥（elicitation/create 失败或旧版 kimi）：选项为 q{n}_opt_{i}（allow_once，label
+   * 直取 name）+ q{n}_skip（reject_once…
    */
   private handlePermissionQuestion(
     requestId: number | string,
@@ -282,9 +239,8 @@ function extractCommandFromArgsText(argsText: string): string {
 }
 
 /**
- * request_permission toolCall.content 里的摘要文本（kimi 0.42：
- * "Requesting approval to Running: <cmd>…"，约 64 字符截断）。无文本返回
- * undefined。
+ * request_permission toolCall.content 里的摘要文本（kimi 0.42："Requesting approval to Running: <cmd>…"，约 64
+ * 字符截断）。
  */
 function extractPermissionSummaryText(content: unknown): string | undefined {
   if (!Array.isArray(content)) return undefined;

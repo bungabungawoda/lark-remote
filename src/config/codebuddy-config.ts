@@ -1,15 +1,8 @@
 /**
- * CodeBuddy config loader
- *
- * 模型清单有两个来源，权威性不同：
- * - 账号可用清单（`codebuddy-model-state.ts`，学自上游 400 的
- *   `Currently supported models for your account:`）——只有它代表这个账号
- *   真正能跑的模型；
- * - ACP 目录（`codebuddy-catalog.ts` 一次性探针）——CLI 内置静态清单，
- *   不按权益过滤、不区分区域，只用来提供展示名与积分费率。
- *
- * 还没学到账号清单时才用目录清单兜底渲染（否则下拉会空）；两者都没有就
- * 回退 `~/.codebuddy/settings.json` 的当前模型，卡片渲染成文本输入。
+ * CodeBuddy config loader 模型清单有两个来源，权威性不同：- 账号可用清单（`codebuddy-model-state.ts`，学自上游
+ * 400 的 `Currently supported models for… —
+ * 还没学到账号清单时才用目录清单兜底渲染（否则下拉会空）；两者都没有就回退 `~/.codebuddy/settings.json`
+ * 的当前模型，卡片渲染成文本输入。
  */
 
 import fs from 'node:fs';
@@ -51,9 +44,8 @@ function readSettingsModel(configDir: string): string | undefined {
 }
 
 /**
- * Load CodeBuddy config：账号可用清单优先（模型下拉只列账号真能用的 id）；
- * 还没学到清单时回退 ACP 目录（展示名 + thought_level），再回退
- * settings.json + THOUGHT_LEVEL_FALLBACK。
+ * Load CodeBuddy config：账号可用清单优先（模型下拉只列账号真能用的 id）；还没学到清单时回退 ACP 目录（展示名
+ * + thought_level），再回退 settings.json + THOUGHT_LEVEL…
  */
 export function loadCodebuddyConfig(configDir?: string): CodebuddyConfigResult {
   const settingsModel = readSettingsModel(resolveCodebuddyConfigDir(configDir));

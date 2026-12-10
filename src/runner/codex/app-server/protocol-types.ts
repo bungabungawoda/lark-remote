@@ -1,15 +1,6 @@
 /**
- * Codex App Server JSON-RPC Protocol Types
- *
- * Aligned with the real `codex app-server` protocol (v2, generated via
- * `codex app-server generate-json-schema --experimental`). Method names and
- * field names use the wire format exactly: camelCase paths for methods
- * (`item/agentMessage/delta`) and snake_case only where the server requires it
- * (e.g. permission profile fields).
- *
- * 本文件是上游 schema 的完整镜像，不是"用到什么抄什么"：少数导出类型当前没有
- * consumer，是有意保留（接新通知/新方法时不必回头重抄 schema）。静态扫描再报
- * "零引用导出类型"指的就是这一批，别据此删除。
+ * Codex App Server JSON-RPC Protocol Types Aligned with the real `codex app-server` protocol (v2, generated
+ * via `codex ap…
  */
 
 // =============================================================================
@@ -122,10 +113,8 @@ export interface ThreadResumeParams {
   /** Configuration overrides for the resumed thread (codex v2 wire field). */
   config?: Record<string, unknown> | null;
   /**
-   * Skip full-history hydration. Without this, a paginated thread returns every
-   * turn as one JSON line; long sessions exceed the transport's 10MB line
-   * limit and the connection is dropped as `parse_error`. The bridge never
-   * consumes `thread.turns` — history is reachable via `thread/turns/list`.
+   * Skip full-history hydration. — The bridge never consumes `thread.turns` — history is reachable via
+   * `thread/turns/list`.
    */
   excludeTurns?: boolean;
 }
@@ -607,12 +596,7 @@ export interface PermissionsRequestApprovalParams {
   reason?: string | null;
 }
 
-/**
- * Codex AskUserQuestion（request_user_input）协议形状。
- * 来源：codex-rs/codex-rs/protocol/src/request_user_input.rs +
- * app-server-protocol v2/item.rs ToolRequestUserInput*（EXPERIMENTAL）。
- * isOther=true → 渲染层提供自定义答案输入；options 为 null/空 → 自由文本题。
- */
+/** Codex AskUserQuestion（request_user_input）协议形状。 */
 interface ToolRequestUserInputOption {
   label: string;
   description: string;

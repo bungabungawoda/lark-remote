@@ -55,11 +55,7 @@ export interface DshSessionSummary {
   running: boolean;
   blank: boolean;
   cwd?: string;
-  /**
-   * `'subagent'` for a session derived by delegation; absent for top-level
-   * sessions. Present since DSH 0.2.x, which lists subagent sessions next to
-   * their parent (same cwd, bare-uuid id, `updatedAt` = delegation end).
-   */
+  /** `'subagent'` for a session derived by delegation; absent for top-level sessions. */
   origin?: string;
   /** Parent session of a subagent (absent on top-level sessions). */
   parentSessionId?: string;
@@ -74,13 +70,7 @@ export interface DshSessionListValue {
   items: DshSessionSummary[];
 }
 
-/**
- * One pending inbox occurrence from the `inbox` projection.
- *
- * DSH 在 prompt 被受理但还没被 turn 取走时，把它记录成 `inbox.next-turn[]`
- * 的一项；`source.rpcId` 回显 `session/prompt` 的 requestId，因此调用方可以
- * 精确找到“我这条还没开始的消息”。`session/updateQueue` 用 `id` 删除它。
- */
+/** One pending inbox occurrence from the `inbox` projection. */
 export interface DshInboxItem {
   id: string;
   source?: { kind?: string; rpcId?: string };
@@ -303,16 +293,9 @@ export type DshFollowFrame =
   | { type: 'assistant-stream'; frame: DshAssistantStreamFrame };
 
 /**
- * Normalized `commands/execute` result.
- *
- * DSH's wire value is `CommandExecution { commandId, result: CommandResult }`.
- * The client flattens that envelope so every caller (compact, permission
- * alignment) sees one stable shape. The RPC settles only after the command
- * handler finishes — for `/compact` that means after the compaction completes.
- * `kind:'error'` is an expected outcome (idle-only violation, no compactable
- * history, summary failure), not a transport failure, so callers must surface
- * `text` instead of throwing. `undefined` means the line was not admitted as a
- * known command at all (admission miss logs nothing and runs nothing).
+ * Normalized `commands/execute` result. — `kind:'error'` is an expected outcome (idle-only violation, no
+ * compactable history, summary failure), not a transport failure, so callers must surface `text` instead of
+ * throwing.
  */
 export interface DshCommandResult {
   commandId?: string;
@@ -334,13 +317,7 @@ export type DshStreamItem =
       reason?: string;
     };
 
-/**
- * One finished projection value from the Host-wide `session/control` stream.
- *
- * DSH 的 `session/control` 是唯一的"服务端变一次推一次"通道：连接先收到一份
- * baseline（覆盖当前所有活跃 session 的全部投影值），之后每个投影变化推一帧
- * `{type:'projection', sessionId, key, value, seq}`。调用方按 sessionId 过滤。
- */
+/** One finished projection value from the Host-wide `session/control` stream. */
 export interface DshProjectionItem {
   kind: 'projection';
   sessionId: string;

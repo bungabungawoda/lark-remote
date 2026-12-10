@@ -12,22 +12,7 @@ import type { AgentKind } from '../agent-kinds.js';
 import type { CommandContext } from './index.js';
 import type { RunCardSnapshot } from './index.js';
 
-/**
- * 终态卡后台任务订阅与停止。
- *
- * run 的卡片在 `result` 那一帧就关闭了，但后台任务（DSH/kimi 的宿主后台作业）
- * 的生命周期跨 run：job.kill 停止、名单订阅、PATCH 串行链全部收在这里，与
- * 卡片快照（bridge 侧 runCardSnapshots）按 runId 对齐。
- *
- * 依赖显式注入（与 ApprovalActions / CompactLifecycle 同一模式）。两张核心
- * 状态表都归本类所有：
- * - `jobWatches`：runId → 中止句柄。与卡片快照同生命周期——快照被淘汰、任务
- *   全结束、patch 失败时退订。上限天然受 RUN_CARD_SNAPSHOT_MAX 约束（一张卡
- *   最多一条流）。
- * - `jobCardPatches`：同一张卡的 patch 串行链（runId → 链尾）。「停止按钮」和
- *   「订阅帧」都会改同一张终态卡：不串行化时两条 PATCH 并发，后发先至的那条
- *   会把卡片写回旧内容（任务又变回「运行中」）。
- */
+/** 终态卡后台任务订阅与停止。 */
 interface JobWatchLifecycleDeps {
   getRunner(cwd: string, kind?: AgentKind): Runner;
   /** 终态快照表在 bridge 侧（rememberRunCardSnapshot 收口），这里只读。 */
@@ -59,12 +44,8 @@ export class JobWatchLifecycle {
   }
 
   /**
-   * 停止终态卡上的一个后台任务。
-   *
-   * 后台任务的生命周期跨 run（这就是它需要单独入口的原因），所以解析路径是
-   * 终态快照（runId → sessionId/cwd/agentKind）+ 该工作区的 runner 实例，
-   * 而不是 activeRuns。成功后同步摘掉 state 里的任务并就地重渲染，否则按钮
-   * 会留在卡片上而任务早已结束。
+   * 停止终态卡上的一个后台任务。 — 成功后同步摘掉 state
+   * 里的任务并就地重渲染，否则按钮会留在卡片上而任务早已结束。
    */
   async killBackgroundJob(
     runId: string,
@@ -190,10 +171,8 @@ export class JobWatchLifecycle {
   }
 
   /**
-   * 一张终态卡的 PATCH 串行链。
-   *
-   * 渲染放在链内执行（`task` 里读 `snapshot.state`），后入链的任务必然看到更新
-   * 后的状态；否则「停止」与「订阅帧」并发时卡片可能回退。
+   * 一张终态卡的 PATCH 串行链。 — 渲染放在链内执行（`task` 里读
+   * `snapshot.state`），后入链的任务必然看到更新后的状态；否则「停止」与「订阅帧」并发时卡片可能回退。
    */
   private enqueueJobCardPatch(runId: string, task: () => Promise<boolean>): Promise<boolean> {
     const previous = this.jobCardPatches.get(runId) ?? Promise.resolve();

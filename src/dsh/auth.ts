@@ -1,13 +1,4 @@
-/**
- * Persistent DSH browser authentication.
- *
- * `dsh web` rotates its process launch token on every restart. The signed
- * browser cookie is different: it is verified with the durable
- * `client-connection/browser-session` secret in `$DSH_HOME/.credentials.yaml`
- * and does not identify a process-local operator peer. DSH accepts that cookie
- * for both `/api/*` and `/api/remote.mux`, so minting a fresh v1 cookie from
- * the persisted secret survives a DSH restart without copying a new token.
- */
+/** Persistent DSH browser authentication. */
 
 import { createHash, createHmac } from 'node:crypto';
 import fs from 'node:fs';
@@ -29,11 +20,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/**
- * Resolve DSH's credentials file using the same `$DSH_HOME` convention.
- * A configured home (agents.dsh.dshHome) wins over the environment so the
- * file matches the `DSH_HOME` lark-remote passes to a process it starts.
- */
+/** Resolve DSH's credentials file using the same `$DSH_HOME` convention. */
 export function resolveDshCredentialsFile(
   env: NodeJS.ProcessEnv = process.env,
   configuredHome?: string,
@@ -112,13 +99,7 @@ export function dshCookieName(authority: string): string {
   return COOKIE_PREFIX + createHash('sha256').update(authority).digest('base64url');
 }
 
-/**
- * Mint a v1 browser cookie accepted by DSH's `/api` admission path.
- *
- * DSH verifies `v1.<base64url(payload)>.<base64url(hmac-sha256(body))>` with
- * the durable browser-session secret. The short default lifetime is refreshed
- * on the next request, so no cookie is persisted by lark-remote.
- */
+/** Mint a v1 browser cookie accepted by DSH's `/api` admission path. */
 export function mintDshBrowserCookie(
   baseUrl: string,
   secret: Buffer,

@@ -1,13 +1,4 @@
-/**
- * CodeBuddy config builder — builds fields and handles field changes for
- * CodeBuddy agent (pure ACP mode).
- *
- * 模型清单以账号可用清单为准（`codebuddy-model-state.ts`，学自上游 400 的
- * supported list）；还没学到清单时才用 ACP 目录探针兜底（后台预热 + TTL
- * 缓存，过期按上次成功快照渲染并刷新）。目录是 CLI 静态清单，含账号无权的
- * id，只提供展示名与积分费率。两者都不可用时模型回退文本输入、思考档位
- * 回退真机观测的静态清单。沙箱是官方固定两态（true/false）。
- */
+/** CodeBuddy（纯 ACP）/config 卡。 */
 
 import { loadCodebuddyConfig, type CodebuddyConfigResult } from '../../config/codebuddy-config.js';
 import { refreshCodebuddyCatalog, resolveCodebuddyEnv } from '../../config/codebuddy-catalog.js';
@@ -18,6 +9,7 @@ import type { AppConfig } from '../../config/index.js';
 import { turnIdleTimeoutField } from './common/turn-idle.js';
 import { permissionModeField } from './common/permission-mode.js';
 import { DEFAULT_TURN_IDLE_TIMEOUT_MINUTES } from '../../config/index.js';
+import { inputField, selectField } from './common/fields.js';
 
 const PERMISSION_MODE_OPTIONS: SelectOption[] = CODEBUDDY_PERMISSION_MODES.map((mode) => ({
   value: mode,
@@ -43,23 +35,10 @@ function formatCredits(credits: string | undefined): string {
   return credits ? credits.replace(/\s*credits$/i, '').trim() : '';
 }
 
-/**
- * 模型：目录可用 → 下拉（展示名 + 费率），否则文本输入。
- *
- * 选项文本不带 id：目录里多数 id 只是展示名的重复（`Deepseek-V4.1-Flash`
- * 与 `deepseek-v4.1-flash`）。同名模型的费率通常不同（实测
- * `deepseek-v4.1-flash` x0.00 / `deepseek-v4.1-flash-sg` x0.03），仍可区分；
- * 只有「名称 + 费率」完全相同的极端情况才补 `（id）`，避免下拉里出现两个
- * 一模一样的选项。
- */
+/** 模型：目录可用 → 下拉（展示名 + 费率），否则文本输入。 */
 function modelField(cbCfg: CodebuddyConfigResult, configured: string): ConfigField {
   if (cbCfg.modelOptions.length === 0) {
-    return {
-      key: 'agents.codebuddy.model',
-      label: '使用模型',
-      type: 'input',
-      currentValue: configured,
-    };
+    return inputField('agents.codebuddy.model', '使用模型', configured);
   }
   const options = cbCfg.modelOptions.map((id) => {
     const name = cbCfg.modelDisplayNames[id];
@@ -72,13 +51,7 @@ function modelField(cbCfg: CodebuddyConfigResult, configured: string): ConfigFie
   for (const opt of options) {
     if ((textCounts.get(opt.text) ?? 0) > 1) opt.text = `${opt.text}（${opt.value}）`;
   }
-  return {
-    key: 'agents.codebuddy.model',
-    label: '使用模型',
-    type: 'select',
-    options,
-    currentValue: configured,
-  };
+  return selectField('agents.codebuddy.model', '使用模型', options, configured);
 }
 
 /** default 哨兵 = 不下发（跟随 CodeBuddy 默认 enabled）。 */
@@ -86,16 +59,15 @@ function thinkingLevelField(
   levels: ReadonlyArray<{ value: string; name: string }>,
   current: string,
 ): ConfigField {
-  return {
-    key: 'agents.codebuddy.thinkingLevel',
-    label: '思考档位',
-    type: 'select',
-    options: [
+  return selectField(
+    'agents.codebuddy.thinkingLevel',
+    '思考档位',
+    [
       { value: DEFAULT_SENTINEL, text: 'default（跟随 CodeBuddy 默认）' },
       ...levels.map((t) => ({ value: t.value, text: t.name })),
     ],
-    currentValue: current || DEFAULT_SENTINEL,
-  };
+    current || DEFAULT_SENTINEL,
+  );
 }
 
 /** 区域配置的 YAML 路径（与 runner / 目录探针共用同一份 env）。 */
@@ -103,37 +75,28 @@ const REGION_FIELD_KEY = 'agents.codebuddy.env.CODEBUDDY_INTERNET_ENVIRONMENT';
 /** 卡片哨兵：不写该键，交给宿主信号 / 双探针自动判定。 */
 const REGION_AUTO = 'auto';
 
-/**
- * 区域手动锁定：写 `agents.codebuddy.env.CODEBUDDY_INTERNET_ENVIRONMENT`。
- * `auto` 删除该键（自动判定）；internal / external 锁定对应端点。保存后
- * router 的 codebuddy identity 失效逻辑会清 runner / session，下一条消息生效。
- */
+/** 区域手动锁定：写 `agents.codebuddy.env.CODEBUDDY_INTERNET_ENVIRONMENT`。 */
 function regionField(current: string | undefined): ConfigField {
-  return {
-    key: REGION_FIELD_KEY,
-    label: '区域',
-    type: 'select',
-    options: [
+  return selectField(
+    REGION_FIELD_KEY,
+    '区域',
+    [
       { value: REGION_AUTO, text: 'auto（自动判定）' },
       { value: 'internal', text: 'internal（国内）' },
       { value: 'external', text: 'external（海外）' },
     ],
-    currentValue: current === 'internal' || current === 'external' ? current : REGION_AUTO,
-  };
+    current === 'internal' || current === 'external' ? current : REGION_AUTO,
+  );
 }
 
 /** 未配置 = 不下发（跟随 CodeBuddy 默认 false）。 */
 function sandboxField(current: boolean | undefined): ConfigField {
-  return {
-    key: 'agents.codebuddy.sandbox',
-    label: '命令沙箱',
-    type: 'select',
-    options: [
-      { value: DEFAULT_SENTINEL, text: 'default（跟随 CodeBuddy 默认）' },
-      ...SANDBOX_OPTIONS,
-    ],
-    currentValue: current === undefined ? DEFAULT_SENTINEL : String(current),
-  };
+  return selectField(
+    'agents.codebuddy.sandbox',
+    '命令沙箱',
+    [{ value: DEFAULT_SENTINEL, text: 'default（跟随 CodeBuddy 默认）' }, ...SANDBOX_OPTIONS],
+    current === undefined ? DEFAULT_SENTINEL : String(current),
+  );
 }
 
 export class CodebuddyConfigBuilder implements AgentConfigCardBuilder {

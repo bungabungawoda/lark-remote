@@ -1,21 +1,7 @@
 /**
- * KimiAcpRunner: workspace-lifetime runner using the Kimi ACP protocol
- * (`kimi acp`, JSON-RPC over stdio).
- *
- * Flow per run: acquire persistent connection → session/new or session/resume
- * → synthetic init → session/prompt → consume session/update notifications
- * until prompt settles → result event.
- *
- * Turn/connection/compact/approval orchestration lives in BaseAcpRunner.
- * Kimi-specific parts:
- * - compaction is a BACKGROUND task: after the compact prompt settles, poll
- *   wire.jsonl for a NEW terminal compaction record (§5.2, never fake success)
- * - terminal/* reverse RPC: kimi delegates Bash execution to the client —
- *   this runner spawns one-shot local bash processes (handleTerminalRequest)
- * - terminal-backed Bash tool notifications are filtered (bashToolCallIds) so
- *   the run card doesn't get duplicate output-less Bash panels
- * - AskUserQuestion flows through elicitation forms + a request_permission
- *   question bridge (buildQuestionResponse)
+ * KimiAcpRunner: workspace-lifetime runner using the Kimi ACP protocol (`kimi acp`, JSON-RPC over stdio). —
+ * Kimi-specific parts: - compaction is a BACKGROUND task: after the compact prompt settles, poll wire.jsonl
+ * for a NEW terminal compaction record (§5.2, never fake success) - termina…
  */
 
 import type { AgentKind } from '../../../agent-kinds.js';
@@ -27,9 +13,10 @@ import { createShellBackend, type ShellBackend } from '../../../platform/shell.j
 
 import { StringDecoder } from 'node:string_decoder';
 import {
-  ConnectionManager,
-  type ConnectionManagerOptions,
-} from '../../common/jsonrpc/connection-manager.js';
+  acpRunnerBaseOptions,
+  BaseAcpRunner,
+  createAcpConnectionManager,
+} from '../../common/acp/base-acp-runner.js';
 import { JsonRpcClient } from '../../common/jsonrpc/client.js';
 import { KimiAcpTranslator } from './translator.js';
 import {
@@ -57,7 +44,6 @@ import {
 } from '../../common/acp/acp-approval.js';
 import { mapAnswersByIndex } from '../../question-common.js';
 import { getLogger } from '../../../logger/index.js';
-import { BaseAcpRunner } from '../../common/acp/base-acp-runner.js';
 import { createTerminator, type Terminator } from '../../../platform/terminator.js';
 
 // =============================================================================
@@ -85,11 +71,7 @@ interface KimiAcpRunnerOptions {
    *  LLM 请求（引擎带重试），时长无上限，旧的固定 30s 轮询超时已删除。 */
   compactIdleTimeoutMs?: number;
   model?: string;
-  /**
-   * 思考强度（`low`|`high`|`max`，取值由 `KIMI_THINKING_EFFORTS` 校验）。
-   * 经 `session/set_config_option {configId:'thinking'}` 下发；不下发则跑
-   * kimi 服务端默认档（配置卡片存了也不生效）。
-   */
+  /** 思考强度（`low`|`high`|`max`，取值由 `KIMI_THINKING_EFFORTS` 校验）。 */
   thinkingEffort?: string;
   /** Kimi permission mode (user-facing: manual/auto/yolo). */
   permissionMode?: 'manual' | 'auto' | 'yolo';
@@ -101,6 +83,24 @@ interface KimiAcpRunnerOptions {
 const COMPACT_IDLE_TIMEOUT_MS = 10 * 60_000;
 /** Poll interval for the wire.jsonl compaction record. */
 const COMPACT_POLL_INTERVAL_MS = 1_000;
+
+/** ACP 握手能力：fs 关闭走服务端本地盘；terminal 常开；elicitation.form 开多选。 */
+const KIMI_CLIENT_CAPABILITIES = {
+  // fs 保持关闭：kimi 服务端在 fs 能力为 false 时走本地磁盘兜底
+  // （acpFsService.ts AcpHostFileSystem.inner），kimi 是本地子进程，
+  // 本地盘即工作区盘，读写正常；声明 true 则服务端改发 fs/* reverse
+  // RPC，lark-remote 未实现该面，文件读写会 METHOD_NOT_FOUND 失败。
+  fs: { readTextFile: false, writeTextFile: false },
+  // terminal 常开：yolo/auto 自主跑命令；manual 走 session/request_permission 审批。
+  terminal: true,
+  // AskUserQuestion 走 elicitation form（原生多题+多选；form 失败时
+  // kimi 服务端自动回退 request_permission 桥，客户端两者都处理）。
+  // 注意：ACP SDK 对 elicitation.form 的 zod schema 是对象
+  // （z.record(z.string(), z.any())），布尔 true 会被 kimi 服务端静默
+  // 丢弃 → elicitationForm=false → 多选回退成 request_permission 单选
+  // 桥（勾一个选项即提交）。必须用空对象 {}。
+  elicitation: { form: {} },
+};
 
 // =============================================================================
 // kimi terminal 工具（Bash 执行下放客户端）
@@ -160,28 +160,14 @@ function formatIdleWindow(ms: number): string {
 /** Duck-typed capability on the session reader for the completion-record polling. */
 interface CompactionRecordReader {
   readCompactionRecords?(sessionId: string, cwd: string): CompactionRecordLike[];
-  /**
-   * 增量追踪器（kimi reader 实现）：轮询期间免全量重读。可选——未实现时
-   * 回退一次性 readCompactionRecords（每秒全量读 + 全量 parse 的旧口径）。
-   */
+  /** 增量追踪器（kimi reader 实现）：轮询期间免全量重读。 */
   createCompactionRecordTracker?(
     sessionId: string,
     cwd: string,
   ): { records(): CompactionRecordLike[] } | null;
 }
 
-/**
- * Map user-facing permission mode to ACP mode id.
- *
- * ACP layer mode ids (acp-server/src/modes.ts:49):
- *   default → permission manual
- *   auto    → permission auto
- *   yolo    → permission yolo
- *   plan    → not exposed in v1
- *
- * This is not self-invented naming — both are official enums at their
- * respective layers. The mapping happens only at the ACP boundary.
- */
+/** Map user-facing permission mode to ACP mode id. */
 function toAcpMode(mode: 'manual' | 'auto' | 'yolo'): AcpMode {
   switch (mode) {
     case 'manual':
@@ -295,13 +281,8 @@ function permissionResponse(
 }
 
 /**
- * AskUserQuestion 回编（kind === 'question'）：
- * - elicitation form：answer → {action:'accept', content:{q0..qn}}（多选数组/
- *   单选字符串，key 按问题顺序）；decline → {action:'decline'}；cancel →
- *   {action:'cancel'}。
- * - request_permission 兜底桥：answer → 按 label 回显 q0_opt_{i} optionId；
- *   decline → q0_skip optionId（无则 cancelled）；cancel → cancelled。
- * 答案以 {问题文本: 值} 回传，先按问题顺序展开再协议编码。
+ * AskUserQuestion 回编（kind === 'question'）：- elicitation form：answer → {action:'accept',
+ * content:{q0..qn}}（多选数组/单选字符串，key…
  */
 function buildQuestionResponse(
   action: string,
@@ -327,9 +308,8 @@ export class KimiAcpRunner extends BaseAcpRunner<KimiAcpTranslator> {
   private thinkingEffort?: string;
   private readonly compactIdleTimeoutMs: number;
   /**
-   * §5.2 compaction baseline: wire.jsonl records sampled by compactBaseline()
-   * BEFORE the compact prompt fires (reset per compact run). onCompactPromptFired
-   * derives both the terminal-count baseline and the total-count probe from it.
+   * §5.2 compaction baseline: wire.jsonl records sampled by compactBaseline() BEFORE the compact prompt fires
+   * (reset per co…
    */
   private compactBaselineRecords: CompactionRecordLike[] = [];
 
@@ -343,11 +323,10 @@ export class KimiAcpRunner extends BaseAcpRunner<KimiAcpTranslator> {
   /** terminalId 自增序号（term-1, term-2, …）。 */
   private terminalSeq = 0;
   /**
-   * kimi 服务端对 Bash 工具的 tool_call/tool_call_update 通知（title='Bash'）。
-   * Bash 的真实执行走 terminal/* reverse RPC 下放客户端，tool 事件由本 runner
-   * 自产（tool_use 带命令、tool_result 带本地输出）；这些通知必须过滤，否则
-   * 卡片出现双份 Bash 面板（通知版无 rawInput、terminal embed 无 rawOutput，
-   * 只能渲染「_无输出_」）。收集到的 toolCallId 用于过滤对应的 update。
+   * kimi 服务端对 Bash 工具的 tool_call/tool_call_update 通知（title='Bash'）。 — Bash 的真实执行走 terminal/*
+   * reverse RPC 下放客户端，tool 事件由本 runner 自产（tool_use 带命令、tool_result
+   * 带本地输出）；这些通知必须过滤，否则卡片出现双份 Bash 面板（通知版无 rawInput、terminal embed 无
+   * rawOutput，只能渲染「_无输出_」）。
    */
   private bashToolCallIds = new Set<string>();
   /** 当前 run 的 session cwd（terminal/create 未给 cwd 时回退用）。 */
@@ -358,55 +337,27 @@ export class KimiAcpRunner extends BaseAcpRunner<KimiAcpTranslator> {
    */
   private readonly terminator: Terminator = createTerminator({ graceMs: 2_000, agent: 'kimi' });
   /**
-   * shell seam：terminal/create 的可执行解析走这里。kimi 的
-   * ACP 服务端固定要 `bash -c`，win32 上没有 Git Bash 时必须在 seam 里变成
-   * 明确错误，而不是一个语焉不详的 spawn ENOENT。
+   * shell seam：terminal/create 的可执行解析走这里。 — kimi 的 ACP 服务端固定要 `bash -c`，win32 上没有 Git
+   * Bash 时必须在 seam 里变成明确错误，而不是一个语焉不详的 spawn ENOENT。
    */
   private readonly shell: ShellBackend = createShellBackend();
 
   constructor(opts: KimiAcpRunnerOptions) {
-    const managerOpts: ConnectionManagerOptions = {
-      binary: opts.binary ?? 'kimi',
-      args: opts.acpArgs ?? ['acp'],
-      env: opts.env,
-      requestTimeoutMs: opts.requestTimeoutMs,
-      idleTtlMs: opts.idleTtlMs,
-      initializeParams: {
-        protocolVersion: 1,
-        clientCapabilities: {
-          // fs 保持关闭：kimi 服务端在 fs 能力为 false 时走本地磁盘兜底
-          // （acpFsService.ts AcpHostFileSystem.inner），kimi 是本地子进程，
-          // 本地盘即工作区盘，读写正常；声明 true 则服务端改发 fs/* reverse
-          // RPC，lark-remote 未实现该面，文件读写会 METHOD_NOT_FOUND 失败。
-          fs: { readTextFile: false, writeTextFile: false },
-          // terminal 常开：yolo/auto 自主跑命令；manual 走 session/request_permission 审批。
-          terminal: true,
-          // AskUserQuestion 走 elicitation form（原生多题+多选；form 失败时
-          // kimi 服务端自动回退 request_permission 桥，客户端两者都处理）。
-          // 注意：ACP SDK 对 elicitation.form 的 zod schema 是对象
-          // （z.record(z.string(), z.any())），布尔 true 会被 kimi 服务端静默
-          // 丢弃 → elicitationForm=false → 多选回退成 request_permission 单选
-          // 桥（勾一个选项即提交）。必须用空对象 {}。
-          elicitation: { form: {} },
-        },
-      },
-      onConnected: (result) => {
-        this.captureInitializeResult(result);
-        const version = (result as { agentInfo?: { version?: string } } | undefined)?.agentInfo
-          ?.version;
-        if (version) {
-          getLogger().info(`[kimi-acp-runner] connected to Kimi ${version}`);
-        }
-      },
-    };
     super(
-      {
-        kind: opts.kind,
-        sessionReader: opts.sessionReader,
-        turnIdleTimeoutMs: opts.turnIdleTimeoutMs,
-        additionalDirectories: opts.additionalDirectories,
-      },
-      new ConnectionManager(managerOpts),
+      acpRunnerBaseOptions(opts),
+      createAcpConnectionManager(
+        {
+          kind: opts.kind,
+          binary: opts.binary ?? 'kimi',
+          args: opts.acpArgs ?? ['acp'],
+          env: opts.env,
+          requestTimeoutMs: opts.requestTimeoutMs,
+          idleTtlMs: opts.idleTtlMs,
+          clientCapabilities: KIMI_CLIENT_CAPABILITIES,
+          displayName: 'Kimi',
+        },
+        (result) => this.captureInitializeResult(result),
+      ),
     );
     this.model = opts.model;
     this.thinkingEffort = opts.thinkingEffort;
@@ -414,22 +365,7 @@ export class KimiAcpRunner extends BaseAcpRunner<KimiAcpTranslator> {
     this.compactIdleTimeoutMs = opts.compactIdleTimeoutMs ?? COMPACT_IDLE_TIMEOUT_MS;
   }
 
-  protected get logTag(): string {
-    return 'kimi-acp-runner';
-  }
-
-  protected get turnTimeoutErrorMessage(): string {
-    return 'Kimi ACP turn timed out';
-  }
-
-  protected get turnInterruptedErrorMessage(): string {
-    return 'Kimi ACP turn interrupted';
-  }
-
-  protected get connectionClosedMessage(): string {
-    return 'Kimi ACP connection closed';
-  }
-
+  /** kimi 的压缩是后台任务：prompt 结算后仍要等 wire.jsonl 终态。 */
   protected shouldDeferStop(): boolean {
     return !this.promptSettled;
   }
@@ -496,15 +432,8 @@ export class KimiAcpRunner extends BaseAcpRunner<KimiAcpTranslator> {
   }
 
   /**
-   * §5.2: compaction is a BACKGROUND task — the prompt settles before the
-   * wire.jsonl terminal record lands. Baselines are captured BEFORE the
-   * compact prompt fires (see compactBaseline override — a begin record
-   * landing after the fire must count as new activity, not baseline), then
-   * wait for a NEW terminal (complete/apply → completed; cancel → cancelled)
-   * before producing the result. There is NO total timeout — silence beyond
-   * compactIdleTimeoutMs yields 'unknown' (never a fake success). Keeps the
-   * connection alive while the background compaction finishes — otherwise
-   * dispose/exit kills it and the record never lands.
+   * §5.2: compaction is a BACKGROUND task — the prompt settles before the wire.jsonl terminal record lands. —
+   * There is NO total timeout — silence beyond compactIdleTimeoutMs yields 'unknown' (never a fake success).
    */
   protected override compactBaseline(sessionId: string, opts: SpawnOptions): number {
     const compactionReader = (this.sessionReader as CompactionRecordReader).readCompactionRecords;
@@ -596,10 +525,9 @@ export class KimiAcpRunner extends BaseAcpRunner<KimiAcpTranslator> {
   }
 
   /**
-   * 语义等待在 prompt 触发的那一刻武装。引擎静默超过 compactIdleTimeoutMs
-   * 就给出 compact 语义终态，不等 session/prompt 结算——否则挂住的 prompt 会把
-   * 用户拖到通用 turnIdleTimeout（默认 30min），拿到的还是一个语义泛化的 turn
-   * 超时，而不是「压缩状态未知 / 可重试」。
+   * 语义等待在 prompt 触发的那一刻武装。 — 引擎静默超过 compactIdleTimeoutMs 就给出 compact 语义终态，不等
+   * session/prompt 结算——否则挂住的 prompt 会把用户拖到通用 turnIdleTimeout（默认
+   * 30min），拿到的还是一个语义泛化的 turn 超时，而不是「压缩状态未知 / 可重试」。
    */
   private awaitCompactionOutcome(input: {
     snapshot: () => CompactionRecordLike[];
@@ -640,10 +568,7 @@ export class KimiAcpRunner extends BaseAcpRunner<KimiAcpTranslator> {
     });
   }
 
-  /**
-   * kimi 的 question 桥形态不同，覆写默认的 permission 映射。getter 仅用于
-   * 满足 BaseAcpRunner 的抽象契约（本类实际走 override，不会消费它）。
-   */
+  /** kimi 的 question 桥形态不同，覆写默认的 permission 映射。 */
   protected override get approvalKinds(): AcpApprovalKinds {
     return KIMI_APPROVAL_KINDS;
   }
@@ -669,15 +594,7 @@ export class KimiAcpRunner extends BaseAcpRunner<KimiAcpTranslator> {
     };
   }
 
-  /**
-   * Hot-apply a permission-mode change to the live ACP session.
-   *
-   * The local cache is always updated so `getStatusInfo()` (and therefore
-   * `/s`) reflects the new mode immediately. When a session is connected,
-   * re-sends `session/set_mode` so the running session picks up the new mode
-   * without waiting for the runner to be evicted/recreated. Failure is
-   * non-fatal: the next setupTurn re-applies the cached mode unconditionally.
-   */
+  /** Hot-apply a permission-mode change to the live ACP session. */
   async updateApprovalMode(settings: {
     permissionMode?: 'manual' | 'auto' | 'yolo';
   }): Promise<void> {
@@ -691,20 +608,7 @@ export class KimiAcpRunner extends BaseAcpRunner<KimiAcpTranslator> {
   // Internal
   // =========================================================================
 
-  /**
-   * §5.2: 等 wire.jsonl 出现 NEW 压缩终态记录，返回判别结果而非 void。
-   *
-   * 压缩是完整 LLM 请求（引擎 ≤5 次重试 + overflow 收缩重试），时长无上限；
-   * 旧「固定 30s 超时 = 成功」已删除。出口：
-   *   completed — 观察到 full_compaction.complete / context.apply_compaction；
-   *   cancelled — 观察到 full_compaction.cancel（API 失败/abort 与用户取消共用，
-   *               绝不当成功）；
-   *   stopped   — 等待中 stop()/forceFinish（consumeTurn 产 interrupted 兜底）；
-   *   unknown   — 距上次观察到任何新 compaction 记录（begin/terminal）超过
-   *               compactIdleTimeoutMs（沉默超时，压缩可能仍在后台进行）。
-   * 观察到新记录即重置沉默时钟，并顺带重置 turn idle 时钟（lastEventAt +
-   * wakeWaiters），避免数分钟的压缩被 consumeTurn 滚动空闲看门狗误杀。
-   */
+  /** §5.2: 等 wire.jsonl 出现 NEW 压缩终态记录，返回判别结果而非 void。 */
   private async waitForCompactionTerminal(
     snapshot: () => CompactionRecordLike[],
     baselineTerminalCount: number,
@@ -754,14 +658,8 @@ export class KimiAcpRunner extends BaseAcpRunner<KimiAcpTranslator> {
   }
 
   /**
-   * Filter kimi's own Bash tool notifications so the run card doesn't get a
-   * duplicate, output-less Bash panel alongside the runner-produced one.
-   *
-   * - tool_call title='Bash' → remember the toolCallId, drop the notification
-   *   (the tool_use comes from terminal/create with the real command).
-   * - tool_call_update for a remembered id → drop (streaming args deltas and
-   *   the terminal embed final update; the tool_result is emitted locally).
-   * Returns true when the notification should be swallowed.
+   * Filter kimi's own Bash tool notifications so the run card doesn't get a duplicate, output-less Bash panel
+   * alongside the…
    */
   private filterBashNotifications(params: unknown): boolean {
     if (typeof params !== 'object' || params === null) return false;
@@ -843,15 +741,7 @@ export class KimiAcpRunner extends BaseAcpRunner<KimiAcpTranslator> {
     this.pushEvents(events);
   }
 
-  /**
-   * Handle a kimi terminal/* reverse RPC by spawning a one-shot local process.
-   *
-   * 契约（kimi-code acp-terminal/acpTerminalRunner.ts）：
-   *   create → 立即回 {terminalId}，进程异步跑，不阻塞 RPC；
-   *   output → 回累计 stdout（非增量，服务端按 emitted 偏移切片）；
-   *   wait_for_exit → 未退出则等 exit 再回 {exitCode, signal}；
-   *   kill/release → 杀进程并回 {}。
-   */
+  /** Handle a kimi terminal/* reverse RPC by spawning a one-shot local process. */
   private async handleTerminalRequest(
     id: number | string,
     method: string,
@@ -952,9 +842,8 @@ export class KimiAcpRunner extends BaseAcpRunner<KimiAcpTranslator> {
   }
 
   /**
-   * 走 shell seam：argv 逐 token 保留，只把「可执行文件在哪」收口——win32 上
-   * Git Bash 缺失时在这里抛 ShellUnavailableError，由 handleTerminalRequest 转成
-   * 明确的 Terminal request failed 回执，而不是一个语焉不详的 spawn ENOENT。
+   * 走 shell seam：argv 逐 token 保留，只把「可执行文件在哪」收口——win32 上 Git Bash 缺失时在这里抛
+   * ShellUnavailableError，由 handleTerminalRequest 转成明确…
    */
   private spawnTerminalProcess(
     params: TerminalCreateParams,
@@ -1003,9 +892,7 @@ export class KimiAcpRunner extends BaseAcpRunner<KimiAcpTranslator> {
     proc.stderr?.on('data', (chunk) => append(chunk, stderrDecoder));
   }
 
-  /**
-   * 退出/错误收尾管线：tool_result 必须先入队，再放行 `wait_for_exit`。
-   */
+  /** 退出/错误收尾管线：tool_result 必须先入队，再放行 `wait_for_exit`。 */
   private wireTerminalExit(
     proc: ChildProcess,
     handle: TerminalHandle,
@@ -1093,9 +980,8 @@ export class KimiAcpRunner extends BaseAcpRunner<KimiAcpTranslator> {
   }
 
   /**
-   * 取 terminal handle；不存在时回 INVALID_PARAMS 错误并返回 undefined，
-   * 调用方直接 return（terminal/output、wait_for_exit、kill、release 四个
-   * handler 共用的 get+respondError 守卫）。
+   * 取 terminal handle；不存在时回 INVALID_PARAMS 错误并返回 undefined，调用方直接
+   * return（terminal/output、wait_for_exit、kill、release 四个 handl…
    */
   private requireTerminal(id: number | string, terminalId: string): TerminalHandle | undefined {
     const handle = this.terminals.get(terminalId);
@@ -1135,10 +1021,7 @@ export class KimiAcpRunner extends BaseAcpRunner<KimiAcpTranslator> {
 
   /** terminal/kill: 立即杀进程组，回 {}。 */
   private async handleTerminalKill(id: number | string, params: TerminalKillParams): Promise<void> {
-    const handle = this.requireTerminal(id, params.terminalId);
-    if (!handle) return;
-    await this.terminator.stop(handle.proc, { immediate: true });
-    this.currentClient?.respond(id, {});
+    await this.stopTerminal(id, params.terminalId, false);
   }
 
   /** terminal/release: 从 map 删除；进程仍在则一并杀，回 {}。 */
@@ -1146,9 +1029,18 @@ export class KimiAcpRunner extends BaseAcpRunner<KimiAcpTranslator> {
     id: number | string,
     params: TerminalReleaseParams,
   ): Promise<void> {
-    const handle = this.requireTerminal(id, params.terminalId);
+    await this.stopTerminal(id, params.terminalId, true);
+  }
+
+  /** kill / release 共用的立即终止路径；release 额外从表里删除。 */
+  private async stopTerminal(
+    id: number | string,
+    terminalId: string,
+    release: boolean,
+  ): Promise<void> {
+    const handle = this.requireTerminal(id, terminalId);
     if (!handle) return;
-    this.terminals.delete(params.terminalId);
+    if (release) this.terminals.delete(terminalId);
     // stop 对已退出进程是 no-op；仍在跑则立即 SIGTERM+SIGKILL。
     await this.terminator.stop(handle.proc, { immediate: true });
     this.currentClient?.respond(id, {});

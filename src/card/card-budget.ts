@@ -8,87 +8,23 @@ import { truncateUtf8 } from '../common/truncate.js';
 import { cardWithHeader } from './card-shared.js';
 
 /**
- * 静态卡片体积保护
- *
- * 用于：auto-resume, /active, completion notification 等静态卡片
- * 不适用于：run-renderer 的流式卡片（已有独立保护）
- *
- * Docs: https://open.feishu.cn/document/uAjLw4CM/ukzMukzMukz/feishu-cards/card-components/containers/collapsible-panel
+ * 静态卡片体积保护用于：auto-resume, /active, completion notification 等静态卡片不适用于：run-renderer
+ * 的流式卡片（已有独立保护） Docs: https://open.feishu…
  */
 
-/**
- * 飞书单卡「元素」总量上限（实测）。
- *
- * 2026-10-19 用真实 API 在测试会话探测（`tests/feishu-live/feishu-card-element-total-limit.test.ts`
- * 与 `feishu-workspace-card-limit` / `feishu-order-active-card-limit`）：
- *
- * | 形状 | 结果 | elements 计数 |
- * | --- | --- | --- |
- * | 顶层平铺 99 个 div | ✅ | 99 |
- * | 顶层平铺 100 个 div | ❌ 11310 | 100 |
- * | 单列 column_set 内嵌 98 个 div | ✅ | 99 |
- * | 单列 column_set 内嵌 99 个 div | ❌ | 100 |
- * | `/order` 旧结构 20 行 | ❌ | 103 |
- * | `/ws` 旧结构 20 行 | ❌ | 101 |
- * | `/ws` 分页 15 行（整卡 227 个 JSON 对象） | ✅ | 80 |
- *
- * 判据是**递归统计 `elements` 数组成员**（不含 `columns`）**≤ 99**：所有实测的
- * 成功/失败点都被它分开，而"整卡 JSON 对象数"分不开（`/ws` 分页卡 227 个对象
- * 能发出去，平铺 100 个 div 只有 205 个对象却失败）。
- *
- * 另一个独立维度：单个 `column_set` 的列数（实测 66 列通过、67 列失败）。本仓库
- * 所有卡片的列数都在 3 以内，用不到这个上限，仅在此记录以免再次误判。
- *
- * **旧结论勘误**：仓库曾把 `230025` 记为「elements 过多」。本次探测中它一次都
- * 没有出现；元素超限统一是 `230099 / ErrCode: 11310 element exceeds the limit`。
- *
- * **补充判据（2026-11-08 实测）**：`elements` 数组成员数只是近似——它漏算了
- * 文本、列、按钮、select 选项等同样带 `tag` 的节点。真实边界是**整卡所有带
- * `tag` 的节点 ≤ 200**（见 `FEISHU_MAX_CARD_COMPONENTS`）。对纯 div 卡片两者
- * 恰好等价（每个 div 带 1 个文本节点），但对 `column_set` / `select` 密集的
- * 卡片，`elements` 会明显低估：15 行模型列表 + 24 个 select 选项的配置卡
- * `elements` 只有 78（低于 90），`tagged` 已达 201，仍被 11310 拒绝。
- *
- * `MAX_CARD_ELEMENTS` 取 90（相对实测 99 留 10% 余量），用于渲染前的保守裁剪。
- */
+/** 飞书单卡「元素」总量上限（实测）。 */
 export const MAX_CARD_ELEMENTS = 90;
 
-/**
- * 飞书单卡「组件」总量上限（实测，含）。
- *
- * 判据是**整卡所有带 `tag` 字段的节点**：div / column_set / column / button /
- * input / select / plain_text / lark_md / select 的每个选项文本 / header 标题。
- * 2026-11-08 真实 API 探测的通过/失败点（`tagged` 为整卡计数）：
- *
- * | 形状 | tagged | 结果 |
- * | --- | --- | --- |
- * | 配置卡 15 行模型 + 23 个选项 | 200 | ✅ |
- * | 配置卡 15 行模型 + 24 个选项 | 201 | ❌ 11310 |
- * | 顶层平铺 99 / 100 个 div | 199 / 201 | ✅ / ❌ |
- * | 单 column_set 内嵌 98 / 99 个 div | 199 / 201 | ✅ / ❌ |
- * | 单个 column_set 66 / 67 列 | 200 / 203 | ✅ / ❌ |
- * | 79 elements 的 select 密集卡（27 个选项） | 187 | ✅ |
- *
- * 边界正好落在 200：`tagged <= 200` 通过，`>= 201` 报 `11310 element exceeds
- * the limit`。字节数不是判据（同形状 30KB 文本通过，13KB 的配置卡被拒）。
- */
+/** 飞书单卡「组件」总量上限（实测，含）。 */
 const FEISHU_MAX_CARD_COMPONENTS = 200;
 
 /**
- * 渲染前的保守组件预算（相对实测 200 留 5% 余量）。
- *
- * 必须高于「纯 div 卡片按 `MAX_CARD_ELEMENTS` 裁到 90」时的组件数（90 个 div +
- * 90 个文本 + header 标题 = 181），否则元素预算与组件预算会互相打架。
+ * 渲染前的保守组件预算（相对实测 200 留 5% 余量）。 — 必须高于「纯 div 卡片按 `MAX_CARD_ELEMENTS` 裁到
+ * 90」时的组件数（90 个 div + 90 个文本 + header 标题 = 181），否则元素预算与组件预算会互相打架。
  */
 export const MAX_CARD_COMPONENTS = FEISHU_MAX_CARD_COMPONENTS - 10; // 实测 200 留 5% 余量
 
-/**
- * 卡片递归的 `elements` 数组成员数（`columns` 不计数）——与飞书实测边界对齐。
- *
- * 注意与"JSON 对象总数"不同：`column_set` 的 `column` 对象不计入，button 的
- * `behaviors`/`value` 也不计入。用它做预算才既不误伤能发出去的卡片，也不放过
- * 真正超限的卡片。
- */
+/** 卡片递归的 `elements` 数组成员数（`columns` 不计数）——与飞书实测边界对齐。 */
 interface CardCounts {
   elements: number;
   components: number;
@@ -127,13 +63,7 @@ export function countCardElements(card: unknown): number {
   return countCardTree(card).elements;
 }
 
-/**
- * 卡片递归的「带 tag 节点」总数——与飞书 11310 的真实边界对齐。
- *
- * 包含 `elements` 成员、`columns`、以及它们的文本/占位/选项等全部子节点，
- * 也就是渲染树上每个组件节点。用于补上 `countCardElements` 对 `column_set`
- * 与 `select` 密集卡片的低估（见 `FEISHU_MAX_CARD_COMPONENTS` 的实测表）。
- */
+/** 卡片递归的「带 tag 节点」总数——与飞书 11310 的真实边界对齐。 */
 export function countCardComponents(card: unknown): number {
   return countCardTree(card).components;
 }
@@ -147,11 +77,7 @@ interface CardBudgetOptions {
   truncationHint?: string;
 }
 
-/**
- * CardKit 2.0 卡片 JSON 的最小结构（仅本模块裁剪关心的字段）。
- *
- * 用结构化类型替代 `any`，让 count/truncate 两套遍历共享同一棵树的形状。
- */
+/** CardKit 2.0 卡片 JSON 的最小结构（仅本模块裁剪关心的字段）。 */
 interface CardText {
   tag?: string;
   content?: string;
@@ -259,12 +185,7 @@ function cardQuantityExceeded(card: CardNode): boolean {
   return counts.elements > MAX_CARD_ELEMENTS || counts.components > MAX_CARD_COMPONENTS;
 }
 
-/**
- * 元素总数超限时的裁剪：先丢最老的面板，再交给字节路径继续降级。
- *
- * 与字节路径分开是因为成因正交：字节超限来自内容长度（截断内容即可），元素
- * 超限来自元素个数（只能删元素）。两条路径共用 `getPanelIndices`。
- */
+/** 元素总数超限时的裁剪：先丢最老的面板，再交给字节路径继续降级。 */
 function enforceElementBudget(
   card: CardNode,
   opts: CardBudgetOptions = {},
@@ -316,31 +237,10 @@ type BudgetResult = {
 };
 
 /**
- * Byte-budget enforcement, extracted so table-limit fix can delegate to it
- * when table truncation alone doesn't bring the card under the byte limit.
- *
- * 裁剪判定是**结构化**的：所有 collapsible_panel 都是待裁剪对象，不看面板
- * 标题文本。历史教训：旧实现用
- * emoji 标题模式（🤖👤💭🔧🟢🔴）识别「会话事件面板」，但真实
- * sessionEventPanel 产出的标题是裸英文 type 名（emoji 在事件正文而非标题），
- * 导致裁剪阶段对真实 resume 卡零命中，任何 >28KB 的卡片无裁剪直通极端降级，
- * 整卡被替换成一句话。
- *
- * 渐进式降级（每级仍超限才进入下一级）：
- *   阶段1 逐面板截断内容（maxPanelContentBytes）
- *   阶段2 限制面板数量（删除最老，maxEventPanels）
- *   阶段3 丢弃全部面板，保留骨架（header/usage/按钮）+ 省略提示
- *   阶段4 截断剩余顶层 div 文本
- *   阶段5 裁下拉选项（最长的先裁，保留选中项与全部控件行）
- *   阶段6 兜底：丢弃最旧的顶层元素（配置卡以外的行式卡片）
- *   阶段7 最终兜底 minimal card（骨架本身已超限的病理场景）
+ * Byte-budget enforcement, extracted so table-limit fix can delegate to it when table truncation alone doesn't
+ * bring the…
  */
-/**
- * 字节预算降级各阶段共享的可变状态。
- *
- * 降级阶段与判定各自需要读写同一批计数；显式装进 ctx 后，各阶段是模块顶层
- * 命名函数，外层 `enforceByteBudget` 只做线性编排，不持有分支决策。
- */
+/** 字节预算降级各阶段共享的可变状态。 */
 interface ByteBudgetContext {
   truncated: CardNode;
   elements: CardElementNode[];
@@ -403,13 +303,7 @@ function byteBudgetElementsWithin(ctx: ByteBudgetContext): boolean {
   return !elementBudgetExceeded(ctx);
 }
 
-/**
- * 元素总数或组件总数是否超预算——把「裁剪后要补的省略提示」算进去。
- *
- * 提示本身占 1 个元素 / 2 个组件（div + 文本）；只按裸数量裁到恰好 MAX，
- * 补提示后就会越界，所有裁剪/判定共用这一个口径。提示对「删了面板/元素」与
- * 「裁了下拉选项」两种情况都要预留（任一来源非空都会写提示）。
- */
+/** 元素总数或组件总数是否超预算——把「裁剪后要补的省略提示」算进去。 */
 function elementBudgetExceeded(ctx: ByteBudgetContext): boolean {
   const hasHint = ctx.omitted > 0 || ctx.optionsTrimmed > 0;
   const hintElements = hasHint ? 1 : 0;
@@ -450,17 +344,20 @@ function byteBudgetTryFinish(
 }
 
 // ========== 阶段1：裁剪所有面板的内容 ==========
+/** 超预算则截断该 div 文本；返回是否发生截断（面板/顶层骨架共用）。 */
+function truncateDivText(el: CardElementNode, ctx: ByteBudgetContext): boolean {
+  if (el.tag !== 'div' || !el.text?.content) return false;
+  const content = el.text.content;
+  if (Buffer.byteLength(content, 'utf8') <= ctx.maxPanelContentBytes) return false;
+  el.text.content = truncateUtf8(content, ctx.maxPanelContentBytes);
+  return true;
+}
+
 function truncatePanelContents(ctx: ByteBudgetContext): void {
   for (const el of ctx.elements) {
     if (el.tag !== 'collapsible_panel') continue;
     for (const inner of el.elements ?? []) {
-      if (inner.tag === 'div' && inner.text?.content) {
-        const content = inner.text.content;
-        if (Buffer.byteLength(content, 'utf8') > ctx.maxPanelContentBytes) {
-          inner.text.content = truncateUtf8(content, ctx.maxPanelContentBytes);
-          ctx.modifications++;
-        }
-      }
+      if (truncateDivText(inner, ctx)) ctx.modifications++;
     }
   }
   if (ctx.modifications > 0) {
@@ -491,13 +388,7 @@ function dropAllPanels(ctx: ByteBudgetContext): void {
 // 骨架元素（header/usage 等）自身超限的情况（如超大 displayTitle）。
 function truncateTopLevelDivs(ctx: ByteBudgetContext): void {
   for (const el of ctx.elements) {
-    if (el.tag === 'div' && el.text?.content) {
-      const content = el.text.content;
-      if (Buffer.byteLength(content, 'utf8') > ctx.maxPanelContentBytes) {
-        el.text.content = truncateUtf8(content, ctx.maxPanelContentBytes);
-        ctx.textTruncations++;
-      }
-    }
+    if (truncateDivText(el, ctx)) ctx.textTruncations++;
   }
   if (ctx.textTruncations > 0) {
     ctx.reasons.push('text_truncated');
@@ -530,12 +421,7 @@ function collectSelectNodes(card: CardNode): CardElementNode[] {
   return found;
 }
 
-/**
- * 删一个选项：从尾部删，但绝不删选中项（选中项在尾部时改删它前一个）。
- *
- * 保留原顺序而不是把选中项提到队首：选项顺序（provider 分组/字母序）本身是
- * 信息，裁剪不该顺手重排。
- */
+/** 删一个选项：从尾部删，但绝不删选中项（选中项在尾部时改删它前一个）。 */
 function dropOneSelectOption(sel: CardElementNode): boolean {
   const options = sel.options;
   if (!options || options.length <= 1) return false;
@@ -623,12 +509,7 @@ function enforceByteBudget(
   return byteBudgetMinimalCard(ctx);
 }
 
-/**
- * 在卡片头部插入一条「省略了什么」的提示；没有任何省略时什么都不插。
- *
- * 事件口径（面板/元素被整块丢弃）与选项口径（下拉列表被收缩）分开命名：
- * 配置卡上没有「事件」，把裁掉的选项写成「事件未显示」会让人以为会话丢内容。
- */
+/** 在卡片头部插入一条「省略了什么」的提示；没有任何省略时什么都不插。 */
 function insertOmittedHint(ctx: ByteBudgetContext): void {
   const content = omittedHintContent(ctx);
   if (!content) return;
@@ -642,9 +523,7 @@ function omittedHintContent(ctx: ByteBudgetContext): string | undefined {
   return optionNote ? `${base}（另有 ${optionNote}未显示）` : base;
 }
 
-/**
- * 获取所有 collapsible_panel 的索引（结构化判定，不看标题文本）。
- */
+/** 获取所有 collapsible_panel 的索引（结构化判定，不看标题文本）。 */
 function getPanelIndices(elements: CardElementNode[]): number[] {
   const indices: number[] = [];
   for (let i = 0; i < elements.length; i++) {
@@ -655,11 +534,7 @@ function getPanelIndices(elements: CardElementNode[]): number[] {
   return indices;
 }
 
-/**
- * 遍历卡片元素树（含 collapsible_panel.elements 与 column_set.columns[].elements）。
- *
- * 计数与裁剪两条路径共用同一遍历，避免两套递归漂移（G5 Duplication）。
- */
+/** 遍历卡片元素树（含 collapsible_panel.elements 与 column_set.columns[].elements）。 */
 function walkCardElements(elements: CardElementNode[], visit: (el: CardElementNode) => void): void {
   for (const el of elements) {
     visit(el);
@@ -672,10 +547,7 @@ function walkCardElements(elements: CardElementNode[], visit: (el: CardElementNo
   }
 }
 
-/**
- * 卡片里含 markdown table 的 lark_md 字段，按**文档顺序**（计数与裁剪共用同一
- * 份遍历，避免两套递归漂移）。
- */
+/** 卡片里含 markdown table 的 lark_md 字段，按**文档顺序**（计数与裁剪共用同一份遍历，避免两套递归漂移）。 */
 function tableFields(card: object): Array<{ el: CardElementNode; tables: number }> {
   const fields: Array<{ el: CardElementNode; tables: number }> = [];
   walkCardElements((card as CardNode)?.body?.elements ?? [], (el) => {

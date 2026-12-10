@@ -1,13 +1,7 @@
 import { AGENT_DISPLAY_NAMES } from '../agent-kinds.js';
 import type { AgentKind } from '../agent-kinds.js';
 
-/**
- * Display name for an agent kind in the run card header.
- *
- * Display names are static UI labels, so the constant is the single source.
- * Keeping a second mutable registry here made render helpers depend on startup
- * order and forced tests to reset global state.
- */
+/** Display name for an agent kind in the run card header. */
 export function agentDisplayName(kind: string): string {
   return AGENT_DISPLAY_NAMES[kind as AgentKind] ?? kind;
 }
@@ -38,10 +32,7 @@ export function terminalToColor(terminal: string): string {
   return 'red';
 }
 
-/**
- * CardKit 2.0 静态卡骨架：schema/config/header + 给定 body elements。
- * 队列状态卡、预算兜底卡等"只有 header 文案 + 少量 div"的卡共用。
- */
+/** CardKit 2.0 静态卡骨架：schema/config/header + 给定 body elements。 */
 export function cardWithHeader(opts: {
   template: string;
   title: string;
@@ -58,13 +49,7 @@ export function cardWithHeader(opts: {
   };
 }
 
-/**
- * Create a CardKit 2.0 button with a callback behavior. Shared constructor
- * for every callback button in the card module (stop/new-session/compact/
- * approval decisions/question options/…) — previously each render site
- * hand-rolled the `{tag, text, type, behaviors}` object and they had drifted
- * (plain_text tag sometimes present, sometimes omitted).
- */
+/** Create a CardKit 2.0 button with a callback behavior. */
 export function cardButton(
   text: string,
   value: Record<string, unknown>,
@@ -88,39 +73,25 @@ export function cardButton(
   };
 }
 
-/**
- * Create a CardKit 2.0 stop button with behaviors callback.
- */
+/** Create a CardKit 2.0 stop button with behaviors callback. */
 export function stopButton(runId: string): object {
   return cardButton('⏹ 停止', { cmd: 'stop', runId }, { type: 'danger' });
 }
 
-/**
- * Create a CardKit 2.0 "new session" button with behaviors callback.
- * Standardized: ✨ 新会话 + primary type
- */
+/** Create a CardKit 2.0 "new session" button with behaviors callback. */
 export function newSessionButton(): object {
   return cardButton('✨ 新会话', { cmd: 'new-session' }, { type: 'primary' });
 }
 
 /**
  * Create a CardKit 2.0 Compact button for any runCompact-capable runner
- * (codex/kimi/opencode/pi/claude，鸭子类型 `'runCompact' in runner` 探测）。
- * Triggers the compact flow via the compact callback（handler 按
- * runId 解析 agentKind，claude 走 stream-json 内建 /compact）。
+ * (codex/kimi/opencode/pi/claude，鸭子类型 `'runCompact'…
  */
 export function compactButton(runId: string): object {
   return cardButton('🗜 Compact', { cmd: 'compact', runId }, { type: 'primary' });
 }
 
-/**
- * Create a CardKit 2.0 Compact button for resume cards (auto-resume / `/resume <id>`).
- * Unlike compactButton (which targets a finished run's runId), this targets a
- * sessionId directly: the bridge resolves the session and calls the runner's
- * runCompact() without a runId. Carries agent so the handler routes
- * to the correct session reader + runner when the card was rendered for a
- * non-default agent.
- */
+/** Create a CardKit 2.0 Compact button for resume cards (auto-resume / `/resume <id>`). */
 export function resumeCompactButton(sessionId: string, agent: string): object {
   return cardButton('🗜 Compact', { cmd: 'resume.compact', sessionId, agent }, { type: 'primary' });
 }

@@ -1,28 +1,7 @@
 import qrcode from 'qrcode-generator';
 import { currentPlatform, isWin32 } from '../platform/select.js';
 
-/**
- * Terminal rendering for the first-run wizard's QR symbol.
- *
- * Everything is drawn from one module matrix. Two renderers exist because
- * terminals disagree about block glyphs:
- *
- * - `full-block` draws each module as two `█` columns. It only relies on the
- *   full block glyph, which every console font has, and stays square in a
- *   typical 1:2 terminal cell. This is the Windows-safe rendering.
- * - `half-block` packs two QR rows into one text row with `▀`/`▄`. It is half
- *   as tall, but needs a font that draws those glyphs as exact half-height
- *   blocks — Windows consoles (raster/CJK fonts, extra line spacing) often
- *   don't, which is why the symbol printed there often cannot be scanned.
- *
- * Both renderers emit the 4-module light quiet zone the QR spec requires;
- * `qrcode-terminal`'s half-block output had none, and a missing quiet zone
- * alone can make scanners fail.
- *
- * Polarity follows `qrcode-terminal`: glyphs are painted in the foreground
- * colour and stand for the *light* modules, so the terminal's dark background
- * supplies the dark modules (the common default theme).
- */
+/** 首启向导的终端二维码渲染。 */
 
 /** Light modules that must surround a symbol for scanners to lock on (QR spec). */
 const QUIET_ZONE = 4;
@@ -94,15 +73,7 @@ function renderHalfBlock(symbol: QrSymbol): string {
   return rows.join('\n');
 }
 
-/**
- * Render a scannable symbol for the current terminal.
- *
- * Prefers the Windows-safe full-block rendering; when it is too wide for the
- * terminal, POSIX terminals fall back to the compact half-block rendering
- * (macOS/Linux terminals draw its glyphs correctly). Windows deliberately does
- * not: half blocks are exactly what does not scan there, so the caller falls
- * back to the image file instead. Returns `null` when nothing fits.
- */
+/** Render a scannable symbol for the current terminal. */
 export function renderTerminalQr(
   text: string,
   options: { columns?: number; platform?: NodeJS.Platform } = {},
@@ -121,25 +92,14 @@ export function renderTerminalQr(
   return null;
 }
 
-/**
- * Render the symbol as a GIF.
- *
- * The escape hatch for terminals where block rendering still does not scan
- * (narrow window, missing glyphs): a real image file always scans.
- */
+/** Render the symbol as a GIF. */
 export function renderQrImage(text: string, cellSize = 8): Buffer {
   const symbol = buildSymbol(text);
   const dataUrl = symbol.createDataURL(cellSize);
   return Buffer.from(dataUrl.slice(dataUrl.indexOf(',') + 1), 'base64');
 }
 
-/**
- * Whether the wizard should also write the QR image file.
- *
- * Windows always gets the file: its consoles are exactly where block glyphs
- * render unreliably, so the image is the dependable path there. Elsewhere the
- * file is only written when the terminal could not show a symbol at all.
- */
+/** Whether the wizard should also write the QR image file. */
 export function needsQrImage(
   terminalQr: TerminalQr | null,
   platform: NodeJS.Platform = currentPlatform,

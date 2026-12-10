@@ -1,11 +1,6 @@
 /**
- * Kimi config loader
- *
- * Dynamically reads available models from `kimi provider list --json`,
- * provides dynamic dropdown options for /config card.
- *
- * 同步读走统一 SWR 快照（`SyncCatalog`）：TTL 过期返回旧清单 + 后台异步刷新，
- * 不再在卡片构建路径上同步 spawn（上限 10s，会卡住整个事件循环）。
+ * Kimi config loader Dynamically reads available models from `kimi provider list --json`, provides dynamic
+ * dropdown optio…
  */
 
 import { getLogger } from '../logger/index.js';
@@ -16,10 +11,7 @@ import { SyncCatalog } from './catalog-cache.js';
 export const KIMI_THINKING_EFFORTS = ['low', 'high', 'max'] as const;
 export type KimiThinkingEffort = (typeof KIMI_THINKING_EFFORTS)[number];
 
-/**
- * 兜底 effort 全集就是 schema 枚举本身（不是另一份字面量，否则新增取值要改两处）。
- * 类型放宽为 readonly string[]：消费侧拿的是外部输入过滤后的兜底列表，不做枚举窄化。
- */
+/** 兜底 effort 全集就是 schema 枚举本身（不是另一份字面量，否则新增取值要改两处）。 */
 export const FALLBACK_EFFORTS: readonly string[] = KIMI_THINKING_EFFORTS;
 
 /** Kimi provider list JSON structure */
@@ -103,12 +95,7 @@ function buildDefaultResult(): KimiConfigResult {
   };
 }
 
-/**
- * 解析 `kimi provider list --json` 输出。
- *
- * effort 只保留 schema 枚举内的值（Layer 2 过滤）；默认档非法时回退 `max`。
- * 清单为空 → 默认清单（卡片不能空下拉）。
- */
+/** 解析 `kimi provider list --json` 输出。 — 清单为空 → 默认清单（卡片不能空下拉）。 */
 function parseKimiProviderList(output: string): KimiConfigResult {
   const logger = getLogger();
   const data = JSON.parse(output) as KimiProviderListJson;
@@ -195,10 +182,7 @@ const kimiCatalog = new SyncCatalog<KimiConfigResult>({
   negativeTtlMs: KIMI_NEGATIVE_CACHE_TTL_MS,
 });
 
-/**
- * Load Kimi models from `kimi provider list --json`（同步，卡片构建用）。
- * 命中快照直接返回；TTL 过期返回旧清单并在后台刷新；冷启动才同步 spawn 一次。
- */
+/** Load Kimi models from `kimi provider list --json`（同步，卡片构建用）。 */
 export function loadKimiConfig(): KimiConfigResult {
   return kimiCatalog.read();
 }

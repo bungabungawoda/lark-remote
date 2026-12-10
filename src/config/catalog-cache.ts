@@ -1,25 +1,6 @@
 /**
- * 配置卡模型目录的统一同步读契约（stale-while-revalidate）。
- *
- * 起因：`/config` 卡片每次点击都会 buildFields，四个 agent 的目录 loader 各自
- * 在 TTL 过期时同步 spawn CLI（opencode/kimi 上限 10s、codex 8s、pi 8s），直接
- * 阻塞整个事件循环——不只是配置卡回包，正在流式 patch 的 run 卡也一起卡住。
- * qoder/codebuddy 早就用「同步读快照 + 后台刷新」解决了同一个问题，这里把它
- * 抽成所有 agent 共用的契约。
- *
- * 语义（所有 agent 一致）：
- * - 命中未过期快照：直接返回，零 IO。
- * - 命中过期快照：返回旧快照（stale），同时点火一次后台异步刷新；「最后一次
- *   状态赢」，连点不会排队等刷新。
- * - 缓存键变化（binary / 配置目录 / 文件指纹）：**不返回旧清单**，改返 fallback
- *   并点火刷新——旧身份的清单冒充新身份，会让 UI 展示/写回一个不属于当前
- *   binary 或配置目录的模型 id。旧快照只作为刷新的 previous 值保留。
- * - 无快照且刷新在途：返回 fallback，不重复点火。
- * - 无快照（冷启动）：允许一次同步冷加载，保证首帧就有真实清单；启动时由
- *   `warm()` 后台预热，生产路径几乎不会走到这里。
- * - 刷新失败：负缓存（短 TTL）保留上次成功快照，不反复点火拖垮 CLI。
- *
- * 同步读路径**永不因 TTL 过期而 spawn**；刷新一律走调用方提供的异步 loader。
+ * 配置卡模型目录的统一同步读契约（stale-while-revalidate）。 — buildFields 每次点击都会跑，若 TTL 过期就同步
+ * spawn CLI（8–10s）会卡住事件循环，连正在流式 patch 的 run 卡一起卡。
  */
 import { getLogger } from '../logger/index.js';
 
@@ -132,10 +113,7 @@ export class SyncCatalog<T, C = void> {
     return task;
   }
 
-  /**
-   * 异步读：快照仍新鲜则直接返回，过期/缺失/键漂移时等待一次刷新。
-   * 与 `read` 的区别是调用方愿意等 IO；与 `refresh` 的区别是尊重 TTL。
-   */
+  /** 异步读：快照仍新鲜则直接返回，过期/缺失/键漂移时等待一次刷新。 */
   refreshIfStale(keyOverride?: string, ctx?: C): Promise<T> {
     const key = keyOverride ?? this.opts.key();
     const snap = this.snapshot;

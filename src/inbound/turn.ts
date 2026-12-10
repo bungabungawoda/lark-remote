@@ -1,8 +1,6 @@
 /**
- * 统一入站回合（InboundTurn）模型。
- *
- * 设计依据：`docs/zh/architecture/inbound-unified-input-design.md` §4。
- * 核心不变量：**一个用户意图 = 一个 turn**，且任何进 agent 的内容都必须已落到本地路径。
+ * 统一入站回合（InboundTurn）模型。 — 核心不变量：**一个用户意图 = 一个 turn**，且任何进 agent
+ * 的内容都必须已落到本地路径。
  */
 
 /** 附件种类（命名/展示语义）。与下载语义 `InboundMediaItem.type` 分离（§5.3）。 */

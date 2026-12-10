@@ -1,10 +1,4 @@
-/**
- * Self-update module for lark-remote.
- *
- * Provides version checking (npm registry query + cache),
- * package installation (detect package manager + global install),
- * and the combined workflow for the /update command and --update CLI flag.
- */
+/** Self-update module for lark-remote. */
 
 export {
   compareVersions,

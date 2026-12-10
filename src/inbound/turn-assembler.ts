@@ -1,15 +1,6 @@
 /**
- * InboundTurnAssembler：统一静默期窗口 + 合并 + 下载等待 + commit。
- *
+ * InboundTurnAssembler：统一静默期窗口 + 合并 + 下载等待 + commit。 —
  * 设计依据：`docs/zh/architecture/inbound-unified-input-design.md` §4、§5.2。
- *
- * 规则：
- * - 任何事件到达 → **重置** 700ms 定时器（按 `userId:chatId` 分桶），保证图/文任意顺序等价；
- * - 定时器到点 → 若本 turn 仍有 in-flight 下载 → 等待，落定后再 commit；
- * - 下载失败/超时 → 该项进 `rejected`，然后照常 commit；
- * - commit → 构造 prompt（`prompt.ts`）→ `onCommit`；
- * - **无文本且只有附件 → 不 commit**（决策 2），只发 `onReceipt` 回执；
- * - 命令消息由调用方 `flush()` 强制提交，不等窗口。
  */
 
 import { getLogger } from '../logger/index.js';
@@ -137,10 +128,7 @@ export class InboundTurnAssembler {
     this.armTimer(key, bucket);
   }
 
-  /**
-   * 强制提交窗口内已装配的内容（命令到达、退出前冲刷）。
-   * 仍有 in-flight 下载时先等它落定（避免丢掉附件路径）。
-   */
+  /** 强制提交窗口内已装配的内容（命令到达、退出前冲刷）。 */
   async flush(userId: string, chatId: string, reason: CommitReason = 'flush'): Promise<void> {
     const key = bucketKey(userId, chatId);
     const bucket = this.buckets.get(key);
@@ -206,10 +194,7 @@ export class InboundTurnAssembler {
     }, this.windowMs);
   }
 
-  /**
-   * 登记一次 in-flight 媒体下载：落定后合并结果，并在窗口已到期时触发 commit。
-   * 下载异常（含超时）记入 rejected，不阻断本 turn 的其它内容。
-   */
+  /** 登记一次 in-flight 媒体下载：落定后合并结果，并在窗口已到期时触发 commit。 */
   private trackMediaOutcome(
     bucket: Bucket,
     key: string,

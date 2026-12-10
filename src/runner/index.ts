@@ -1,11 +1,4 @@
-/**
- * Runner 模块入口
- *
- * 本文件负责：
- * 1. re-export 所有类型（从 types.ts）
- * 2. re-export AgentRunner 实现（从各 agent 目录）
- * （共享工具由消费方直接 import `common/*` 具体模块，不走 barrel）
- */
+/** Runner 模块入口本文件负责： 1. */
 
 // Re-export AgentRunner 实现（从各 agent 目录直连具体模块，不经过 barrel）
 export { ClaudeRunner } from './claude/runner.js';

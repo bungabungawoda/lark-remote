@@ -47,12 +47,10 @@ import { InboundMediaHandler } from './inbound-media.js';
 import type { InboundMediaPayload } from '../connector/index.js';
 import type { MediaOutcome } from '../inbound/turn.js';
 
-/**
- * Max events to read for the completion notification card (mirror router's
- * AUTO_RESUME_MAX_EVENTS = 5). Without a cap, readSessionContent returns every
- * event after the last user message and the card blows past Feishu's 28KB
- * budget.
- */
+/** Bridge 审批入口的入参类型直接取自 ApprovalActions，避免 7 份手写字面量漂移。 */
+type ApprovalOpts<K extends keyof ApprovalActions> = Parameters<ApprovalActions[K]>[0];
+
+/** Max events to read for the completion notification card (mirror router's AUTO_RESUME_MAX_EVENTS = 5). */
 const COMPLETION_NOTIFICATION_MAX_EVENTS = 5;
 
 /**
@@ -63,18 +61,16 @@ const COMPLETION_NOTIFICATION_MAX_EVENTS = 5;
 const MAX_CACHED_RUNNER_WORKSPACES = 10;
 
 /**
- * Max idle time (no stdout events) before a claude run is considered hung
- * (§9.12). When this fires the bridge calls `runner.stop()` to unblock the
- * serial queue — otherwise a single hung run would block every subsequent
- * message forever.
+ * Max idle time (no stdout events) before a claude run is considered hung (§9.12). — When this fires the
+ * bridge calls `runner.stop()` to unblock the serial queue — otherwise a single hung run would block every
+ * subsequent message forever.
  */
 const IDLE_TIMEOUT_MS = 15 * 60 * 1000;
 
 /**
- * 完成通知卡的标题 / 配色 / 结果行。
- *
- * 这张卡只在流式卡失败（settle==='unsent'）时补发，但终态必须如实反映：
- * 写死「✅ 会话已完成」会把出错/中断的 run 报成成功。
+ * 完成通知卡的标题 / 配色 / 结果行。 —
+ * 这张卡只在流式卡失败（settle==='unsent'）时补发，但终态必须如实反映：写死「✅ 会话已完成」会把出错/中断的 run
+ * 报成成功。
  */
 function completionNotificationPresentation(terminal: RunTerminal): {
   title: string;
@@ -173,10 +169,8 @@ interface AgentStreamRun {
 }
 
 /**
- * Seam (§7): the channel capabilities the bridge needs. `sendWithRetry` is
- * the minimum a Feishu channel must offer for the bridge to push messages
- * through it. Declared here so tests can satisfy it structurally without
- * `as unknown as` casts.
+ * Seam (§7): the channel capabilities the bridge needs. — `sendWithRetry` is the minimum a Feishu channel must
+ * offer for the bridge to push messages through it.
  */
 export interface BridgeChannel extends RunCardChannel {
   sendWithRetry(
@@ -190,10 +184,9 @@ export interface BridgeChannel extends RunCardChannel {
 }
 
 /**
- * 终态卡的渲染快照：run 结束后唯一还能改这张卡的地方。
- *
- * 后台任务的生命周期跨 turn，卡片收尾只是"这一轮的投影结束了"，任务本身还在
- * 跑；订阅拿到新名单后必须按 runId 找回同一张卡（state + 渲染选项 + 消息 id）。
+ * 终态卡的渲染快照：run 结束后唯一还能改这张卡的地方。 — 后台任务的生命周期跨
+ * turn，卡片收尾只是"这一轮的投影结束了"，任务本身还在跑；订阅拿到新名单后必须按 runId 找回同一张卡（state +
+ * 渲染选项 + 消息 id）。
  */
 export interface RunCardSnapshot {
   state: RunState;
@@ -213,16 +206,11 @@ export interface CommandContext {
   chatId: string;
   messageId: string;
   /**
-   * 本轮（装配窗口）全部入站 messageId，`messageId` 是其中最后一条。
-   * 只有走入站装配器的路径会填；卡片动作等单消息路径留空，收尾退化为只处理
-   * `messageId`。缺它会导致合并轮次里先到的消息挂着 Typing 不撤。
+   * 本轮（装配窗口）全部入站 messageId，`messageId` 是其中最后一条。 — 缺它会导致合并轮次里先到的消息挂着
+   * Typing 不撤。
    */
   turnMessageIds?: string[];
-  /**
-   * 本轮入站附件（已落盘）。仅入站装配器路径填；ACP runner 用它将图片
-   * 作为原生 content block 下发，其他 runner 继续依赖 prompt 里的
-   * `<attachments>` 文本块。
-   */
+  /** 本轮入站附件（已落盘）。 */
   turnAttachments?: SpawnAttachment[];
 }
 
@@ -274,21 +262,11 @@ interface BridgeDeps {
   };
   /** Override the idle watchdog timeout (default 15 min). Tests use a small value. */
   idleTimeoutMs?: number;
-  /**
-   * Multi-agent registry. `getRunner(cwd)` looks up
-   * `config.defaultAgent` here.
-   */
+  /** Multi-agent registry. */
   agentRegistry: AgentRegistry;
-  /**
-   * Session reader registry. Used by `resolveFinalUsage` and
-   * `sendCompletionNotificationCard` to read session content via
-   * `registry.get(config.defaultAgent)`.
-   */
+  /** Session reader registry. */
   sessionReaderRegistry: SessionReaderRegistry;
-  /**
-   * CodeBuddy 会话根目录（默认 `~/.codebuddy`）。测试注入临时目录，
-   * 避免读到真实家目录里的会话文件。
-   */
+  /** CodeBuddy 会话根目录（默认 `~/.codebuddy`）。 */
   codebuddyHome?: string;
 }
 
@@ -298,29 +276,15 @@ export interface ActiveRun {
   chatId: string;
   session: RunCardSession;
   cwd: string;
-  /**
-   * The exact runner instance that is running this run. interruptCurrentRun
-   * stops THIS instance directly rather than re-resolving via getRunner(cwd),
-   * so the runner is reachable even after clearRunners() empties the cache
-   * mid-run (a fresh empty runner's stop() was a no-op,
-   * leaving the real subprocess alive and the queue chain blocked forever).
-   */
+  /** The exact runner instance that is running this run. */
   runner: Runner;
   /**
-   * The agent kind that this run started with. The runner cache is keyed by
-   * (cwd, agentKind); eviction must use THIS kind, not `this.config.defaultAgent`
-   * at eviction time. Otherwise switching defaultAgent mid-run
-   * (via `/config`, whose clearRunners skips the active cwd) makes finalizeRun
-   * delete the wrong slot — the original agent's runner lingers in the cache
-   * with a stale config snapshot.
+   * The agent kind that this run started with. — Otherwise switching defaultAgent mid-run (via `/config`,
+   * whose clearRunners skips the active cwd) makes finalizeRun delete the wrong slot — the original agent's
+   * runner lingers in…
    */
   agentKind: AgentKind;
-  /**
-   * Session id this run actually used (from system.init / turn_started).
-   * Immutable run identity for final usage: a mid-run /new //resume //cd moves
-   * the global session pointer, so reading `sessionStore.getSessionId()` at the
-   * end attributes another session's tokens to this run.
-   */
+  /** Session id this run actually used (from system.init / turn_started). */
   sessionId?: string;
 }
 
@@ -331,22 +295,8 @@ export interface IdleWatchdog {
 }
 
 /**
- * Bridge owns the per-workspace serial processing queue (§9.6) and the
- * single-card streaming forwarding loop (§9.12 watchdog + session sync).
- *
- * The router delegates non-command messages here via `forwardToClaude` and
- * sends command results via `sendResult`. Serial processing is enforced per
- * cwd by `enqueue`: each cwd has its own Promise chain, so at
- * most one agent process runs per cwd at a time, while different
- * workspaces run in parallel (see `activeRuns`, §9.6). This is a load-bearing
- * invariant — concurrent spawns within one cwd would corrupt session
- * state. Most card actions go through `enqueueImmediate` (fire-and-forget,
- * outside the serial chain); only run-forwarding is serialized.
- *
- * The idle watchdog (§9.12) is also load-bearing: without it a hung agent
- * process would block its workspace's serial queue forever. Both invariants
- * now have a single owner (this class) and a test surface via the
- * Runner/BridgeChannel seams.
+ * Bridge owns the per-workspace serial processing queue (§9.6) and the single-card streaming forwarding loop
+ * (§9.12 watch…
  */
 export class Bridge {
   /** 飞书连接通道（public：集成测试的 seam，替代 as unknown as 访问）。 */
@@ -365,20 +315,11 @@ export class Bridge {
   private sessionReaderRegistry: SessionReaderRegistry;
   /** 入站媒体（图片/文件）落盘 + 合批提示。 */
   private readonly mediaHandler: InboundMediaHandler;
-  /**
-   * Per-workspace runner instances, keyed by (cwd, agentKind).
-   * Each agentKind has its own cache slot, so switching
-   * defaultAgent creates a NEW runner without evicting the old one. This
-   * eliminates the need for clearRunners() on agent switch, preventing the
-   * regression where clearRunners() orphaned a running subprocess and
-   * blocked the queue forever.
-   */
+  /** Per-workspace runner instances, keyed by (cwd, agentKind). */
   private runners = new Map<string, Map<AgentKind, Runner>>();
   /**
-   * Runner 槽位在「活跃运行期间配置变更」时被标 stale：clearRunners() 对
-   * 活跃 cwd 只标 stale、不立即 evict（避免误杀长驻连接），当前 run 结束后由
-   * finalizeRun 安全 evict+dispose，下一轮 getRunner 创建新配置的 runner。
-   * key 为 `${cwd}\u0000${agentKind}`。
+   * Runner 槽位在「活跃运行期间配置变更」时被标 stale：clearRunners() 对活跃 cwd 只标 stale、不立即
+   * evict（避免误杀长驻连接），当前 run 结束后由 finalizeRun 安全 evict+di…
    */
   private staleRunnerSlots = new Set<string>();
   /** Queue manager for per-workspace serial processing queue. */
@@ -393,46 +334,36 @@ export class Bridge {
     coordinatorFor: (runId) => this.approvalCoordinators.get(runId),
   });
   /**
-   * Compact 生命周期（见 compact.ts）：可压缩 run 记账、终态卡 / resume 卡
-   * 两条 Compact 入口、kimi 在途检测与压缩流式卡。activeRuns 槽位表按引用
-   * 共用——压缩注册前确认槽位空闲，否则 /stop 停错对象。
+   * Compact 生命周期（见 compact.ts）：可压缩 run 记账、终态卡 / resume 卡两条 Compact 入口、kimi
+   * 在途检测与压缩流式卡。 — activeRuns 槽位表按引用共用——压缩注册前确认槽位空闲，否则 /stop 停错对象。
    */
   private readonly compact: CompactLifecycle;
 
   /**
-   * 终态卡片的渲染快照（runId → state + options）：run 结束后 activeRuns 已
-   * 清空，而卡片上的「⏹ 停止」后台任务按钮（job.kill）还活着，需要按 runId
-   * 反查该 run 的 sessionId/cwd 才能停对任务。只保留最近若干条：单条快照受
-   * MAX_BLOCKS 约束（几十 KB 以内），用户只会点刚收到的卡；超出窗口的旧卡
-   * 会得到明确的「记录已回收」提示，不假装任务仍在。
+   * 终态卡片的渲染快照（runId → state + options）：run 结束后 activeRuns 已清空，而卡片上的「⏹
+   * 停止」后台任务按钮（job.kill）还活着，需要按 runId 反查该 run 的 sessionId/…
    */
   private runCardSnapshots = new Map<string, RunCardSnapshot>();
   private static readonly RUN_CARD_SNAPSHOT_MAX = 8;
 
   /**
-   * 终态卡后台任务订阅与停止（见 job-watch.ts）：job.kill、名单订阅与
-   * PATCH 串行链收在该模块；jobCardPatches 链内渲染读 snapshot.state，
-   * 「停止」与「订阅帧」并发不会把卡片写回旧内容。
+   * 终态卡后台任务订阅与停止（见 job-watch.ts）：job.kill、名单订阅与 PATCH 串行链收在该模块；jobCardPatches
+   * 链内渲染读 snapshot.state，「停止」与「订阅帧」并发不会把卡片写回旧内容。
    */
   private readonly jobWatch: JobWatchLifecycle;
 
   /**
-   * `!` bash 命令执行（见 bash-run.ts）：独立 runId 空间、独立登记表，不进
-   * activeRuns；绝不 re-chain 到 QueueManager（会自等待死锁）。/stop 的 bash
-   * 侧匹配与中断也收在该模块，避免误杀并行跑的 `!` 任务。
+   * `!` bash 命令执行（见 bash-run.ts）：独立 runId 空间、独立登记表，不进 activeRuns；绝不 re-chain 到
+   * QueueManager（会自等待死锁）。
    */
   private readonly bashRuns: BashRunLifecycle;
 
   /**
-   * 宿主轮次的 stop（见 host-stop.ts）：恢复会话 / 上一个实例留下的 turn
-   * 没有本地 activeRun，但 DSH 仍认 sessionId。`/stop` 的 fallback 与恢复卡
-   * 「终止」按钮共用这一条路径。
+   * 宿主轮次的 stop（见 host-stop.ts）：恢复会话 / 上一个实例留下的 turn 没有本地 activeRun，但 DSH 仍认
+   * sessionId。
    */
   private readonly hostStop: HostTurnStop;
-  /**
-   * CodeBuddy 会话根目录（默认 `~/.codebuddy`）。生产恒为默认值；测试注入
-   * 临时目录，避免读写真实家目录。
-   */
+  /** CodeBuddy 会话根目录（默认 `~/.codebuddy`）。 */
   private readonly codebuddyHome?: string;
   private readonly codebuddyRuntime: CodebuddyRuntime;
 
@@ -495,26 +426,15 @@ export class Bridge {
     });
   }
 
-  /**
-   * Get or create a runner for the given cwd, keyed by current defaultAgent.
-   *
-   * Cache key includes agentKind, so switching defaultAgent
-   * creates a NEW runner under a different key without evicting the old one.
-   * This eliminates the need for clearRunners() on agent switch.
-   */
+  /** Get or create a runner for the given cwd, keyed by current defaultAgent. */
   private getRunner(
     cwd: string,
     kind: AgentKind = this.config.defaultAgent,
     opts?: {
       /**
-       * 「这一轮即将开跑」：槽位被标 stale 且当前没有活跃 run 时，先 evict 旧
-       * 实例再新建。用于让 `/config` 变更（clearRunners 标 stale）不被中断路径
-       * 拖成「下一轮仍用旧配置」——旧实现只靠 finalizeRun 的守卫消费 stale，
-       * 而 `/stop` 会先摘槽位让守卫失效，stale 便留到再下一轮。
-       *
-       * 仅在开跑路径（forwardToClaude / streamCompact）与宿主轮次的 stop
-       * 传 true：killBackgroundJob 这类「借 runner 看一眼」
-       * 的调用不能触发实例替换。
+       * 「这一轮即将开跑」：槽位被标 stale 且当前没有活跃 run 时，先 evict 旧实例再新建。 —
+       * 仅在开跑路径（forwardToClaude / streamCompact）与宿主轮次的 stop 传 true：killBackgroundJob 这类「借
+       * runner 看一眼」的调用不能触发实例替换。
        */
       replaceStale?: boolean;
     },
@@ -576,14 +496,7 @@ export class Bridge {
     this.agentRegistry.updateConfig(config);
   }
 
-  /**
-   * Push updated approval-mode settings to active workspace-lifetime runners.
-   * `clearRunners()` deliberately skips workspaces with active runs; this
-   * gives those runners a chance to apply the new settings immediately via
-   * the unified duck method `updateApprovalMode` (codex → thread/settings/
-   * update, kimi → session/set_mode, opencode → session/set_mode) instead of
-   * keeping a stale snapshot until the runner is evicted/recreated.
-   */
+  /** Push updated approval-mode settings to active workspace-lifetime runners. */
   syncActiveApprovalModes(): void {
     for (const [cwd, active] of this.activeRuns) {
       const runner = active.runner as AgentRunner;
@@ -619,12 +532,7 @@ export class Bridge {
     'qoder',
   ]);
 
-  /**
-   * Internal ACP surface for the current user/agent, or undefined when the
-   * active agent is not ACP. Used by slash-command forwarding; not a user
-   * command. Creating the runner instance is enough — no connection is opened
-   * until a turn needs it.
-   */
+  /** Internal ACP surface for the current user/agent, or undefined when the active agent is not ACP. */
   getAcpOps(
     ctx: Pick<CommandContext, 'userId'>,
     agent: AgentKind = this.config.defaultAgent,
@@ -636,9 +544,8 @@ export class Bridge {
   }
 
   /**
-   * Whether the current agent advertised a slash command (e.g. `/review`).
-   * Unknown `/…` messages are forwarded to the agent only when this is true;
-   * otherwise the router keeps its "未知命令" reply.
+   * Whether the current agent advertised a slash command (e.g. `/review`). — Unknown `/…` messages are
+   * forwarded to the agent only when this is true; otherwise the router keeps its "未知命令" reply.
    */
   hasAgentSlashCommand(name: string, ctx: Pick<CommandContext, 'userId'>): boolean {
     const normalized = name.replace(/^\//, '').toLowerCase();
@@ -650,9 +557,7 @@ export class Bridge {
     );
   }
 
-  /** 入队时刻快照：当前 defaultAgent + 该 agent 的 sessionId（无 session 则 undefined）。
-   *  唯一捕获点：排队消息在入队时刻把 agent+session 钉进 AgentBinding，随任务闭包带到执行时刻
-   *  执行时刻，避免 /new、/config 在排队期间改写 live 状态导致语义漂移。 */
+  /** 入队时刻快照：当前 defaultAgent + 该 agent 的 sessionId（无 session 则 undefined）。 */
   currentBinding(userId: string): AgentBinding {
     const agent = this.config.defaultAgent;
     return {
@@ -662,9 +567,7 @@ export class Bridge {
     };
   }
 
-  /**
-   * Clear all cached runner instances. Call after config changes that affect runner config.
-   */
+  /** Clear all cached runner instances. */
   clearRunners(): void {
     // Skip workspaces with an active run: evicting their runner would orphan
     // the instance that owns the live subprocess — the running runner would
@@ -691,11 +594,8 @@ export class Bridge {
   }
 
   /**
-   * Evict a (cwd, agentKind) runner cache slot. Unregisters the runner from the
-   * process-level exit dispatcher first (without removal the singleton
-   * Set<Runner> retains every historical runner instance, so memory still grows
-   * with run count), then deletes the slot. Every runner-discarding path
-   * (clearRunners / finalizeRun / interruptCurrentRun) must go through this.
+   * Evict a (cwd, agentKind) runner cache slot. — Every runner-discarding path (clearRunners / finalizeRun /
+   * interruptCurrentRun) must go through this.
    */
   private evictRunnerSlot(cwd: string, kind: AgentKind): void {
     const workspaceMap = this.runners.get(cwd);
@@ -729,21 +629,12 @@ export class Bridge {
     }
   }
 
-  /**
-   * Update the idle watchdog window at runtime.
-   * Called by router constructor and `config.save` (when `idle.watchdogMinutes` changes
-   * via `/config` card). The idle interval reads `this.idleTimeoutMs` live on every
-   * tick, so the new threshold takes effect immediately for any in-flight run —
-   * there is no per-event timer to reset.
-   */
+  /** Update the idle watchdog window at runtime. */
   setIdleTimeout(ms: number): void {
     this.idleTimeoutMs = ms;
   }
 
-  /**
-   * Extract agent-specific run options from config.
-   * Returns model/effort/etc. based on current defaultAgent.
-   */
+  /** Extract agent-specific run options from config. */
   /** 解析某 agent 的 run 选项（forwardToClaude 用；测试直接调用的 seam）。 */
   getAgentRunOptions(agent: AgentKind = this.config.defaultAgent): {
     model?: string;
@@ -768,10 +659,7 @@ export class Bridge {
     return {};
   }
 
-  /**
-   * Enqueue a task into the workspace-level serial bridge queue.
-   * Delegates to QueueManager for actual implementation.
-   */
+  /** Enqueue a task into the workspace-level serial bridge queue. */
   enqueue(cwd: string, task: () => Promise<void>, opts?: EnqueueOptions): Promise<void> {
     return this.queueManager.enqueue(cwd, task, opts);
   }
@@ -781,10 +669,7 @@ export class Bridge {
     await this.queueManager.waitForCommittedWork();
   }
 
-  /**
-   * Execute a task immediately without going through the queue.
-   * Used for / commands that should respond immediately.
-   */
+  /** Execute a task immediately without going through the queue. */
   enqueueImmediate(cwd: string, task: () => Promise<void>): void {
     this.queueManager.enqueueImmediate(cwd, task);
   }
@@ -794,10 +679,7 @@ export class Bridge {
     return this.queueManager.getQueueInfo(cwd);
   }
 
-  /**
-   * lane 当前占用者的展示信息（排队卡与「立即执行」守卫共用）。
-   * 典型用途：占用者是 Compact 时拒绝 queue.immediate，避免中断压缩。
-   */
+  /** lane 当前占用者的展示信息（排队卡与「立即执行」守卫共用）。 */
   getQueueExecutingInfo(cwd: string): ExecutingInfo | undefined {
     return this.queueManager.getExecutingInfo(cwd);
   }
@@ -816,21 +698,16 @@ export class Bridge {
   }
 
   /**
-   * One-shot: replace the execution closure of an existing queued task in
-   * place, preserving its queue position. Used by queue.immediate after the
-   * user edits a queued message (see router handleQueueImmediate).
+   * One-shot: replace the execution closure of an existing queued task in place, preserving its queue position.
    */
   setTaskReplacement(cwd: string, messageId: string, task: () => Promise<void>): void {
     this.queueManager.setTaskReplacement(cwd, messageId, task);
   }
 
   /**
-   * One-shot: hold the target's run-card start until the returned release is
-   * called. queue.immediate uses it so its final toast is sent before the run
-   * card — the toast would otherwise be the newest message and the chat list
-   * would stop previewing the run card's title changes. The queue slot itself
-   * still begins normally; only run-card creation waits (see
-   * QueueManager.holdTaskRunStart).
+   * One-shot: hold the target's run-card start until the returned release is called. — queue.immediate uses it
+   * so its final toast is sent before the run card — the toast would otherwise be the newest message and the
+   * chat list would stop previewing the run card's tit…
    */
   holdQueueTaskRun(cwd: string, messageId: string): () => void {
     return this.queueManager.holdTaskRunStart(cwd, messageId);
@@ -842,22 +719,15 @@ export class Bridge {
   }
 
   /**
-   * Render the "cancelled" queue card for the click callback response.
-   *
-   * The click's resulting card state must travel in the response body: Feishu
-   * restores the pre-click snapshot when the response has no `card` field, so
-   * a background PATCH alone is silently undone.
+   * Render the "cancelled" queue card for the click callback response. — The click's resulting card state must
+   * travel in the response body: Feishu restores the pre-click snapshot when the response has no `card` field,
+   * so a background PATCH alone is sil…
    */
   buildCancelledQueueCard(cwd: string, messageId: string): object {
     return this.queueManager.buildCancelledQueueCard(cwd, messageId);
   }
 
-  /** Mark a queued task's card as executing immediately (grey out buttons).
-   *  Called by handleQueueImmediate so the user sees feedback right away
-   *  instead of waiting for the queue callback. Idempotent: the queue
-   *  callback's own updateQueueCardToExecuting call becomes a no-op because
-   *  updateQueueCardToExecuting deletes the card-message mapping in finally.
-   *  Returns the rendered card so the click callback response can carry it. */
+  /** Mark a queued task's card as executing immediately (grey out buttons). */
   async markQueueCardExecuting(cwd: string, messageId: string): Promise<object | undefined> {
     const task = this.getQueuedTask(cwd, messageId);
     return this.queueManager.updateQueueCardToExecuting(
@@ -873,13 +743,7 @@ export class Bridge {
     return this.queueManager.getQueuedTask(cwd, messageId);
   }
 
-  /**
-   * Whether a task with the given messageId has begun executing and has not
-   * settled yet. Lets handleQueueImmediate's final feedback distinguish a
-   * target that was cancelled from one that began while the interrupt was in
-   * flight (the latter is already running, so the toast must not claim
-   * "未安排执行").
-   */
+  /** Whether a task with the given messageId has begun executing and has not settled yet. */
   hasTaskBegan(messageId: string): boolean {
     return this.queueManager.hasBegan(messageId);
   }
@@ -889,13 +753,7 @@ export class Bridge {
     return this.queueManager.getQueuedTasks(cwd);
   }
 
-  /**
-   * Update the messagePreview for a queued task and build the updated queue
-   * card. Returns the card object to send back as the cardAction callback
-   * response (Feishu renders it in place), or null if the task is no longer
-   * queued. Returning the card via the callback response avoids the
-   * PATCH-vs-callback-response race that left the card stuck in edit state.
-   */
+  /** Update the messagePreview for a queued task and build the updated queue card. */
   async updateMessagePreview(
     cwd: string,
     messageId: string,
@@ -1011,11 +869,7 @@ export class Bridge {
     userId: string;
     chatId: string;
     runId?: string;
-    /**
-     * Card callback's server-provided message id. Used only as a narrow fallback
-     * when the behavior-value runId is missing or stale: the clicked card must
-     * be the one active run's card. A dashboard or historical card never matches.
-     */
+    /** Card callback's server-provided message id. — A dashboard or historical card never matches. */
     cardMessageId?: string;
     cwd?: string;
   }): Promise<InterruptOutcome> {
@@ -1088,11 +942,7 @@ export class Bridge {
     };
   }
 
-  /**
-   * Resolve a scoped card click by card identity. Empty input or multiple
-   * matches fail closed; production message ids are unique, but refusing an
-   * ambiguous stop is safer than killing several workspaces.
-   */
+  /** Resolve a scoped card click by card identity. */
   private activeRunsForCard(
     ownedActiveRuns: Array<[string, ActiveRun]>,
     cardMessageId: string | undefined,
@@ -1116,13 +966,7 @@ export class Bridge {
     return matches;
   }
 
-  /**
-   * 停掉一条已注册的 active run：置终态、停 runner、摘槽位、标 stale、
-   * 归零该 cwd 的队列执行计数。返回 runner 的停止结果（DSH 才有）。
-   *
-   * 只做「这一条 run」的事——跨多个 workspace 的遍历在调用方，避免再次
-   * 出现「停第一条就 return」的漏停。
-   */
+  /** 停掉一条已注册的 active run：置终态、停 runner、摘槽位、标 stale、归零该 cwd 的队列执行计数。 */
   private async interruptActiveRun(
     cwd: string,
     active: ActiveRun,
@@ -1212,12 +1056,7 @@ export class Bridge {
     return { ...(stop ? { stop } : {}), card: active.session.currentCard };
   }
 
-  /**
-   * Send a result message to the user (§7). Returns true on success, false on failure.
-   *
-   * `opts.onCardSent` 回传卡片的 messageId：终态卡收尾后还要靠它接收后台任务
-   * 更新（流式卡从 `cardSession.cardMessageId` 取，兜底发送只能从这里拿）。
-   */
+  /** Send a result message to the user (§7). */
   async sendResult(
     result: CommandResult,
     ctx: CommandContext,
@@ -1284,14 +1123,7 @@ export class Bridge {
     }
   }
 
-  /**
-   * Deliver a final answer that cannot fit in the run card as a Markdown file
-   * attachment. 卡片正文已被标记替代，文件是唯一的内容通道；此处绝不发纯文本
-   * （纯文本与卡片重复，也丢 Markdown 结构）。
-   *
-   * 发送成功即清理临时文件；失败时发一张提示卡（不是纯文本），完整回答
-   * 留在临时文件里（路径见错误日志），便于事后找回。
-   */
+  /** Deliver a final answer that cannot fit in the run card as a Markdown file attachment. */
   private async sendFinalAnswerFile(text: string, ctx: CommandContext): Promise<void> {
     let filePath: string | undefined;
     try {
@@ -1307,19 +1139,7 @@ export class Bridge {
     }
   }
 
-  /**
-   * Update an existing card in place (原地更新) instead of sending a new one.
-   *
-   * Used by /config cardAction handlers (config.set/input/save) so the
-   * user sees the card refresh on the same message bubble rather than getting
-   * a new card per click — same-message-bubble update pattern.
-   *
-   * Falls back to `sendResult` (which sends a new card as reply) when:
-   *   - `messageId` is missing (caller didn't pass ctx.messageId)
-   *   - `connector.updateCard` throws (card was deleted, network error, etc.)
-   *
-   * Returns true if the in-place update succeeded, false if it fell back.
-   */
+  /** Update an existing card in place (原地更新) instead of sending a new one. */
   async updateCardInPlace(card: object, ctx: CommandContext): Promise<boolean> {
     if (!ctx.messageId) {
       getLogger().warn(
@@ -1344,16 +1164,7 @@ export class Bridge {
     }
   }
 
-  /**
-   * Best-effort in-place refresh of a KNOWN card (no fallback send).
-   *
-   * `updateCardInPlace` falls back to sending a new card when the PATCH fails,
-   * which is right for the card the user just clicked (a silent failure would
-   * leave the click with no feedback) but wrong when refreshing *sibling*
-   * cards: an expired/withdrawn card would spawn a duplicate card on every
-   * edit. Callers that fan out to several cards use this instead and drop the
-   * card id from their set on `false`.
-   */
+  /** Best-effort in-place refresh of a KNOWN card (no fallback send). */
   async patchCard(messageId: string, card: object): Promise<boolean> {
     try {
       await this.connector.updateCard(messageId, card);
@@ -1367,12 +1178,7 @@ export class Bridge {
     }
   }
 
-  /**
-   * 终态快照的写入点：finalize 时把当前 state + 渲染选项留一份。
-   *
-   * 不放在 finish() 里：bridge 才知道 hasRunCompact 等渲染选项，且 eviction
-   * 与 activeRuns 生命周期在同一个地方收口。
-   */
+  /** 终态快照的写入点：finalize 时把当前 state + 渲染选项留一份。 */
   private rememberRunCardSnapshot(
     runId: string,
     state: RunState,
@@ -1416,13 +1222,7 @@ export class Bridge {
     return this.jobWatch.killBackgroundJob(runId, jobId, ctx);
   }
 
-  /**
-   * Re-render the cached terminal card for a run without touching the network.
-   *
-   * Stop-button miss path: the run already ended, but the clicked card still
-   * shows "running" and a live stop button. The handler returns this card in the
-   * callback response so Feishu does not restore the pre-click snapshot.
-   */
+  /** Re-render the cached terminal card for a run without touching the network. */
   getTerminalRunCard(runId?: string, messageId?: string): object | undefined {
     const snapshot =
       (runId ? this.runCardSnapshots.get(runId) : undefined) ??
@@ -1452,11 +1252,7 @@ export class Bridge {
     return this.mediaHandler.save(payload);
   }
 
-  /**
-   * Resolve the working directory for a user.
-   * First checks sessionStore (set by /cd), then falls back to first cwd.
-   * Returns undefined if no cwd is available.
-   */
+  /** Resolve the working directory for a user. */
   private resolveCwd(userId: string): string | undefined {
     const entry = this.sessionStore.get(userId);
     let cwd = entry?.cwd;
@@ -1473,12 +1269,8 @@ export class Bridge {
   }
 
   /**
-   * Forward a non-command message to claude.
-   *
-   * Watchdog (§9.12): if no AgentEvent arrives within IDLE_TIMEOUT_MS, the
-   * run is considered hung and `runner.stop()` is called to unblock the
-   * work queue. Session is synced from `system.init`; every renderable event
-   * updates the same run card, and terminal events finalize that card.
+   * Forward a non-command message to claude. — Watchdog (§9.12): if no AgentEvent arrives within
+   * IDLE_TIMEOUT_MS, the run is considered hung and `runner.stop()` is called to unblock the work queue.
    */
   async forwardToClaude(
     message: string,
@@ -1581,19 +1373,7 @@ export class Bridge {
     });
   }
 
-  /**
-   * 内容审核截断后的单次自动续跑。
-   *
-   * DSH 把上游 `finish_reason: content_filter` 归一成 PI_AI_ERROR：既不在默认
-   * 重试码里（EMPTY_RESPONSE/RATE_LIMIT/SERVER/TIMEOUT/TRANSPORT），也不会换模型，
-   * 于是一次（多数是误报的）判定就把整个 turn 判死。60 步、
-   * 10 分钟的 turn 在最后一步被截断，已写入的文件还在，用户只看到「运行出错」
-   * 加一句英文报文。
-   *
-   * 桥侧不改 dsh 的重试策略，改用「同一 session 补一条继续提示」：审核是概率
-   * 判定，重采样通常能过；模型从历史里接着做，不必重跑已完成的工作。
-   * 只续一次——续跑仍被截断就停在错误卡，不进入无限重试。
-   */
+  /** 内容审核截断后的单次自动续跑。 */
   private async retryAfterContentFilter(params: {
     cardSession: RunCardSession;
     activeRun: ActiveRun;
@@ -1659,10 +1439,7 @@ export class Bridge {
     }
   }
 
-  /**
-   * Step 1 of forwardToClaude: Create run session components.
-   * Returns runId, cardSession, and activeRun object for tracking.
-   */
+  /** Step 1 of forwardToClaude: Create run session components. */
   private createRunSession(
     ctx: CommandContext,
     cwd: string,
@@ -1705,10 +1482,9 @@ export class Bridge {
   }
 
   /**
-   * §9.12 空闲看门狗：单 interval + 截止时间判定，普通 run 与 compact
-   * 共用同一套兜底。事件到达只 `touch()` 刷新时间戳（无 timer 操作）；静默超过
-   * `idleTimeoutMs` 才 finish('idle_timeout') + runner.stop()，让该工作区的串行
-   * 队列继续推进（否则一个挂死的 run 永久堵住后续消息）。
+   * §9.12 空闲看门狗：单 interval + 截止时间判定，普通 run 与 compact 共用同一套兜底。 — 事件到达只 `touch()`
+   * 刷新时间戳（无 timer 操作）；静默超过 `idleTimeoutMs` 才 finish('idle_timeout') +
+   * runner.stop()，让该工作区的串行队列继续推进（否则一个挂死的 run 永久堵住后续消息）。
    */
   private startIdleWatchdog(opts: {
     runId: string;
@@ -1843,24 +1619,12 @@ export class Bridge {
     return { sawResult: !preInitResult, dropFromCard: false, preInitTerminal };
   }
 
-  /**
-   * CodeBuddy 登录态/区域变化的运行时重置（`/config` 打开时目录刷新发现
-   * 账号指纹变了，或当前区域被换掉）。
-   *
-   * 持久 sessionId 与 runner 槽位都绑在旧身份上：不重置的话，即便模型目录
-   * 已经刷新成新账号的清单，下一条消息仍会复用旧 ACP 连接与旧 session，
-   * 在失效端点上重放 401。目录与区域由调用方刚刷新过，这里只清运行时状态。
-   */
+  /** CodeBuddy 登录态/区域变化的运行时重置（`/config` 打开时目录刷新发现账号指纹变了，或当前区域被换掉）。 */
   resetCodebuddyRuntime(userId: string): void {
     this.codebuddyRuntime.reset(userId);
   }
 
-  /**
-   * 审批三事件的派发（requested / resolved / view_updated）。
-   *
-   * coordinator 一 run 一个，首次 requested 时惰性建好并登记，`finally` 里统一
-   * onTurnEnded + 摘除。
-   */
+  /** 审批三事件的派发（requested / resolved / view_updated）。 */
   private dispatchApprovalEvent(
     event: Extract<
       AgentEvent,
@@ -1908,14 +1672,7 @@ export class Bridge {
     coordinator?.updateView(event.requestId, event.view);
   }
 
-  /**
-   * 进程退出（for-await 自然结束）后的终态矩阵——它是本轮的唯一终态触发源。
-   *
-   * 1) finalizing（result 已收到）→ 三态映射 + usage meta
-   * 2) running（未收到 result）→ 错误路径；pre-init 终态优先当唯一线索
-   * 3) 已终态 + sawResult → 首终态不动，仅补 usage meta
-   * 4) 已终态且未收到 result（如 spawn 失败后 interrupted）→ 无 usage 可补，跳过
-   */
+  /** 进程退出（for-await 自然结束）后的终态矩阵——它是本轮的唯一终态触发源。 */
   private async finishRunAfterStream(opts: {
     cardSession: RunCardSession;
     usage: RunUsageCollector;
@@ -1999,10 +1756,7 @@ export class Bridge {
     }
   }
 
-  /**
-   * Step 2 of forwardToClaude: Run the agent and consume its event stream.
-   * Handles idle watchdog, event processing, session sync, and state transitions.
-   */
+  /** Step 2 of forwardToClaude: Run the agent and consume its event stream. */
   private async runAgentStreamToEnd(
     runner: Runner,
     cardSession: RunCardSession,
@@ -2054,10 +1808,7 @@ export class Bridge {
     }
   }
 
-  /**
-   * runAgentStreamToEnd 的 try 主体：建卡 → 事件循环 → 收尾。state 是
-   * 跨 handleStreamFailure / cleanupStream 共享的可变状态。
-   */
+  /** runAgentStreamToEnd 的 try 主体：建卡 → 事件循环 → 收尾。 */
   private async executeStream(run: AgentStreamRun): Promise<void> {
     const {
       runner,
@@ -2279,11 +2030,9 @@ export class Bridge {
   }
 
   /**
-   * 事件循环的看门狗喂狗（runAgentStreamToEnd 抽出的纯向方法）。
-   *
-   * §9.12：事件到达只 `touch()` 刷新时间戳（无 timer 操作），interval 周期检查
-   * 静默时长；喂狗点与红线口径见 runAgentStreamToEnd 循环内两处调用点注释
-   * （每个事件含 result 都必须喂，被守卫丢弃的 result 也喂——CLI 活着就在产事件）。
+   * 事件循环的看门狗喂狗（runAgentStreamToEnd 抽出的纯向方法）。 — §9.12：事件到达只 `touch()` 刷新时间戳（无
+   * timer 操作），interval 周期检查静默时长；喂狗点与红线口径见 runAgentStreamToEnd
+   * 循环内两处调用点注释（每个事件含 result 都必须喂，被守卫丢弃的 result 也喂——CLI 活着就在产事件）。
    */
   private handleEventForWatchdog(watchdog: IdleWatchdog | null): void {
     watchdog?.touch();
@@ -2332,14 +2081,7 @@ export class Bridge {
     return false;
   }
 
-  /**
-   * 终态 reaction 收尾：撤掉 Typing、打上下方终态表情。
-   *
-   * 逐条挂 Typing（`src/message-handlers.ts` 对每条入站消息都加），但 ctx.messageId 只是
-   * 装配窗口里的最后一条——只对它收尾会让先到的那几条永远停在「正在输入」。
-   * connector 的两个 reaction 方法自带 try/catch（缺失 reaction 是 no-op），
-   * 所以这里 fire-and-forget 即可，不额外兜错。
-   */
+  /** 终态 reaction 收尾：撤掉 Typing、打上下方终态表情。 */
   private finishTurnReactions(ctx: CommandContext, emoji: string): void {
     const ids = ctx.turnMessageIds?.length
       ? [...new Set([...ctx.turnMessageIds, ctx.messageId])]
@@ -2351,10 +2093,7 @@ export class Bridge {
     }
   }
 
-  /**
-   * Step 3 of forwardToClaude: Finalize the run.
-   * Handles fallback card sending, completion notification, and cleanup.
-   */
+  /** Step 3 of forwardToClaude: Finalize the run. */
   private async finalizeRun(
     cardSession: RunCardSession,
     activeRun: ActiveRun,
@@ -2463,12 +2202,7 @@ export class Bridge {
     }
   }
 
-  /**
-   * Send a notification card when a run completes.
-   * This card contains the session summary and a button to resume the session.
-   * It's sent as a new message (not updating the run card) so users can easily
-   * find and return to this session without scrolling up.
-   */
+  /** Send a notification card when a run completes. */
   private async sendCompletionNotificationCard(
     sessionId: string,
     cwd: string,
@@ -2529,75 +2263,43 @@ export class Bridge {
   // 公开 API 不变——router 的 APPROVAL_ACTION_SPECS 按名字分发。
 
   /** 审批响应（卡片按钮）→ ApprovalCoordinator.submit。 */
-  async handleApprovalRespond(opts: {
-    runId: string;
-    requestId: number | string;
-    decision: string;
-    nonce: string;
-  }): Promise<void> {
+  async handleApprovalRespond(opts: ApprovalOpts<'handleApprovalRespond'>): Promise<void> {
     return this.approvalActions.handleApprovalRespond(opts);
   }
 
   /** 计划审批修改意见（ExitPlanMode 输入框）→ coordinator.planFeedback。 */
-  async handleApprovalPlanFeedback(opts: {
-    runId: string;
-    requestId: number | string;
-    text: string;
-    nonce: string;
-  }): Promise<void> {
+  async handleApprovalPlanFeedback(
+    opts: ApprovalOpts<'handleApprovalPlanFeedback'>,
+  ): Promise<void> {
     return this.approvalActions.handleApprovalPlanFeedback(opts);
   }
 
   /** 权限条目勾选（卡片按钮）→ coordinator.togglePerm。 */
-  async handleApprovalToggle(opts: {
-    runId: string;
-    requestId: number | string;
-    permId: string;
-    selected?: boolean;
-  }): Promise<void> {
+  async handleApprovalToggle(opts: ApprovalOpts<'handleApprovalToggle'>): Promise<void> {
     return this.approvalActions.handleApprovalToggle(opts);
   }
 
   /** AskUserQuestion 选项点击 → coordinator.toggleAnswer。 */
-  async handleApprovalAnswer(opts: {
-    runId: string;
-    requestId: number | string;
-    questionIndex: number;
-    option: string;
-    nonce: string;
-  }): Promise<void> {
+  async handleApprovalAnswer(opts: ApprovalOpts<'handleApprovalAnswer'>): Promise<void> {
     return this.approvalActions.handleApprovalAnswer(opts);
   }
 
   /** AskUserQuestion 多选「提交答案」→ coordinator.submitAnswers。 */
-  async handleApprovalAnswerSubmit(opts: {
-    runId: string;
-    requestId: number | string;
-    questionIndex: number;
-    nonce: string;
-  }): Promise<void> {
+  async handleApprovalAnswerSubmit(
+    opts: ApprovalOpts<'handleApprovalAnswerSubmit'>,
+  ): Promise<void> {
     return this.approvalActions.handleApprovalAnswerSubmit(opts);
   }
 
   /** AskUserQuestion 自定义答案（Other）→ coordinator.answerCustom。 */
-  async handleApprovalAnswerCustom(opts: {
-    runId: string;
-    requestId: number | string;
-    questionIndex: number;
-    text: string;
-    nonce: string;
-  }): Promise<void> {
+  async handleApprovalAnswerCustom(
+    opts: ApprovalOpts<'handleApprovalAnswerCustom'>,
+  ): Promise<void> {
     return this.approvalActions.handleApprovalAnswerCustom(opts);
   }
 
   /** AskUserQuestion 补充说明（user_note）→ coordinator.answerNote。 */
-  async handleApprovalAnswerNote(opts: {
-    runId: string;
-    requestId: number | string;
-    questionIndex: number;
-    text: string;
-    nonce: string;
-  }): Promise<void> {
+  async handleApprovalAnswerNote(opts: ApprovalOpts<'handleApprovalAnswerNote'>): Promise<void> {
     return this.approvalActions.handleApprovalAnswerNote(opts);
   }
 
@@ -2637,9 +2339,8 @@ export class Bridge {
   }
 
   /**
-   * `/stop` 在本地 activeRuns/bash 全部 miss 后的 fallback：只停当前用户、
-   * 当前 cwd、默认 agent 的当前 session；非 DSH / 没有 session 时返回 undefined，
-   * 调用方维持「当前没有运行中的进程」。
+   * `/stop` 在本地 activeRuns/bash 全部 miss 后的 fallback：只停当前用户、当前 cwd、默认 agent 的当前
+   * session；非 DSH / 没有 session 时返回 undefined，调用方…
    */
   async stopCurrentHostTurn(userId: string): Promise<HostTurnStopResult | undefined> {
     return await this.hostStop.stopCurrent(userId);

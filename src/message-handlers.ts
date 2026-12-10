@@ -27,17 +27,7 @@ import { buildCardActionFullValue } from './router/card-action-payload.js';
 import { actionFeedbackText } from './router/card-action-feedback.js';
 import { stopCurrentTurn } from './bridge/stop-current.js';
 
-/**
- * 会改 session 的卡片动作在分发前等待 inbound flush 的上限（ms）。
- *
- * 飞书卡片回调要求 3 秒内响应；flush 只是「让在途附件落定」，不该独占整个
- * 预算——超时后 flush 仍在后台继续。
- *
- * **不因 config 卡提速而调小**：本预算是所有会话变更动作（new-session /
- * resume.use / ws.use / ls.switch / config.save）共用的。附件组装（多图秒发、
- * 文件下载）慢于 300ms 是常态，调小会让窗口内消息漂移到动作之后。config 卡的
- * 提速靠「回调链零网络写」拿到，不靠压这个预算。
- */
+/** 会改 session 的卡片动作在分发前等待 inbound flush 的上限（ms）。 */
 const SESSION_MUTATING_FLUSH_BUDGET_MS = 1_000;
 const SESSION_MUTATING_PENDING_TOAST: CardActionResponse = {
   toast: { type: 'loading', content: '正在等待附件处理…' },
@@ -53,20 +43,15 @@ interface CardActionDispatchInput {
 }
 
 /**
- * Immediate actions normally swallow their handler response: toasts already go
- * through `forwardActionFeedback`, and `enqueueImmediate` used to drop the
- * return value. A response carrying `card` is different — it is the inline
- * replacement for the clicked card. Without it, Feishu restores the pre-click
- * snapshot after the callback returns and the in-place PATCH becomes invisible
- * (list search/page: text flashes then reverts).
+ * Immediate actions normally swallow their handler response: toasts already go through
+ * `forwardActionFeedback`, and `enqu…
  */
 function passthroughCardResponse(res: CardActionResponse | void): CardActionResponse | void {
   return res && typeof res === 'object' && 'card' in res ? res : undefined;
 }
 
 /**
- * /stop 命令别名单源：普通消息的停止分支与 clone 活跃期拦截的排除条件
- * 共用同一判定，防止将来加别名时两处漂移。
+ * /stop 命令别名单源：普通消息的停止分支与 clone 活跃期拦截的排除条件共用同一判定，防止将来加别名时两处漂移。
  */
 function isStopCommand(text: string): boolean {
   const t = text.trim().toLowerCase();

@@ -10,19 +10,7 @@ import type { TokenUsage } from '../types.js';
 // Public interface
 // ---------------------------------------------------------------------------
 
-/** Normalized, camelCase view of a `TokenUsage` payload.
- *
- *  **Naming rule** — canonical field names (`cache_read_tokens`,
- *  `cache_creation_tokens`) take priority over Anthropic native naming
- *  (`cache_read_input_tokens`, `cache_creation_input_tokens`). When both are
- *  present the canonical value wins; when only the native name exists it is
- *  used as a fallback.
- *
- *  **contextLength rule** — `total_tokens` (the agent-declared total) takes
- *  priority. When absent, contextLength is reconstructed as
- *  `input + cacheRead + cacheCreation + output` (missing cache components
- *  default to 0).
- */
+/** Normalized, camelCase view of a `TokenUsage` payload. */
 interface NormalizedResultUsage {
   inputTokens: number;
   outputTokens: number;

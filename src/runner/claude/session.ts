@@ -1,32 +1,4 @@
-/**
- * ClaudeSession: 长驻交互式 Claude Code 会话（stream-json 双向通道）。
- *
- * 协议（本机 claude 2.1.233 真实 spike 验证）：
- * - spawn 参数：
- *     --output-format stream-json --input-format stream-json
- *     --permission-prompt-tool stdio --replay-user-messages [--verbose]
- *     [--permission-mode <mode>] [--resume <sessionId>]
- * - 用户消息（stdin）：
- *     {"type":"user","message":{"role":"user","content":"..."}}
- * - 压缩（stdin）：content 为 "/compact" 时 CLI 本地拦截为 slash 命令（不会
- *   作为模型提示词），压缩 turn 以普通 result 收尾（真实 claude 2.1.233 实测）。
- * - 权限请求（stdout）：
- *     {"type":"control_request","request_id":"...","request":{
- *       "subtype":"can_use_tool","tool_name":"Bash","input":{...}}}
- * - 审批响应（stdin）：
- *     {"type":"control_response","response":{"subtype":"success",
- *       "request_id":"...","response":{"behavior":"allow","updatedInput":{...}}}}
- *   deny 时 response={"behavior":"deny","message":"..."}
- * - AskUserQuestion 走同一通道（tool_name="AskUserQuestion"），选项在
- *   input.questions[]；答案回填 input.answers 后 allow。
- * - result 事件 subtype 为 compact/compaction 是 turn 中途压缩，不是 turn 结束；
- *   其余 subtype（success/error/...）才是 turn 终态。
- *
- * 生命周期：一个 cwd 一个长驻进程（lifetime='workspace'）。每次
- * run(message) = 写一条 user 消息 + 消费 stdout 事件直到本 turn 的 result；
- * 进程在 turn 之间保持存活（stdin 不关闭），/stop / /new / /cd / 看门狗超时
- * 时经 Terminator 组杀，下条消息按 SessionStore 的 sessionId --resume。
- */
+/** ClaudeSession: 长驻交互式 Claude Code 会话（stream-json 双向通道）。 */
 
 import type { ChildProcess } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
@@ -65,17 +37,9 @@ interface ClaudeSessionOptions {
   effort?: string;
   /** 会话级空闲回收 TTL（ms）：turn 之间无活动超过该窗口则停止进程。0=禁用。 */
   idleTtlMs?: number;
-  /**
-   * CLI 二进制名。默认 'claude'；stream-json 双向会话机制与 claude 同构的
-   * agent（qoder）复用本类时传自己的名字，spawn、错误文案与 win32 垫片
-   * command-not-found 嗅探都随它走。
-   */
+  /** CLI 二进制名。 */
   binary?: string;
-  /**
-   * 身份三元组覆盖（pid 文件前缀 / 日志 tag / win32 协议停止通道 key）。
-   * 缺省全部随 claude；qoder 复用时传各自名字，避免 pid 文件跨 agent 碰撞
-   * （killOrphan 身份校验按 `<configDir>/<前缀>-*.pid` 匹配）。
-   */
+  /** 身份三元组覆盖（pid 文件前缀 / 日志 tag / win32 协议停止通道 key）。 */
   pidFilePrefix?: string;
   logTag?: string;
   /** win32 协议停止通道 key（channel = 关 stdin，对所有 stream-json CLI 同语义）。 */
@@ -86,18 +50,13 @@ interface ClaudeSessionOptions {
 interface PermissionResult {
   behavior: 'allow' | 'deny';
   message?: string;
-  /**
-   * allow 时显式覆盖 updatedInput（默认回写 pendingToolInputs 原始 input）。
-   * 计划审批「批准并采纳修改意见」用它携带改写的 plan。
-   */
+  /** allow 时显式覆盖 updatedInput（默认回写 pendingToolInputs 原始 input）。 */
   updatedInput?: unknown;
 }
 
 /**
  * ClaudeSession extends SpawningRunner 复用其 spawn/pid 文件/killOrphan/
- * Terminator/SpawnHeartbeat/退出分发器机制（契约保持），
- * 但 run() 覆盖为「长驻 + 按 turn 消费」：进程跨 turn 存活，turn 结束以
- * stream-json result 事件（非 compact）为界，而不是进程退出。
+ * Terminator/SpawnHeartbeat/退出分发器机制（契约保持），但 run() 覆盖为「长…
  */
 export class ClaudeSession extends SpawningRunner {
   // permissionMode/settings/defaultEffort 用 protected：qoder 复用本会话机制，
@@ -124,9 +83,8 @@ export class ClaudeSession extends SpawningRunner {
   /** 待审批的 control_request 原始 input（回写 updatedInput 需要）。 */
   private pendingToolInputs = new Map<number | string, unknown>();
   /**
-   * 本会话内跟踪到的计划文件路径：Write/Edit 工具把文件写到 `plans` 目录
-   * 时记录（ExitPlanMode 的 plan 内容不总是经 input 注入，文件是可靠兜底）。
-   * 会话进程生命周期内有效（长驻进程 = 一个会话）。
+   * 本会话内跟踪到的计划文件路径：Write/Edit 工具把文件写到 `plans` 目录时记录（ExitPlanMode 的 plan
+   * 内容不总是经 input 注入，文件是可靠兜底）。
    */
   private planFilePath = '';
   /** 允许所有：后续 control_request 自动 allow（本会话进程生命周期内有效）。 */
@@ -135,10 +93,8 @@ export class ClaudeSession extends SpawningRunner {
   private stdinQueue: Promise<unknown> = Promise.resolve();
   private startPromise: Promise<string | null> | null = null;
   /**
-   * 进程代际 token：stop()/dispose() 会先把 currentProcess 置 null，流 reader
-   * 的 finally 不能再用 `currentProcess === proc` 判断归属（会漏掉 streamEnded
-   * 唤醒，turn 循环永久挂起）。每次 spawn 递增，旧代际 reader 的残留事件与
-   * 收尾一律跳过。
+   * 进程代际 token：stop()/dispose() 会先把 currentProcess 置 null，流 reader 的 finally 不能再用
+   * `currentProcess === proc` 判断归属（会漏掉 stream…
    */
   private processGeneration = 0;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -169,10 +125,7 @@ export class ClaudeSession extends SpawningRunner {
     return this.currentProcess?.pid;
   }
 
-  /**
-   * 每 turn 入口：确保进程已 spawn（可带 --resume）→ 写用户消息 → 消费事件
-   * 直到本 turn 的 result。进程在 turn 结束后保持存活，供下一条消息复用。
-   */
+  /** 每 turn 入口：确保进程已 spawn（可带 --resume）→ 写用户消息 → 消费事件直到本 turn 的 result。 */
   async *run(message: string, opts: SpawnOptions): AsyncGenerator<AgentEvent> {
     if (this.turnActive) {
       getLogger().warn(`[${this.logTag}] run() called while a turn is active, refusing`);
@@ -231,9 +184,7 @@ export class ClaudeSession extends SpawningRunner {
     }
   }
 
-  /**
-   * 回写审批响应（允许/拒绝）。
-   */
+  /** 回写审批响应（允许/拒绝）。 */
   async respondPermission(requestId: number | string, result: PermissionResult): Promise<void> {
     if (!this.isRunning) {
       getLogger().warn(
@@ -269,9 +220,7 @@ export class ClaudeSession extends SpawningRunner {
     );
   }
 
-  /**
-   * 回写 AskUserQuestion 答案：updatedInput = 原 input + answers。
-   */
+  /** 回写 AskUserQuestion 答案：updatedInput = 原 input + answers。 */
   async respondAskUserQuestion(
     requestId: number | string,
     answers: Record<string, string | string[]>,
@@ -296,11 +245,7 @@ export class ClaudeSession extends SpawningRunner {
     );
   }
 
-  /**
-   * 审批动作映射（bridge ApprovalAction → control 协议 allow/deny）。
-   * stream-json 通道由本类拥有，映射逻辑放这里：claude / qoder 两个 runner
-   * 的 respondApproval 只做委托（accept_all = allow + 本会话自动放行）。
-   */
+  /** 审批动作映射（bridge ApprovalAction → control 协议 allow/deny）。 */
   async respondApproval(requestId: number | string, response: unknown): Promise<void> {
     const action = (response as { action?: string })?.action ?? 'decline';
     switch (action) {
@@ -372,9 +317,7 @@ export class ClaudeSession extends SpawningRunner {
     await this.stop();
   }
 
-  /**
-   * 停止会话（覆盖基类以先清空闲回收 timer）。
-   */
+  /** 停止会话（覆盖基类以先清空闲回收 timer）。 */
   async stop(opts?: { immediate?: boolean }): Promise<void> {
     this.clearIdleTimer();
     await super.stop(opts);
@@ -434,10 +377,7 @@ export class ClaudeSession extends SpawningRunner {
   // Internal: process lifecycle
   // =========================================================================
 
-  /**
-   * 确保长驻进程已 spawn（首次或上次被停止后）。串行化并发调用。
-   * 返回 null = 成功；返回 string = spawn 失败的错误消息（调用方 yield）。
-   */
+  /** 确保长驻进程已 spawn（首次或上次被停止后）。 */
   private async startProcess(opts: SpawnOptions): Promise<string | null> {
     if (this.isRunning) {
       // 复用进程（跨 turn 长驻）时清掉上一轮的空闲回收 timer——
@@ -503,10 +443,7 @@ export class ClaudeSession extends SpawningRunner {
     return null;
   }
 
-  /**
-   * 后台消费 stdout JSONL → 翻译 → 入队。进程退出时清理 pid 文件并标记
-   * streamEnded 唤醒等待中的 turn 循环。
-   */
+  /** 后台消费 stdout JSONL → 翻译 → 入队。 */
   private startStreamReader(proc: ChildProcess, generation: number): void {
     const stream = this.createStreamReader(proc.stdout!);
     void (async () => {
@@ -539,14 +476,7 @@ export class ClaudeSession extends SpawningRunner {
   // Internal: turn consumption
   // =========================================================================
 
-  /**
-   * 消费事件队列直到本 turn 的 result 事件（非 compact/compaction）。
-   * 消费者提前关闭生成器（bridge 循环体抛错）→ 杀进程防孤儿（语义）。
-   *
-   * result = turn 终态（长驻模式下 result 之后
-   * 不再有 stdout 事件，后台任务完成是静默的；旧 -p 流程「等进程退出再收尾」
-   * 的 post-result drain 在长驻模式下无对应物）。
-   */
+  /** 消费事件队列直到本 turn 的 result 事件（非 compact/compaction）。 */
   private async *consumeTurn(): AsyncGenerator<AgentEvent> {
     let active = true;
     try {
@@ -628,9 +558,8 @@ export class ClaudeSession extends SpawningRunner {
   }
 
   /**
-   * 会话级空闲回收：turn 结束后 idleTtlMs 无新消息则停止进程（对齐 codex
-   * ConnectionManager 的 idle TTL；/cd 遗留的旧 cwd runner 靠它回收）。
-   * turn 在途时永不触发；0 表示禁用。
+   * 会话级空闲回收：turn 结束后 idleTtlMs 无新消息则停止进程（对齐 codex ConnectionManager 的 idle TTL；/cd
+   * 遗留的旧 cwd runner 靠它回收）。
    */
   private armIdleTimer(): void {
     this.clearIdleTimer();
@@ -675,9 +604,7 @@ export class ClaudeSession extends SpawningRunner {
     });
   }
 
-  /**
-   * 串行化 stdin 写入（互斥）。进程未运行/管道已毁 → 抛错（调用方按需忽略）。
-   */
+  /** 串行化 stdin 写入（互斥）。 */
   private writeStdin(obj: unknown): Promise<void> {
     const p = this.stdinQueue.then(async () => {
       const proc = this.currentProcess;
@@ -782,10 +709,8 @@ export class ClaudeSession extends SpawningRunner {
   }
 
   /**
-   * 跟踪会话内 Write/Edit 工具写到 `plans` 目录的文件路径：CLI 对
-   * ExitPlanMode 的 plan 注入不稳定（input.plan 时有时无），但模型被要求
-   * 先把计划写入计划文件，路径可经工具调用可靠捕获（含模型写错目录的
-   * 退化场景——渲染层可展示实际落盘位置）。
+   * 跟踪会话内 Write/Edit 工具写到 `plans` 目录的文件路径：CLI 对 ExitPlanMode 的 plan 注入不稳定（input.plan
+   * 时有时无），但模型被要求先把计划写入计划文件，路径可经工具调用可靠捕获（含模…
    */
   private trackPlanFilePath(raw: Record<string, unknown>): void {
     const content = (raw as { message?: { content?: unknown[] } }).message?.content;
@@ -801,13 +726,7 @@ export class ClaudeSession extends SpawningRunner {
     }
   }
 
-  /**
-   * ExitPlanMode 计划解析，优先级：
-   * 1. control_request input.plan（CLI normalizeToolInput 从磁盘注入，非稳定）；
-   * 2. input.planFilePath 指向的文件；
-   * 3. 会话内 Write/Edit 跟踪到的计划文件。
-   * 全部落空时返回空对象，渲染层展示「未获取到计划文件内容」兜底。
-   */
+  /** ExitPlanMode 计划解析，优先级： 1. */
   private async resolvePlanContent(
     input: Record<string, unknown>,
     trackedPath: string,
@@ -872,10 +791,7 @@ export class ClaudeSession extends SpawningRunner {
     return this.translateCommandRequest(requestId, request, toolName, input);
   }
 
-  /**
-   * 未知 subtype 不能静默丢弃——claude 在等 control_response，不回应 turn
-   * 会永久挂起（无审批卡、无超时）。deny 兜底让 claude 继续。
-   */
+  /** 未知 subtype 不能静默丢弃——claude 在等 control_response，不回应 turn 会永久挂起（无审批卡、无超时）。 */
   private denyUnsupportedSubtype(requestId: number | string, subtype: unknown): void {
     getLogger().warn(
       `[${this.logTag}] unknown control request subtype=${String(subtype)} requestId=${requestId}`,
@@ -923,11 +839,7 @@ export class ClaudeSession extends SpawningRunner {
     return [makeQuestionApprovalEvent(requestId, questions, this.sessionId)];
   }
 
-  /**
-   * ExitPlanMode：计划已写入计划文件（或经 input.plan 注入）。没有 command
-   * 语义，塞进 command 槽位会显示无意义 `{}` → 用独立 tool kind，把计划
-   * 全文 + 文件路径带给渲染层，决策对齐 TUI 四种交互。
-   */
+  /** ExitPlanMode：计划已写入计划文件（或经 input.plan 注入）。 */
   private async translateExitPlanModeRequest(
     requestId: number | string,
     request: Record<string, unknown>,

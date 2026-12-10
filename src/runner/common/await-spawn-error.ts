@@ -3,12 +3,7 @@ import type { ChildProcess } from 'node:child_process';
 /** Upper bound for the spawn lead-in when the child never emits `error`. */
 const SPAWN_ERROR_TIMEOUT_MS = 5000;
 
-/**
- * Await the spawn `error` event when `proc.pid === undefined`.
- *
- * Node guarantees `error` for ENOENT/EACCES, but some binaries fail silently.
- * The timeout keeps the caller from hanging forever (and blocking the queue).
- */
+/** Await the spawn `error` event when `proc.pid === undefined`. */
 export function awaitSpawnError(
   proc: ChildProcess,
   timeoutMs: number = SPAWN_ERROR_TIMEOUT_MS,

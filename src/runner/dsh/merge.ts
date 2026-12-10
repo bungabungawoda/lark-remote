@@ -1,10 +1,6 @@
 /**
- * Merge independent async iterables into one consumer stream.
- *
- * DSH delivers a turn over `session/follow` and approvals over `$events`.
- * Both must feed one runner loop without assuming which transport emits first.
- * Source failures are rethrown to the consumer; normal source completion does
- * not end the merged stream until every source has completed.
+ * Merge independent async iterables into one consumer stream. — Both must feed one runner loop without
+ * assuming which transport emits first.
  */
 interface MergeAsyncOptions {
   queueLimit?: number;

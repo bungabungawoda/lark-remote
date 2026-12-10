@@ -20,9 +20,7 @@ async function queuePayloadOrReply(
   return { cwd: value.cwd, messageId: value.messageId };
 }
 
-/**
- * Handle queue.cancel: remove this message from the queue.
- */
+/** Handle queue.cancel: remove this message from the queue. */
 export async function handleQueueCancel(
   host: CommandRouter,
   value: { cwd?: string; messageId?: string },
@@ -46,13 +44,9 @@ export async function handleQueueCancel(
 }
 
 /**
- * 把「执行编辑后的内容」注册成原队列槽位的一次性 replacement（复用入队时
- * 捕获的 binding + 恢复 lane cwd，否则编辑后重跑的 run 会丢 cwd 与绑定）。
- *
- * 重新入队不行：`enqueue` 只能追加到 promise 链尾部，会把编辑任务甩到
- * 后来者后面，违背「立即执行 = 下一个就跑」。三个调用点都必须在任何 await
- * 之前注册——begin 路径消费 replacement 的时机不可预测（见
- * handleQueueImmediate 步骤 1.5 的竞态说明）。
+ * 把「执行编辑后的内容」注册成原队列槽位的一次性 replacement（复用入队时捕获的 binding + 恢复 lane
+ * cwd，否则编辑后重跑的 run 会丢 cwd 与绑定）。 — 三个调用点都必须在任何 await 之前注册——begin 路径消费
+ * replacement 的时机不可预测（见 handleQueueImmediate 步骤 1.5 的竞态说明）。
  */
 function registerEditedReplacement(
   host: CommandRouter,
@@ -194,15 +188,9 @@ export async function handleQueueImmediate(
 }
 
 /**
- * 清掉排在目标之前的所有排队任务，返回实际清除条数。
- *
- * 两条红线：
- * - 目标可能在 interruptCurrentRun 等待期间已经接跑（链并发前进），那时它已不在
- *   快照里，剩下的全部排在它**后面**——清除必须在目标位置之前停下，不得越界删掉
- *   用户没要求清除的任务。
- * - 移除循环必须整体同步：队列链在任何 await 处都会推进（卡片 PATCH 也算），
- *   一旦让出事件循环，用户要求清除的任务可能趁撤销卡还在路上就跑起来了。
- *   撤销卡片由 `removeFromQueue` 统一触发（fire-and-forget）。
+ * 清掉排在目标之前的所有排队任务，返回实际清除条数。 — 两条红线：- 目标可能在 interruptCurrentRun
+ * 等待期间已经接跑（链并发前进），那时它已不在快照里，剩下的全部排在它**后面**——清除必须在目标位置之前停下，不
+ * 得越界删掉用户没要求清除的任务。
  */
 function clearTasksAheadOfTarget(host: CommandRouter, cwd: string, messageId: string): number {
   const tasks = host.bridge.getQueuedTasks(cwd);
@@ -222,11 +210,10 @@ function clearTasksAheadOfTarget(host: CommandRouter, cwd: string, messageId: st
 }
 
 /**
- * `queue.immediate` 的终态反馈（唯一出口）。
- *
- * 承诺必须与真实调度一致：目标只有确实是停止后的下一个，才可以把它的卡翻成
- * 「执行中」并说「将立即执行」；在途接跑/被撤销/被抢先/远程停止未确认四种状态
- * 各给各的文案（把没发生的事说成发生了，比沉默更糟——用户会据文案决定要不要重发）。
+ * `queue.immediate` 的终态反馈（唯一出口）。 —
+ * 承诺必须与真实调度一致：目标只有确实是停止后的下一个，才可以把它的卡翻成「执行中」并说「将立即执行」；在途接
+ * 跑/被撤销/被抢先/远程停止未确认四种状态各给各的文案（把没发生的事说成发生了，比沉默更糟——用户会据文案决定要不
+ * 要重发）。
  */
 async function reportImmediateOutcome(
   host: CommandRouter,
@@ -294,9 +281,7 @@ async function reportImmediateOutcome(
   return undefined;
 }
 
-/**
- * Handle queue.diagnose: show diagnostic info for why message is queuing.
- */
+/** Handle queue.diagnose: show diagnostic info for why message is queuing. */
 export async function handleQueueDiagnose(
   host: CommandRouter,
   value: { cwd?: string; messageId?: string; userId?: string; chatId?: string },
@@ -391,9 +376,7 @@ export async function handleQueueDiagnose(
   await host.bridge.sendResult({ card: diagnosticCard }, ctx);
 }
 
-/**
- * Handle queue.edit: show input field for editing the queued message.
- */
+/** Handle queue.edit: show input field for editing the queued message. */
 export async function handleQueueEdit(
   host: CommandRouter,
   value: { cwd?: string; messageId?: string },
@@ -461,14 +444,7 @@ export async function handleQueueEdit(
   return responseWithCard(editCard);
 }
 
-/**
- * Handle queue.input: update the queued message with new content.
- * Returns a CardActionResponse carrying both a toast (immediate feedback,
- * no separate message sent) and a `card` field so Feishu renders the
- * updated queue card in place, closing the edit form. A toast-only response
- * leaves the card stuck in the edit state (Feishu keeps the pre-click card
- * when the callback response has no `card` field).
- */
+/** Handle queue.input: update the queued message with new content. */
 export async function handleQueueInput(
   host: CommandRouter,
   value: {
@@ -543,14 +519,7 @@ export async function handleQueueInput(
   };
 }
 
-/**
- * 铸造一个排队条目身份 key（唯一铸造点）。
- *
- * 调用方：order.exec 文本钩子（resolveOrderExecForQueue）与入口层
- * （message-handlers.ts）的非即时卡片动作入队。卡片 messageId 只能当「回复目标」
- * （`taskMeta.feishuReplyTo`），不得当队列 key —— 理由见
- * `queueTaskKeyCounter` 字段注释。
- */
+/** 铸造一个排队条目身份 key（唯一铸造点）。 */
 export function mintQueueTaskKey(host: CommandRouter, kind: string, id?: string): string {
   host.queueTaskKeyCounter += 1;
   return id === undefined

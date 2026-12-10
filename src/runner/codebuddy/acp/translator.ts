@@ -1,42 +1,17 @@
 /**
- * CodebuddyAcpTranslator: translates CodeBuddy ACP session/update notifications
- * and session/request_permission server requests into AgentEvents.
- *
- * Extends BaseAcpTranslator (shared envelope dispatch, prompt-response
- * stopReason mapping, tool_call normalization, usage occupancy). Content
- * channel: agent_message_chunk / agent_thought_chunk 的 `content.text` 是
- * 增量 delta（与 opencode 同语义），直接走 assistant 增量通道——无累积、
- * 无 turn_diff 快照。
- *
- * CodeBuddy 私有扩展（Agent Teams 成员消息/团队状态）不在这里处理：runner 的
- * handleNotification 先按 `_meta['codebuddy.ai/*']` 过滤（§9.28 同源教训——
- * 子线程/成员事件不得污染主会话时间线），进到 translator 的就是标准 ACP 事件。
- *
- * 工具事件：基类 rawInput 归一化 + kind→常用工具名映射；tool_result 内容从
- * rawOutput 对象取 `.text`（真机形状）。真量 token 在 usage_update 的
- * `_meta.usage`（`used/size` 恒 0），按 turn 累加后随 result 事件折叠。
- *
- * AskUserQuestion：CodeBuddy 2.181 在 ACP 下先发标准 `session/request_permission`
- * 做工具审批（options 仍是 allow/deny），题目放在 toolCall.rawInput.questions；
- * 真正的答案由客户端调 `_codebuddy.ai/resolveInterruption` 回传（interruption
- * 广播只发给 Web UI，stdio 连接被排除）。translator 在 request_permission 里
- * 识别 AskUserQuestion 并翻译成 kind:'question'；答案由 runner 回编。
- * `_codebuddy.ai/question` 扩展方法是另一条（Web UI / 未来版本）通道，保留兼容。
+ * CodebuddyAcpTranslator: translates CodeBuddy ACP session/update notifications and session/request_permission
+ * server req…
  */
 
-import type { ApprovalView, UserQuestion } from '../../types.js';
+import type { UserQuestion } from '../../types.js';
 import type {
   AgentThoughtChunkEvent,
   RequestPermissionParams,
   ToolCallUpdateEvent,
   UsageUpdateEvent,
 } from '../../common/acp/protocol-types.js';
-import { deriveAcpAvailableDecisions } from '../../common/acp/acp-approval.js';
 import { makeQuestionApprovalEvent } from '../../question-common.js';
-import { getLogger } from '../../../logger/index.js';
 import {
-  approvalCommandFrom,
-  approvalReasonFrom,
   BaseAcpTranslator,
   textFromRawOutput,
   type AcpTranslatorEvent,
@@ -60,12 +35,7 @@ export class CodebuddyAcpTranslator extends BaseAcpTranslator {
     return event.messageId ?? thoughtItemIdFromMeta(event);
   }
 
-  /**
-   * CodeBuddy 私有扩展方法：AskUserQuestion 的结构化提问。
-   * 入参：`{sessionId, toolCallId, inputType:'question', schema:{questions:[…]}}`，
-   * 每题带 id（q_0…）、题干、header、options 与 multiSelect。翻译成公共
-   * question 审批事件后，答案由 runner 按 q_{index} 回编。
-   */
+  /** CodeBuddy 私有扩展方法：AskUserQuestion 的结构化提问。 */
   protected override handleOtherServerRequest(
     requestId: number | string,
     method: string,
@@ -81,45 +51,29 @@ export class CodebuddyAcpTranslator extends BaseAcpTranslator {
     requestId: number | string,
     params: RequestPermissionParams,
   ): AcpTranslatorEvent[] {
-    if (!params.toolCall) {
-      getLogger().info(
-        `[codebuddy-acp-translator] permission request without toolCall, leaving to runner fallback (requestId=${requestId})`,
-      );
-      return [];
-    }
-
-    const rawInput = (params.toolCall.rawInput ?? {}) as Record<string, unknown>;
-    const toolName = toolNameFromMeta(params.toolCall as { _meta?: Record<string, unknown> });
-    const question = codebuddyQuestionPermissionContext(params);
+    const toolCall = params.toolCall;
+    const toolName = toolCall
+      ? toolNameFromMeta(toolCall as { _meta?: Record<string, unknown> })
+      : undefined;
+    const question = toolCall ? codebuddyQuestionPermissionContext(params) : undefined;
     if (question) {
       return [makeQuestionApprovalEvent(requestId, question.questions, question.sessionId)];
     }
-    const view: ApprovalView = {
-      requestId,
-      kind: 'command',
-      command: approvalCommandFrom(rawInput, params.toolCall.title, toolName),
-      reason: approvalReasonFrom(rawInput),
-      availableDecisions: deriveAcpAvailableDecisions(params.options ?? []),
-    };
-
-    return this.approvalRequestedEvents(requestId, params.sessionId, view);
+    return this.handleRawInputPermission(requestId, params, { toolName });
   }
 
   /**
-   * tool_result 内容提取：CodeBuddy 的 rawOutput 是对象
-   * `{type:'text', text:'Stdout: …'}`（真机 2.142.0 实测），直接透传会把
-   * 对象整个塞进卡片——取 `.text`；字符串原样（kimi 语义兜底）。
+   * tool_result 内容提取：CodeBuddy 的 rawOutput 是对象 `{type:'text', text:'Stdout: …'}`（真机 2.142.0
+   * 实测），直接透传会把对象整个塞进卡片——取 `.text`；字…
    */
   protected override extractToolResultContent(event: ToolCallUpdateEvent): unknown {
     return textFromRawOutput(event.rawOutput);
   }
 
   /**
-   * usage_update 的真量提取：CodeBuddy 的 `used/size` 恒为 0，token 明细在
-   * `_meta.usage`（OpenAI 风格，真机实测）。一 turn 有多次模型请求 = 多条
-   * usage_update，translator 按 turn 新建实例 → 实例内累加即为本 turn flow
-   * （§9.21：多步 run 只取末条会低报）。口径：input = cache_miss（未命中
-   * 缓存的输入）、cacheRead = cache_hit、output = completion（含 reasoning）。
+   * usage_update 的真量提取：CodeBuddy 的 `used/size` 恒为 0，token 明细在 `_meta.usage`（OpenAI
+   * 风格，真机实测）。 — 一 turn 有多次模型请求 = 多条 usage_update，translator 按 turn 新建实例 →
+   * 实例内累加即为本 turn flow （§9.21：多步 run 只取末条会低报）。
    */
   protected override onUsageSample(event: UsageUpdateEvent): void {
     const metaUsage = (event as { _meta?: { usage?: Record<string, unknown> } })._meta?.usage;
@@ -154,12 +108,7 @@ interface TurnFlow {
  */
 export { approvalCommandFrom, approvalReasonFrom } from '../../common/acp/base-translator.js';
 
-/**
- * E8：`_meta.usage`（OpenAI 风格）归一化成本 turn 一条 flow。口径：input =
- * cache_miss、cacheRead = cache_hit、output = completion。cache_miss 缺字段时
- * 按 prompt − cacheHit 兜底；cache_hit 缺字段时按
- * prompt_tokens_details.cached_tokens 兜底。字段缺失一律按 0，不抛。
- */
+/** E8：`_meta.usage`（OpenAI 风格）归一化成本 turn 一条 flow。 */
 export function usageFromMeta(metaUsage: Record<string, unknown>): TurnFlow {
   const num = (key: string): number => {
     const v = metaUsage[key];
@@ -199,13 +148,8 @@ function sessionIdFromParams(params: unknown): string {
 }
 
 /**
- * `session/request_permission` 里的 AskUserQuestion 识别。
- *
- * CodeBuddy 2.181 的 ACP 服务端不会发 `_codebuddy.ai/question`：它把题目放在
- * 工具审批的 `toolCall.rawInput.questions` 里，答案必须由客户端另调
- * `_codebuddy.ai/resolveInterruption`。只有真名/title 命中、题目可解析且
- * sessionId + toolCallId 齐全时才返回上下文；否则按普通命令审批处理，
- * 避免渲染一张无法回传答案的假提问卡。
+ * `session/request_permission` 里的 AskUserQuestion 识别。 — 只有真名/title 命中、题目可解析且 sessionId +
+ * toolCallId 齐全时才返回上下文；否则按普通命令审批处理，避免渲染一张无法回传答案的假提问卡。
  */
 export function codebuddyQuestionPermissionContext(params: RequestPermissionParams): {
   sessionId: string;
@@ -252,11 +196,7 @@ function parseRecord(raw: unknown): Record<string, unknown> | undefined {
   return parsed as Record<string, unknown>;
 }
 
-/**
- * 解析题目数组为公共 UserQuestion[]；缺题干/非对象的条目跳过。
- * CodeBuddy 的提问 UI 恒带自由文本输入，故不设 `isOther=false`（渲染层默认
- * 提供 Other 输入）。答案 key 由 runner 按问题序号编码成 q_0…q_n。
- */
+/** 解析题目数组为公共 UserQuestion[]；缺题干/非对象的条目跳过。 */
 function codebuddyQuestionsFromArray(raw: unknown): UserQuestion[] {
   if (!Array.isArray(raw)) return [];
   const questions: UserQuestion[] = [];

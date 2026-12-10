@@ -1,14 +1,6 @@
 /**
- * CodexAppServerRunner: workspace-lifetime runner using the Codex App Server
- * protocol (`codex app-server`, JSON-RPC over stdio).
- *
- * Flow per run: acquire persistent connection → thread/start or thread/resume
- * → turn/start → consume notifications (agent message deltas, approval server
- * requests, …) until turn/completed → synthesize ResultEvent.
- *
- * Shares the ConnectionBasedRunner base with kimi/opencode: same notification
- * queue + waitResolve pump, forceFinish/stopRequested semantics, turn idle
- * watchdog, and ConnectionLostError respawn-and-retry-once.
+ * CodexAppServerRunner: workspace-lifetime runner using the Codex App Server protocol (`codex app-server`,
+ * JSON-RPC over…
  */
 
 import type { AgentKind } from '../../../agent-kinds.js';
@@ -46,10 +38,7 @@ interface CodexAppServerRunnerOptions {
   binary?: string;
   /** Environment variables. */
   env?: Record<string, string | undefined>;
-  /**
-   * Args to spawn the app server with. Defaults to `['app-server', '--stdio']`,
-   * prefixed with `-c model_provider=…` when `modelProvider` is set.
-   */
+  /** Args to spawn the app server with. */
   appServerArgs?: string[];
   /** Request timeout in milliseconds. */
   requestTimeoutMs?: number;
@@ -67,16 +56,8 @@ interface CodexAppServerRunnerOptions {
 }
 
 /**
- * Spawn args for `codex app-server`.
- *
- * codex resolves a turn's provider against the **process-level** default
- * (`~/.codex/config.toml` `model_provider`, or `-c` overrides), not against the
- * per-thread `modelProvider` we pass to `thread/start`. 0.166–0.173 compare the
- * two before every input and reject the run with `modelProviderMismatch` when
- * they differ (`check_thread_model_provider_for_input`), so a provider picked
- * in `/config` only works while both sides agree. Pinning the spawn-level
- * default to the same id keeps one source of truth, and `-c` is process-scoped
- * — it never rewrites the user's `~/.codex/config.toml`.
+ * Spawn args for `codex app-server`. — Pinning the spawn-level default to the same id keeps one source of
+ * truth, and `-c` is process-scoped — it never rewrites the user's `~/.codex/config.toml`.
  */
 function codexAppServerArgs(modelProvider?: string): string[] {
   const args = ['app-server', '--stdio'];
@@ -86,11 +67,7 @@ function codexAppServerArgs(modelProvider?: string): string[] {
   return ['-c', `model_provider="${modelProvider}"`, ...args];
 }
 
-/**
- * Build the protocol response body for a command/file approval decision.
- * Structured decisions (acceptWithExecpolicyAmendment) carry the payload the
- * server originally offered; if it is missing, fall back to plain accept.
- */
+/** Build the protocol response body for a command/file approval decision. */
 function buildApprovalResponse(action: string, view: ApprovalView): { decision: unknown } {
   if (action === 'accept_for_session') {
     return { decision: 'acceptForSession' };
@@ -108,11 +85,7 @@ function buildApprovalResponse(action: string, view: ApprovalView): { decision: 
   return { decision: action };
 }
 
-/**
- * 构造 request_user_input 响应。answer → 按问题 id 回编；decline/cancel →
- * 空 answers。answers 值与问题 options 无强校验（Codex 接受任意字符串，
- * 包括自由文本题的自定义答案）。
- */
+/** 构造 request_user_input 响应。 */
 function buildRequestUserInputResponse(
   action: string,
   questions: ApprovalView['questions'],
@@ -165,11 +138,8 @@ function sandboxModeToSandboxPolicy(mode: SandboxMode): SandboxPolicy {
 }
 
 /**
- * Codex 官方 feature override（thread/start·resume 的 `config` 字段）：
- * 让 `request_user_input` 在 Default 协作模式下也可用，无需改 codex
- * config.toml。协议键与 openai/codex 的 feature registry 一致
- * （key `default_mode_request_user_input`），app-server 官方测试
- * （turn_start.rs）验证同一路径。
+ * Codex 官方 feature override（thread/start·resume 的 `config` 字段）：让 `request_user_input` 在 Default
+ * 协作模式下也可用，无需改 codex config…
  */
 const THREAD_CONFIG_DEFAULT_MODE_REQUEST_USER_INPUT = {
   'features.default_mode_request_user_input': true,
@@ -278,11 +248,7 @@ export class CodexAppServerRunner extends ConnectionBasedRunner<
     await this.connectionManager.release(cwd);
   }
 
-  /**
-   * Wire the acquired client's hooks into the turn dispatcher (anchor-guarded).
-   * 代际锚点与 ACP/pi 同口径：连接按 workspace 缓存复用，旧 turn 迟到的通知 /
-   * server request / onClose 不得进入新轮（此前 codex 缺这层守卫，属补齐漂移）。
-   */
+  /** Wire the acquired client's hooks into the turn dispatcher (anchor-guarded). */
   private installTurnHooks(anchor: TurnAnchor<JsonRpcClient<InitializeResult>>): void {
     anchor.client.setHooks({
       onNotification: this.forCurrentTurn(anchor, 'notification', (method, params) =>
@@ -310,9 +276,7 @@ export class CodexAppServerRunner extends ConnectionBasedRunner<
     await this.connectionManager.disposeAll();
   }
 
-  /**
-   * Run a compact operation on the current thread.
-   */
+  /** Run a compact operation on the current thread. */
   async *runCompact(_message: string, opts: SpawnOptions): AsyncGenerator<AgentEvent> {
     yield* this.executeTurn(opts, async () => {
       const anchor = await this.acquireForTurn(opts.cwd, () =>
@@ -342,10 +306,7 @@ export class CodexAppServerRunner extends ConnectionBasedRunner<
     });
   }
 
-  /**
-   * Respond to an approval server request. `response` is the bridge
-   * ApprovalAction (`{ action: 'accept' | 'accept_for_session' | 'decline' | 'cancel' }`).
-   */
+  /** Respond to an approval server request. */
   async respondApproval(requestId: number | string, response: unknown): Promise<void> {
     const client = this.currentClient;
     const pending = this.pendingApprovals.get(requestId);
@@ -394,16 +355,7 @@ export class CodexAppServerRunner extends ConnectionBasedRunner<
     };
   }
 
-  /**
-   * Unified approval-mode hot-update entry (called by the bridge via duck
-   * typing on active runs). Codex's `thread/settings/update` applies the new
-   * approval/sandbox policy to subsequent turns, even while the current turn
-   * is still active. This lets `/config` take effect without waiting for this
-   * workspace-lifetime runner to be recreated/evicted. Local fields are always
-   * updated so `/status` reflects the new config immediately; if there is no
-   * live thread, the next `thread/start`/`thread/resume` uses the new values
-   * anyway.
-   */
+  /** Unified approval-mode hot-update entry (called by the bridge via duck typing on active runs). */
   async updateApprovalMode(settings: {
     approvalPolicy?: AskForApproval;
     sandbox?: SandboxMode;
@@ -463,10 +415,8 @@ export class CodexAppServerRunner extends ConnectionBasedRunner<
   }
 
   /**
-   * `thread/resume` 必须排除全量历史：长会话的 full-history hydration 会把所有
-   * turn 塞进单行 JSON（可达 10MB+），超过 transport 的单行上限后连接被判
-   * parse_error，run 以 "transport closed" 失败，重拉进程重试仍会复现。桥从不
-   * 消费 `thread.turns`，需要历史时改走 `thread/turns/list` 等分页接口。
+   * `thread/resume` 必须排除全量历史：长会话的 full-history hydration 会把所有 turn 塞进单行 JSON（可达
+   * 10MB+），超过 transport 的单行上限后连接被判 parse_error，…
    */
   private buildResumeParams(threadId: string, cwd: string): ThreadResumeParams {
     return {
@@ -532,16 +482,10 @@ export class CodexAppServerRunner extends ConnectionBasedRunner<
   }
 
   /**
-   * Route one server notification into the current turn's translator.
-   *
-   * App-server 把已知线程的通知全部复用同一条 stdio 连接：agent 用
-   * multi-agent v2 派生子 agent 后，子线程的 `turn/started`、`item/*`、
-   * `turn/completed`、`thread/tokenUsage/updated` 会与本轮通知交错到达。
-   * 一个 turn 只属于一个线程，因此外来线程的通知一律
-   * 丢弃——否则子线程的 `turn/started` 会覆盖本轮 threadId，会话写回把子
-   * 线程 id 当成顶层会话指针存盘（冷连接 `thread/resume` 直接报
-   * "cannot resume an unloaded multi-agent v2 sub-agent"），且子线程的
-   * `turn/completed` 会提前结束本轮 run、token 用量也会串台。
+   * Route one server notification into the current turn's translator. — 一个 turn
+   * 只属于一个线程，因此外来线程的通知一律丢弃——否则子线程的 `turn/started` 会覆盖本轮
+   * threadId，会话写回把子线程 id 当成顶层会话指针存盘（冷连接 `thread/resume` 直接报"cannot resume an
+   * unloaded multi-agent v2 sub-agent"），且子线程的 `turn…
    */
   private handleNotification(method: string, params: unknown): void {
     if (!this.belongsToActiveThread(method, params)) {
@@ -559,12 +503,9 @@ export class CodexAppServerRunner extends ConnectionBasedRunner<
   }
 
   /**
-   * 线程归属闸门：通知是否属于本轮 turn 的线程。
-   *
-   * - 无 threadId 的通知（如部分 warning）没有线程维度可用，放行；
-   * - `serverRequest/resolved` 保持线程无关：审批按 requestId 关联（桥侧
-   *   ApprovalCoordinator 跟踪），子 agent 的审批同样必须能结算，否则卡片
-   *   上的审批条目会一直挂在 pending。
+   * 线程归属闸门：通知是否属于本轮 turn 的线程。 — - 无 threadId 的通知（如部分
+   * warning）没有线程维度可用，放行；- `serverRequest/resolved` 保持线程无关：审批按 requestId 关联（桥侧
+   * ApprovalCoordinator 跟踪），子 agent 的审批同样必须能结算，否则卡片上的审批条目会一直挂在 pending。
    */
   private belongsToActiveThread(method: string, params: unknown): boolean {
     const active = this.activeThreadId;

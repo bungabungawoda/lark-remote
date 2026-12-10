@@ -1,16 +1,8 @@
 /**
- * 跑一个 CLI 子命令并收集 stdout —— agent 配置探测（codex `debug models`、
- * pi `--list-models`）的共用实现。
- *
- * 必须经 platform/spawn（cross-spawn）而非裸 execFileSync：agent CLI 多为 npm
- * 全局安装的 .cmd 垫片，win32 上 execFileSync 不做 PATHEXT 解析 —— 裸名会被
- * 解析到无扩展名的 sh 脚本（给 Git Bash/WSL 用的那份），Windows 原生执行直接
- * 失败（bun 下 exit 1「系统找不到指定的路径」，node 下 ENOENT）；而
- * execFileSync('x.cmd') 又因 execFile 不经 shell 直接 EINVAL。cross-spawn 与
- * runner spawn 走同一垫片执行路径（posix 直通）。
- *
- * stderr 参与 pipe：失败信息带 stderr 片段，避免只留一句无诊断价值的
- * "Command failed"（历史教训：真因只存在于被丢弃的 stderr 里）。
+ * 跑一个 CLI 子命令并收集 stdout —— agent 配置探测（codex `debug models`、 pi `--list-models`）的共用实现。 —
+ * 必须经 platform/spawn（cross-spawn）而非裸 execFileSync：agent CLI 多为 npm 全局安装的 .cmd 垫片，win32 上
+ * execFileSync 不做 PATHEXT 解析 —— 裸名会被解析到无扩展名的 sh 脚本（给 Git Bash/WSL 用的那份），Windows
+ * 原生执行直接失败（bun 下…
  */
 import { spawnProcess, spawnProcessSync } from './spawn.js';
 
@@ -51,10 +43,7 @@ export function runTextCommandSync(
   return String(res.stdout ?? '');
 }
 
-/**
- * 异步跑完一条命令，流式收集 stdout。与同步路径同超时 / 输出上限；
- * stdout 超上限主动 kill（对齐 execFile maxBuffer 语义）。
- */
+/** 异步跑完一条命令，流式收集 stdout。 */
 export function runTextCommandAsync(
   binary: string,
   args: readonly string[],

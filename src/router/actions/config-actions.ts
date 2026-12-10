@@ -46,13 +46,7 @@ export function ensurePendingConfig(host: CommandRouter): void {
   }
 }
 
-/**
- * 目录基线：编码「当前卡片上用户能看到的全部下拉选项」+ 探测失败状态。
- *
- * 在后台探测**点火之前**取一次、落地之后取一次，两者一致就不补刷卡片。
- * 取的是 `buildFields()` 的字段描述符，不是渲染后的卡片 JSON：不受
- * `enforceCardBudget` 裁剪影响，也不含 CLI 输出顺序与内部时间戳。
- */
+/** 目录基线：编码「当前卡片上用户能看到的全部下拉选项」+ 探测失败状态。 */
 export function captureCatalogSignature(host: CommandRouter): string {
   const displayConfig = host.pendingConfig ?? host.config;
   const agent = displayConfig.defaultAgent ?? 'claude';
@@ -60,13 +54,7 @@ export function captureCatalogSignature(host: CommandRouter): string {
   return catalogSignature(fields);
 }
 
-/**
- * 把一次字段变更交给当前 agent 的 config builder（处理 provider→model 这类
- * 依赖关系），逐条写进草稿。`config.set`（下拉）与 `config.input`（输入框提交）
- * 共用同一套应用逻辑。
- *
- * apply 段全是内存操作（+ 目录 SWR 同步读），不含网络写；卡片渲染交给后台队列。
- */
+/** 把一次字段变更交给当前 agent 的 config builder（处理 provider→model 这类依赖关系），逐条写进草稿。 */
 async function applyConfigFieldChange(
   host: CommandRouter,
   key: string,
@@ -100,13 +88,7 @@ async function applyConfigFieldChange(
   }
 }
 
-/**
- * 串行化 config.* 卡片回调的**内存草稿** apply（修复连击卡死 bug）。
- *
- * 与旧版的区别：链里只有内存读写 + 建卡，没有网络写；卡片 PATCH 由独立的
- * 后台渲染队列串行合并。因此不再 `await host.configSaveTail`——旧版等后台 tail
- * 会让一次慢收尾传染给后续每一次点击（日志里连点后接超时的形态）。
- */
+/** 串行化 config.* 卡片回调的**内存草稿** apply（修复连击卡死 bug）。 */
 export function enqueueConfigAction(
   host: CommandRouter,
   value: CardActionPayload,
@@ -224,15 +206,8 @@ export async function dispatchConfigAction(
 const SWITCH_NOTICE_BUDGET_HIT = Symbol('switch-notice-budget');
 
 /**
- * 切换 Agent 的持久化通知：仍在回调内发送，但给一个响应预算。
- *
- * 锚定契约要求它是**持久消息**（成功不回 toast、失败才回退 info toast），所以
- * 不能直接丢进后台渲染队列。但这是整条回调里唯一剩下的网络写：写盘与运行时
- * 传播已经完成，若网络长尾（重试、限流）把它拖过飞书 3 秒上限，用户看到的是
- * 「目标服务器超时未响应」而配置其实已保存——最坏的误导。
- *
- * 超预算时通知转后台继续发；后台也失败才补一条文本回执，保证用户最终仍能
- * 看到「切到哪个 agent」，只是不在同一次回调里。
+ * 切换 Agent 的持久化通知：仍在回调内发送，但给一个响应预算。 — 锚定契约要求它是**持久消息**（成功不回
+ * toast、失败才回退 info toast），所以不能直接丢进后台渲染队列。
  */
 async function sendSwitchNotice(
   host: CommandRouter,
@@ -275,11 +250,7 @@ async function sendSwitchNotice(
   return;
 }
 
-/**
- * Identity-bound sessions cannot be restored after an identity or service
- * boundary changes. This clears current, previous, arrival, and per-agent cwd
- * slots while preserving the user's main cwd.
- */
+/** Identity-bound sessions cannot be restored after an identity or service boundary changes. */
 function invalidateAgentSessionState(host: CommandRouter, userId: string, agent: AgentKind): void {
   host.sessionStore.clearSessionId(userId, agent, { clearSessionCwd: true });
   host.sessionStore.clearPreviousSessionId(userId, agent);
@@ -487,21 +458,7 @@ export async function cmdConfig(
   return { ...host.buildConfigCard(), trackConfigCard: true };
 }
 
-/**
- * 卡片构建前的动态清单预取。
- *
- * - **全 agent**：`force` 时走 builder 的 `refreshCatalogs()`，后台重探 provider /
- *   模型目录；清单没变就不补刷卡片（目录签名见 `catalog-signature.ts`）。
- * - **DSH**：`/config` 打开时强制刷新模型/预设目录，Web UI 刚新增的 provider
- *   立即可见；失败回退固定兜底清单。
- * - **CodeBuddy**：模型清单只随 ACP `session/new` 下发，且目录是
- *   f(登录态, 区域)。这里按账号指纹（`settings.json` 的 mtime+size）决定是否
- *   重探：切换 CodeBuddy 登录后第一次打开 `/config` 就能看到新模型，而不是
- *   等下一条消息 401 才被动重建。指纹/区域变化时顺带重置持久 sessionId 与
- *   runner（它们绑在旧身份上，不重置会在失效端点重放 401）。
- *
- * 预取失败不阻断——两个 builder 内部都有兜底（DSH 固定清单、CodeBuddy 文本输入）。
- */
+/** 卡片构建前的动态清单预取。 */
 export async function prefetchConfigCardCatalogs(
   host: CommandRouter,
   force = false,
@@ -616,12 +573,7 @@ export function buildConfigCard(host: CommandRouter): CommandResult {
   return { card: buildConfigCardFromTabs(tabDefs, displayConfig) };
 }
 
-/**
- * Build card for config.save agent switch.
- * When the new agent has a restored session, renders a Resume card (shared
- * body via buildResumeLikeCard) with session history + stop/new buttons.
- * When the session was cleared, renders a compact notice card instead.
- */
+/** Build card for config.save agent switch. */
 export function buildConfigSwitchCard(
   host: CommandRouter,
   switchResult: ConfigSwitchResult,

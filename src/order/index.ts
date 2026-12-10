@@ -22,12 +22,7 @@ const MAX_ORDERS = 50;
 const ALIAS_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const MAX_ALIAS_NAME_LENGTH = 20;
 
-/**
- * Global persistent order store.
- *
- * Atomic write (tmp + rename) and corrupt-file recovery,
- * following the same pattern as WorkspaceStore.
- */
+/** Global persistent order store. */
 export class OrderStore {
   private filePath: string;
   private data: OrderEntry[];

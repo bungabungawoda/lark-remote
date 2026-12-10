@@ -1,11 +1,4 @@
-/**
- * 卡片构造的共享工具（会话历史卡、分页条、搜索条、ls/ws 面板等）。
- *
- * 归属 card/：这些是纯建卡函数，此前住在 router/ 导致 card→router 与
- * bridge→router 两条反向依赖。`markdownDiv` 从 `card/collapsible.ts` 复用，
- * 会话内容相关的 builder（如 `sessionEventPanel`）在这里单源，router 与
- * bridge 都只调用不复制。
- */
+/** 卡片构造的共享工具（会话历史卡、分页条、搜索条、ls/ws 面板等）。 */
 
 import { agentDisplayName, cardButton } from './card-shared.js';
 import { collapsibleMarkdownPanel, markdownDiv } from './collapsible.js';
@@ -32,11 +25,7 @@ type SessionUsageLike = Parameters<typeof formatUsageStats>[0];
  * @param tailExpandedCount - How many events from the end to keep expanded (default 2)
  * @param agentKind - Agent type for display name (e.g. 'claude', 'pi'). Defaults to 'claude'.
  */
-/**
- * resume / 历史卡片的事件面板标题宽度上限（半角单位）。
- *
- * 与 run 卡的工具面板同口径：手机上一行约 42 个半角宽，标题超了会折行。
- */
+/** resume / 历史卡片的事件面板标题宽度上限（半角单位）。 */
 const SESSION_PANEL_TITLE_MAX = 42;
 
 export function sessionEventPanel(
@@ -64,12 +53,7 @@ export function sessionEventPanel(
   });
 }
 
-/**
- * 事件类型 → 面板标题标签。五种 reader 产出的事件类型是
- * text/thinking/tool_use/tool_result（claude 另有 role-only 的 user/assistant），
- * 裸英文 type 名对用户不可读，统一映射为 emoji 标签。
- * tool_result 的成功/失败跟随正文前缀（content-blocks 打头 🟢/🔴），默认 🟢。
- */
+/** 事件类型 → 面板标题标签。 */
 function eventLabel(ev: AgentSessionContentEvent, agentKind: string): string {
   switch (ev.type) {
     case 'user':
@@ -96,14 +80,7 @@ const PAGE_JUMP_INPUT_NAME = 'pageInput';
 /** 页码输入非法时的统一提示文案（/ls /ws /resume /active /order 共用）。 */
 export const PAGE_JUMP_INVALID_HINT = '请输入有效的页码（正整数）';
 
-/**
- * 解析分页卡「跳转页码」输入框的提交值。
- *
- * 三态返回：
- * - `undefined` — 未输入（空串/非字符串），调用方应回退到 `offset`（上一页/下一页）
- * - `null`      — 输入非法（非正整数），调用方应回错误 toast 且不刷新卡片
- * - `number`    — 页码换算出的 offset（页码从 1 开始）
- */
+/** 解析分页卡「跳转页码」输入框的提交值。 */
 export function parseJumpOffset(inputValue: unknown, pageSize: number): number | null | undefined {
   if (typeof inputValue !== 'string' || inputValue.trim() === '') return undefined;
   const raw = inputValue.trim();
@@ -217,10 +194,7 @@ export function paginationBar(opts: {
   ];
 }
 
-/**
- * 搜索输入框的组件 name（仅用于结构断言与可读性）。input 在非 form 容器下
- * 提交值经 raw.action.input_value 回传，formValue 路径作为回退通道。
- */
+/** 搜索输入框的组件 name（仅用于结构断言与可读性）。 */
 export const SEARCH_INPUT_NAME = 'searchInput';
 
 /**
@@ -293,18 +267,7 @@ export function searchBar(opts: {
   return { tag: 'column_set', columns };
 }
 
-/**
- * 选出 resume/历史卡该展示的事件。
- *
- * 旧口径是 `events.slice(-max)`：按**原始事件条数**截尾。工具往返（bash 调用 →
- * job 登记 → 结果）一段就能把窗口占满，于是重返会话的用户真正需要的两条信息
- * ——最后一句我说了什么、最后一句它答了什么——被挤出窗口：自动恢复卡 5 个
- * 面板全是 bash 调用，一条用户消息、一条 assistant 正文都没有。
- *
- * 契约：先取最新 `max` 条，再把最后一条 `user` 与最后一条 `assistant`（正文）
- * 不在窗口内时补进来——补位时淘汰最早的**非锚点**事件。输出保持时间顺序，
- * 长度不超过 `max`。
- */
+/** 选出 resume/历史卡该展示的事件。 */
 export function pickResumeCardEvents(
   events: AgentSessionContentEvent[],
   max: number,
@@ -340,14 +303,8 @@ export function pickResumeCardEvents(
 }
 
 /**
- * Build a session-history resume card (shared by auto-restore, /resume <id>,
- * config-switch resume, and run-completion notification).
- *
- * Encapsulates the common structure: header (cwd + sessionId + displayTitle/
- * recap sections) → optional hidden-count indicator → folded event panels (or
- * empty placeholder) → usage → trailing-hr removal → action column_set → card
- * shell. Callers pass their specific header text, card title, usage result
- * label, placeholders, and already-built action buttons via opts.
+ * Build a session-history resume card (shared by auto-restore, /resume <id>, config-switch resume, and
+ * run-completion not…
  */
 export function buildSessionHistoryCard(
   state: {
@@ -371,10 +328,7 @@ export function buildSessionHistoryCard(
     emptyPlaceholder?: string;
     /** Hidden earlier-events count (auto-restore only). */
     hiddenCount?: number;
-    /**
-     * 该会话此刻仍有在途 turn（仅 DSH 的 `isSessionActive` 是服务端 running
-     * 事实）。为 true 时卡上显式提示"这是历史快照、实时输出不会落在这张卡上"。
-     */
+    /** 该会话此刻仍有在途 turn（仅 DSH 的 `isSessionActive` 是服务端 running 事实）。 */
     stillRunning?: boolean;
     /** Action buttons to render (already built, protocol-specific). */
     actions?: object[];

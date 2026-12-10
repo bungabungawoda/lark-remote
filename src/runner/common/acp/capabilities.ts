@@ -1,18 +1,7 @@
 /**
- * ACP agent capability snapshot (initialize result → typed, gated).
- *
- * Why a separate module: optional wire features (image prompt blocks,
- * embedded context, additionalDirectories) must be gated by what the server
- * actually advertised in `initialize`. Calling an unadvertised method either
- * hangs or returns -32601. Parsing the raw result once keeps that decision in
- * one place and lets tests pin the shape.
- *
- * Shape sources (live `initialize` handshakes, 2026-11):
- *   kimi 2.8.0      sessionCapabilities{list,resume,close,delete,fork,
- *                   additionalDirectories}, promptCapabilities.image
- *   opencode 2.4.2  same session set + promptCapabilities.image,
- *                   `_meta['opencode/child-session-updates']`
- * Unknown/absent flags are false (fail closed).
+ * ACP agent capability snapshot (initialize result → typed, gated). — Why a separate module: optional wire
+ * features (image prompt blocks, embedded context, additionalDirectories) must be gated by what the server
+ * actually advertised in `initialize`.
  */
 
 export interface AcpAgentCapabilities {

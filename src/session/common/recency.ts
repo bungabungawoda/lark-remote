@@ -1,7 +1,6 @@
 /**
- * Session-list ordering invariant shared by every reader: newest first,
- * with a deterministic id tie-break so index rebuilds / walk-order changes
- * never reorder a page (codex red line: never break out of a partial order).
+ * Session-list ordering invariant shared by every reader: newest first, with a deterministic id tie-break so
+ * index rebuil…
  */
 import type { AgentSessionReader } from '../../session-contract.js';
 
@@ -14,10 +13,7 @@ export function sortByRecencyDesc<T>(
   items.sort((a, b) => time(b) - time(a) || id(a).localeCompare(id(b)));
 }
 
-/**
- * 列表首项 = 最新会话（`getNewestSession` 的唯一实现，此前 5 个 reader 逐字各抄一遍）。
- * 「newest first」是 `AgentSessionReader.listSessions` 的契约，这里只取第一页第一条。
- */
+/** 列表首项 = 最新会话（`getNewestSession` 的唯一实现，此前 5 个 reader 逐字各抄一遍）。 */
 export function newestOf(reader: Pick<AgentSessionReader, 'listSessions'>, cwd: string) {
   return reader.listSessions(cwd, { limit: 1 }).sessions[0] ?? null;
 }

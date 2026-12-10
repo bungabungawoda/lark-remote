@@ -1,13 +1,4 @@
-/**
- * 入站回执文案（`inbound-unified-input-design.md` §5.7）。
- *
- * 两类回执合并成一条：
- * 1. 无文本纯附件（决策 2）：不自动起 turn，只回已保存路径 + 引导语；
- * 2. 拿不到的东西（不支持类型 / 超限 / 下载失败 / 媒体保存已关闭）：明确告知，
- *    而不是把占位符塞给 agent。
- *
- * 命名纪律：用户可见文案指代本程序时只能写 `lark-remote`。
- */
+/** 入站回执文案（`inbound-unified-input-design.md` §5.7）。 */
 
 import type { PlaceholderKind } from './placeholder.js';
 import type { RejectedItem } from './turn.js';
@@ -50,9 +41,7 @@ interface ReceiptInput {
   startWorkHint: boolean;
 }
 
-/**
- * 生成回执文案；没有任何需要告知的内容时返回 undefined（调用方不发消息）。
- */
+/** 生成回执文案；没有任何需要告知的内容时返回 undefined（调用方不发消息）。 */
 export function buildReceipt(input: ReceiptInput): string | undefined {
   const parts: string[] = [];
 

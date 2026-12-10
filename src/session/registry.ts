@@ -1,11 +1,6 @@
 import type { AgentKind } from '../agent-kinds.js';
 import type { AgentSessionReader } from '../session-contract.js';
-/**
- * Registry of `AgentSessionReader` instances, keyed by `AgentKind`. Mirrors
- * `AgentRegistry` but for session-history reads. `src/wiring/runners.ts` registers one
- * reader per available agent at startup; router/bridge look up readers here
- * instead of importing `sessions.ts` directly.
- */
+/** Registry of `AgentSessionReader` instances, keyed by `AgentKind`. */
 export class SessionReaderRegistry {
   private readonly readers = new Map<AgentKind, AgentSessionReader>();
 

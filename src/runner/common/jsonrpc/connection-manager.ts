@@ -1,17 +1,6 @@
 /**
- * ConnectionManager: manages agent-server connections per cwd, shared by
- * all workspace-lifetime JSON-line runners (codex app-server, kimi acp,
- * opencode acp, and pi rpc).
- *
- * Each cwd gets its own connection (transport + client). Connections are
- * created on demand via `acquire()`, cached for reuse, and released after an
- * idle timeout (30 minutes default).
- *
- * The manager is protocol-agnostic over the concrete client. The default
- * `clientFactory` builds a JsonRpcClient with the `initialize` handshake (the
- * ACP-style reference protocol); protocols that are NOT JSON-RPC (pi's
- * `--mode rpc`, which has no handshake and binds the session at spawn) inject
- * their own `clientFactory` + `buildArgs` + `shouldReuse` + `bindSession`.
+ * ConnectionManager: manages agent-server connections per cwd, shared by all workspace-lifetime JSON-line
+ * runners (codex…
  */
 
 import { JsonlRpcTransport } from './transport.js';
@@ -52,11 +41,7 @@ interface ClientFactoryContext {
 export interface ConnectionManagerOptions<TClient extends ConnectionClient = JsonRpcClient> {
   /** Path to the server binary. */
   binary: string;
-  /**
-   * Args to spawn the server with. Defaults to `[]` — each protocol's runner
-   * injects its own default (e.g. codex `['app-server', '--stdio']`, kimi
-   * `['acp']`).
-   */
+  /** Args to spawn the server with. */
   args?: string[];
   /**
    * Optional arg builder over the acquire request — used by protocols that bind
@@ -69,21 +54,11 @@ export interface ConnectionManagerOptions<TClient extends ConnectionClient = Jso
   requestTimeoutMs?: number;
   /** Idle TTL in milliseconds. */
   idleTtlMs?: number;
-  /**
-   * Initialize handshake params for the default JsonRpcClient path. Ignored
-   * when `clientFactory` is provided.
-   */
+  /** Initialize handshake params for the default JsonRpcClient path. */
   initializeParams?: object;
-  /**
-   * Build + wire a concrete protocol client. Defaults to a JsonRpcClient with
-   * the initialize handshake. Non-JSON-RPC protocols inject their own client.
-   */
+  /** Build + wire a concrete protocol client. */
   clientFactory?: (ctx: ClientFactoryContext) => TClient;
-  /**
-   * Whether an existing (cached) connection can be reused for a request.
-   * Defaults to `client.ready && client.healthy`. Session-bound protocols (pi)
-   * additionally require the requested session id to match the bound one.
-   */
+  /** Whether an existing (cached) connection can be reused for a request. */
   shouldReuse?: (ctx: {
     client: TClient;
     req: AcquireRequest;
@@ -128,13 +103,8 @@ export class ConnectionManager<TClient extends ConnectionClient = JsonRpcClient>
   onConnectionLost?: (cwd: string) => void;
 
   /**
-   * 协议停止通道工厂：连接建立后按 pid 登记到 AgentStopperRegistry，
-   * 供 Terminator 在**优雅**停止时回调（win32 上没有可拦截的 SIGTERM，只能靠
-   * 协议通道让 agent 自己收摊）。返回 undefined = 该协议无通道。
-   *
-   * 做成「构造后赋值的字段」而不是构造选项：kimi/opencode 的 manager 建在
-   * `super(...)` 的实参里，那时 `this` 尚不可用，runner 无法把
-   * cancelCurrentTurn 塞进选项——只能等 super() 返回后赋值。
+   * 协议停止通道工厂：连接建立后按 pid 登记到 AgentStopperRegistry，供 Terminator 在**优雅**停止时回调（win32
+   * 上没有可拦截的 SIGTERM，只能靠协议通道让 agent 自己收摊）。
    */
   stopper?: (ctx: { pid: number; client: TClient }) => AgentStopper | undefined;
 
@@ -165,17 +135,8 @@ export class ConnectionManager<TClient extends ConnectionClient = JsonRpcClient>
   }
 
   /**
-   * Acquire a connection for the given cwd.
-   * Creates a new connection if one does not exist or the previous one was lost
-   * (or, for session-bound protocols, bound to a different session).
-   * Serializes creation so concurrent calls share the same connection.
-   *
-   * 替换旧连接时必须先等 dispose 完成。旧实现
-   * `disposeSlot(cwd)` 不 await 就创建新连接，新旧两个 agent server 会重叠；
-   * codex 会报 "thread already has an active writer"（同一 workspace 写锁）。
-   * 现在的顺序：等旧连接真正 dispose → 重新读 slot（并发 acquire 可能已建好
-   * 新连接，直接复用/等它）→ 才进入创建。创建期间 slot 被 release/disposeAll
-   * 删掉时，新连接立即 dispose 并重试，不返回无人托管的连接。
+   * Acquire a connection for the given cwd. — 旧实现 `disposeSlot(cwd)` 不 await 就创建新连接，新旧两个 agent
+   * server 会重叠； codex 会报 "thread already has an active writer"（同一 workspace 写锁）。
    */
   async acquire(cwd: string, req: AcquireRequest = {}): Promise<TClient> {
     for (let attempt = 0; attempt < MAX_ACQUIRE_ATTEMPTS; attempt++) {
@@ -263,33 +224,26 @@ export class ConnectionManager<TClient extends ConnectionClient = JsonRpcClient>
   }
 
   /**
-   * Record the session id a fresh connection actually bound to (e.g. discovered
-   * via a protocol `get_state` after a fresh spawn). This lets a subsequent run
-   * resume the SAME session on the live connection instead of respawning it.
+   * Record the session id a fresh connection actually bound to (e.g. discovered via a protocol `get_state`
+   * after a fresh sp…
    */
   bindSession(cwd: string, sessionId: string): void {
     const slot = this.slots.get(cwd);
     if (slot) slot.boundSessionId = sessionId;
   }
 
-  /**
-   * Release (dispose) a connection for the given cwd.
-   */
+  /** Release (dispose) a connection for the given cwd. */
   async release(cwd: string): Promise<void> {
     await this.disposeSlot(cwd);
   }
 
-  /**
-   * Dispose all connections.
-   */
+  /** Dispose all connections. */
   async disposeAll(): Promise<void> {
     const workspaces = [...this.slots.keys()];
     await Promise.all(workspaces.map((w) => this.disposeSlot(w)));
   }
 
-  /**
-   * Notify that the cwd is active — disarm the idle timer.
-   */
+  /** Notify that the cwd is active — disarm the idle timer. */
   notifyActivity(cwd: string): void {
     const slot = this.slots.get(cwd);
     if (slot) {
@@ -297,18 +251,7 @@ export class ConnectionManager<TClient extends ConnectionClient = JsonRpcClient>
     }
   }
 
-  /**
-   * Notify that the cwd is idle — arm the idle timer.
-   *
-   * `idleTtlMs: 0` = 不回收（与 claude 会话层的 `armIdleTimer` 同口径；按 0
-   * setTimeout 会秒删刚建好的连接，等于每条消息重起一次进程）。
-   *
-   * 定时器回调带 **slot 身份校验**：武装之后 slot 可能已被替换——进程自退走
-   * baseOnClose（删 slot 但不经过 disposeSlot）、或同 cwd 已 acquire 了新连接。
-   * 这两种情况下本定时器都已过期，不得回收「当时恰好挂在该 cwd 上」的连接：
-   * 一条泄漏的过期 TTL 会杀掉继任连接的在途 turn，卡片误报
-   * "Codex app-server connection closed"。
-   */
+  /** Notify that the cwd is idle — arm the idle timer. */
   notifyIdle(cwd: string): void {
     if (this.idleTtlMs <= 0) return;
     const slot = this.slots.get(cwd);
@@ -375,9 +318,8 @@ export class ConnectionManager<TClient extends ConnectionClient = JsonRpcClient>
   }
 
   /**
-   * Dispose the slot for `cwd`. Returns false when the underlying client's
-   * dispose failed — callers replacing a connection must abort the replacement
-   * rather than let two agent servers overlap.
+   * Dispose the slot for `cwd`. — Returns false when the underlying client's dispose failed — callers
+   * replacing a connection must abort the replacement rather than let two agent servers overlap.
    */
   private async disposeSlot(cwd: string): Promise<boolean> {
     const slot = this.slots.get(cwd);

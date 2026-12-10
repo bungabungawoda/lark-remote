@@ -8,13 +8,7 @@ type DirectoryResolution =
   | { ok: true; canonical: string }
   | { ok: false; reason: 'missing' | 'not_directory' | 'unreadable' };
 
-/**
- * Inspect a path without a preceding existsSync call.
- *
- * stat already distinguishes missing paths from files/directories and closes
- * the exists→stat race. Permission and other IO failures stay distinguishable
- * from a normal missing path so callers can keep their user-facing messages.
- */
+/** Inspect a path without a preceding existsSync call. */
 export function statPath(target: string): StatResolution {
   try {
     return { ok: true, stat: fs.statSync(target) };

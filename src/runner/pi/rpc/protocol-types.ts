@@ -1,22 +1,4 @@
-/**
- * Pi RPC protocol types.
- *
- * pi's `--mode rpc` is a headless JSON-lines protocol over stdio (NOT JSON-RPC):
- *   - client → stdin:  commands `{ type, id, ... }`
- *   - server → stdout: responses `{ id, type:"response", command, success, data|error }`
- *                     and events (session lifecycle / message / compaction) as bare
- *                     JSON objects (no envelope).
- *
- * Turn semantics (verified against pi 0.84.1):
- *   - `prompt` returns an ack (`success:true`) immediately; the turn then streams
- *     events and completes with an `agent_settled` event.
- *   - `compact` runs synchronously and returns its response at completion; it also
- *     streams `compaction_start` / `compaction_end` events.
- *   - `abort` cancels the current operation.
- *   - `get_state` returns the bound session id (`data.sessionId`) — pi binds the
- *     session at spawn via `--session-id`, so this is how a new session's id is
- *     discovered.
- */
+/** Pi RPC protocol types. */
 
 // =============================================================================
 // Commands (client → server)

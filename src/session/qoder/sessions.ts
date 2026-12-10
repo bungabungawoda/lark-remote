@@ -1,21 +1,6 @@
 /**
- * Qoder 会话读取内核：jsonl 与 Claude Code 同构
- * （parentUuid/uuid/type:user|assistant/message/sessionId/cwd/version +
- * Qoder 私有行类型 workspace-directories/runtime-config/attachment/
- * task_reminder/skill_listing），因此 list/read/active 直接复用 claude 的
- * 函数内核（src/session/claude/sessions.ts），只差异目录：
- *
- *   `<configDir>/projects/<encodeProjectDirName(cwd)>/<sessionId>.jsonl`
- *
- * configDir 缺省按 ~/.qoder-cn（CN 版）→ ~/.qoder（国际版）顺序探测
- * （resolveQoderConfigDir）。目录编码与 claude 同款（前导 `-`、`_`→`-`）。
- *
- * claude 内核对未知行类型（Qoder 私有行）一律按「无 content blocks 的元数据
- * 行」处理，不会误进事件流；Qoder 私有行是否携带终态标记（影响
- * isSessionActive 的末行判定）待真机验证，v1 沿用 claude 的终态集合。
- *
- * 复用处的错误文案重打 qoder 标签：claude 内核抛「claude session list 读取
- * 失败」，qoder 侧原样透传会让用户误以为在读 claude 的会话。
+ * Qoder 会话读取内核：jsonl 与 Claude Code
+ * 同构（parentUuid/uuid/type:user|assistant/message/sessionId/cwd/version + Qoder 私有行类型 wor…
  */
 
 import path from 'node:path';
@@ -74,9 +59,7 @@ function isQoderSessionActive(
 }
 
 /**
- * Adapter that exposes Qoder's session-reading functions through the unified
- * `AgentSessionReader` interface. Thin wrapper over `sessions.ts` exports —
- * same shape as ClaudeSessionReader（projectsDir 换成 Qoder 的 configDir 探测）。
+ * Adapter that exposes Qoder's session-reading functions through the unified `AgentSessionReader` interface.
  */
 export class QoderSessionReader implements AgentSessionReader {
   private readonly configDir?: string;

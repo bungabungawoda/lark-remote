@@ -1,9 +1,6 @@
 /**
- * JSON-RPC 2.0 base types shared by all JSON-line-RPC agent protocols
- * (codex app-server, kimi acp, and future ACP-style integrations).
- *
- * Protocol-specific method/params types live in each protocol's own
- * protocol-types.ts; only the wire envelope lives here.
+ * JSON-RPC 2.0 base types shared by all JSON-line-RPC agent protocols (codex app-server, kimi acp, and future
+ * ACP-style i…
  */
 
 export interface JsonRpcRequest {

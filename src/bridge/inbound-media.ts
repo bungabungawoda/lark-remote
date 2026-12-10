@@ -12,17 +12,7 @@ import type {
   InboundMediaPayload,
 } from '../connector/index.js';
 
-/**
- * 入站媒体落盘。
- *
- * 核心设计：
- * - 存储「到达即存」：每个 media 立即原子写入
- *   `<cwd>/.lark-remote-temp/<YYYYMMDDHHmm>/`，不等待合批窗口；
- * - 只负责「落盘 + 报告结果」：把落盘路径与失败原因交回装配器
- *   （`InboundTurnAssembler`），由装配器决定注入 prompt 还是发回执。
- *   时间语义统一由装配器的静默期窗口负责（取代旧的
- *   500ms 合批提示窗口 ——「现有合批窗口由 700ms 装配窗口取代」）。
- */
+/** 入站媒体落盘。 */
 
 /** 文件名最长字节数（macOS/APFS 单组件上限 255 字节，留余量用 240）。 */
 const MAX_FILE_NAME_BYTES = 240;
@@ -85,11 +75,8 @@ function timestampHms(d: Date): string {
 }
 
 /**
- * 文件名 sanitize：
- * path.basename 剥离目录（防 `../` 穿越），再替换控制字符、路径分隔符与
- * win32 非法字符（`<>:"|?*`，NTFS/Win32 API 拒绝，落盘直接 EPERM/EINVAL），
- * 并剥掉尾部的点与空格（win32 会静默剥离它们，导致落盘名 ≠ originalName）；
- * 空名 / `.` / `..` 视为无效（返回空串由调用方生成兜底名）。
+ * 文件名 sanitize： path.basename 剥离目录（防 `../` 穿越），再替换控制字符、路径分隔符与 win32
+ * 非法字符（`<>:"|?*`，NTFS/Win32 API 拒绝，落盘直接 EPERM/EINVAL），并…
  */
 function sanitizeFileName(name: string): string {
   const base = path.basename(name).trim();
@@ -176,11 +163,7 @@ function isMatroska(head: Buffer): boolean {
 
 type MagicMatcher = (head: Buffer) => boolean;
 
-/**
- * 魔数规则表：键为唯一规则标识，值携带输出扩展名与判定函数。用 Map 而非对象
- * 字面量（避免 `constructor` / `toString` 等键命中 Object.prototype），且 Map
- * 迭代顺序 = 插入顺序，与原 if 链的短路优先级逐字一致（mp3 的两个签名占两条）。
- */
+/** 魔数规则表：键为唯一规则标识，值携带输出扩展名与判定函数。 */
 const MAGIC_EXTENSION_RULES = new Map<string, { ext: string; matches: MagicMatcher }>([
   ['riff-webp', { ext: 'webp', matches: isRiffFormat.bind(null, 'WEBP') }],
   ['riff-wave', { ext: 'wav', matches: isRiffFormat.bind(null, 'WAVE') }],
@@ -213,10 +196,7 @@ function extensionFor(
   return magicExtensionFor(head);
 }
 
-/**
- * 文件名长度限制（字节级，保留扩展名），避免 ENAMETOOLONG 整文件失败。
- * 极罕见情况（扩展名本身超限）直接截断全名。
- */
+/** 文件名长度限制（字节级，保留扩展名），避免 ENAMETOOLONG 整文件失败。 */
 function limitFileNameLength(name: string, maxBytes = MAX_FILE_NAME_BYTES): string {
   if (Buffer.byteLength(name, 'utf8') <= maxBytes) return name;
   const ext = path.extname(name);
@@ -239,11 +219,8 @@ function readFileHead(filePath: string, maxBytes = MAGIC_HEAD_BYTES): Buffer {
 }
 
 /**
- * 生成落盘文件名：
- * - image：`image_<HHmmss>_<n>.<ext>`（ext 按 MIME/魔数）；
- * - 其它有原名的资源（file/video/audio/sticker）：保留原名（已 sanitize）；
- * - 无原名的资源：`<kind>_<HHmmss>_<n>.<ext>`，ext 按 MIME/魔数
- *   （旧实现落成无扩展名的 `file_HHmmss_n`，mp4/opus/gif 都不可识别）。
+ * 生成落盘文件名：- image：`image_<HHmmss>_<n>.<ext>`（ext 按 MIME/魔数）；-
+ * 其它有原名的资源（file/video/audio/sticker）：保留原名（已 sanitize）；- 无原名的资…
  */
 function buildFileName(item: InboundMediaItem, index: number, receivedAt: Date): string {
   const original = item.fileName ? limitFileNameLength(sanitizeFileName(item.fileName)) : '';
@@ -268,10 +245,7 @@ function uniqueTargetPath(dir: string, fileName: string): string {
 export class InboundMediaHandler {
   constructor(private readonly deps: InboundMediaDeps) {}
 
-  /**
-   * 落盘并返回结果（不改时间语义、不发消息）。
-   * 失败/超限/无 cwd 一律进 `rejected`，由装配器决定回执文案。
-   */
+  /** 落盘并返回结果（不改时间语义、不发消息）。 */
   async save(payload: InboundMediaPayload): Promise<MediaOutcome> {
     const cwd = this.resolveCwd(payload.userId);
     if (!cwd) {

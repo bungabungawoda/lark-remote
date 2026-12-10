@@ -1,10 +1,5 @@
-/**
- * 组合根：runner / session reader 的构造与注册。
- *
- * 单独成模块（而不是留在 `src/index.ts`）的理由：入口文件带进程级副作用，
- * 测试无法 import，导致 agent 工厂的字段映射（例如 qoder 的 idleTtlMinutes）
- * 只能靠源码正则守。这里全部是纯装配逻辑，可直接构造 AppConfig 断言。
- */
+/** 组合根：runner / session reader 构造与注册。入口带进程副作用无法 import，
+ *  故把纯装配逻辑放这里，可直接构造 AppConfig 单测字段映射。 */
 import {
   getAgentConfig,
   PI_DEFAULTS,
@@ -43,17 +38,13 @@ import { resolveCodebuddyEnv } from '../config/codebuddy-catalog.js';
 import { resolveCodebuddyModel } from '../config/codebuddy-model-state.js';
 import { getLogger } from '../logger/index.js';
 
-/**
- * 分钟 → 毫秒。未配置（undefined/null）→ undefined = 不设该超时。
- */
+/** 分钟 → 毫秒；未配置 → undefined = 不设该超时。 */
 export function minutesToMs(minutes?: number): number | undefined {
   return minutes != null ? minutes * 60_000 : undefined;
 }
 
-/**
- * 各 agent 的 session reader 集合。runner factory 与 SessionReaderRegistry
- * 必须共享同一实例（bridge 读 usage / router 列 session 走同一份缓存）。
- */
+/** runner factory 与 SessionReaderRegistry 必须共享同一实例（usage / session
+ *  列表走同一份缓存）。 */
 export interface AgentSessionReaders {
   claude: ClaudeSessionReader;
   codex: CodexSessionReader;
@@ -65,10 +56,7 @@ export interface AgentSessionReaders {
   qoder: QoderSessionReader;
 }
 
-/**
- * 创建全部 session reader。runner 侧不 import session 层（否则 runner ↔ session
- * 互相依赖），统一由组合根注入。
- */
+/** runner 不 import session 层避免循环依赖，统一由组合根注入。 */
 function createSessionReaders(config: AppConfig, latest: () => AppConfig): AgentSessionReaders {
   const claude = new ClaudeSessionReader();
   const codex = new CodexSessionReader({ codexHome: process.env.CODEX_HOME });
@@ -85,8 +73,7 @@ function createSessionReaders(config: AppConfig, latest: () => AppConfig): Agent
   // CodeBuddy 会话目录固定 ~/.codebuddy（无多形态安装），reader 免配置。
   const codebuddy = new CodebuddySessionReader();
   const dsh = new DshSessionReader({
-    // 每次调用读最新 config：/config 改 host 后 reader（/resume、用量、完成卡）
-    // 也跟随新 host。
+    // 每次调用读最新 config：/config 改 host 后 reader 也跟随。
     hostProvider: () => getAgentConfig(latest(), 'dsh')?.host,
     dshHomeProvider: () => getAgentConfig(latest(), 'dsh')?.dshHome,
     tokenProvider: () => getAgentConfig(latest(), 'dsh')?.token,
@@ -260,10 +247,7 @@ export function dshRunnerOptions(deps: RunnerFactoryDeps) {
   };
 }
 
-/**
- * agent → runner 构造。`Record<AgentKind, …>` 让新增 agent 在类型层就要求补齐
- * 这一处，而不是靠两份手抄名单互相对齐。
- */
+/** agent → runner 构造。 */
 export const RUNNER_FACTORIES: Record<AgentKind, (deps: RunnerFactoryDeps, ws: string) => Runner> =
   {
     claude: (deps, ws) => new ClaudeRunner(claudeRunnerOptions(deps, { cwd: ws })),
@@ -321,12 +305,7 @@ interface RunnerWiring {
   readers: AgentSessionReaders;
 }
 
-/**
- * 装配 runner 注册表与 session reader 注册表（不启动后台预热）。
- *
- * 预热（模型目录探测）属于启动期副作用，留在入口由调用方决定何时触发；
- * 这里的产物可以直接单测。
- */
+/** 装配 runner 注册表与 session reader 注册表（不启动后台预热）。 */
 export function createRunnerWiring(opts: {
   config: AppConfig;
   configDir: string;

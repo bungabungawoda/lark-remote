@@ -1,11 +1,4 @@
-/**
- * Shared helpers for building CardKit collapsible_panel elements.
- *
- * Docs: https://open.feishu.cn/document/uAjLw4CM/ukzMukzMukzM/feishu-cards/card-components/containers/collapsible-panel
- *
- * Requires Feishu client V7.9+. Lower versions show a placeholder.
- * Used by all card types (run, bash, /resume, /ws, /active, etc.).
- */
+/** Shared helpers for building CardKit collapsible_panel elements. */
 
 export type PanelBorder = 'grey' | 'red' | 'blue' | 'green' | 'orange';
 
@@ -20,13 +13,7 @@ interface CollapsiblePanelOpts {
   elements: object[];
 }
 
-/**
- * Build a `collapsible_panel` element.
- *
- * The panel's `elements` are always present in the JSON payload (folding is
- * purely visual), so they still count toward the card byte budget. Folding
- * reduces visual height, not serialized size.
- */
+/** Build a `collapsible_panel` element. */
 function collapsiblePanel(opts: CollapsiblePanelOpts): object {
   return {
     tag: 'collapsible_panel',
@@ -39,10 +26,7 @@ function collapsiblePanel(opts: CollapsiblePanelOpts): object {
   };
 }
 
-/**
- * Standard panel header with a down-arrow icon that rotates on expand.
- * Used by all collapsible panels for visual consistency.
- */
+/** Standard panel header with a down-arrow icon that rotates on expand. */
 function panelHeader(titleMd: string): object {
   return {
     title: { tag: 'markdown', content: titleMd },
@@ -57,10 +41,7 @@ function panelHeader(titleMd: string): object {
   };
 }
 
-/**
- * Convenience: build a collapsible panel whose body is a single markdown div.
- * Common case for thinking blocks and tool details.
- */
+/** Convenience: build a collapsible panel whose body is a single markdown div. */
 export function collapsibleMarkdownPanel(opts: {
   title: string;
   expanded: boolean;
@@ -76,11 +57,7 @@ export function collapsibleMarkdownPanel(opts: {
   });
 }
 
-/**
- * Markdown div. `textSize` is optional ('notation' for small text).
- * Content backslashes are escaped via escapeMarkdown to avoid unintended
- * markdown escape sequences (see escapeMarkdown for the []| decision).
- */
+/** Markdown div. */
 export function markdownDiv(content: string, textSize?: string): object {
   return {
     tag: 'div',
@@ -92,31 +69,16 @@ export function markdownDiv(content: string, textSize?: string): object {
   };
 }
 
-/**
- * Escape backslash to prevent unintended markdown escape sequences.
- *
- * Backslash is markdown's escape character. Unpaired backslashes in content
- * (e.g. Windows path `C:\Users`, regex `\d`) may cause the following character
- * to be interpreted as a literal. Escape it to preserve the raw backslash.
- *
- * Note: Square brackets [] and pipe | are NOT escaped -- they are valid markdown
- * (links, tables) and escaping them breaks link rendering. Verified by the live
- * regression test tests/feishu-live/escape-bracket-regression.test.ts: unescaped
- * []| does not trigger 11311.
- */
+/** Escape backslash to prevent unintended markdown escape sequences. */
 function escapeMarkdown(content: string): string {
   if (!content) return content;
   return content.replace(/\\/g, '\\\\');
 }
 
 /**
- * Inverse of escapeMarkdown (collapses `\\` back to `\`).
- *
- * 生产代码不使用（转义发生在发送前，飞书侧负责还原）；供测试侧从渲染后的
- * 卡片 JSON 取回原始文本——Windows 路径含 `\`，markdownDiv 会将其翻倍，
- * 断言原样路径时必须先经此还原（ci-windows 曾因此两处 anchor 假红）。
- * 只对 `lark_md` 文本调用：plain_text（如 header 标题）未经转义，还原会
- * 破坏合法的 `\\` 字面量。
+ * Inverse of escapeMarkdown (collapses `\\` back to `\`). —
+ * 生产代码不使用（转义发生在发送前，飞书侧负责还原）；供测试侧从渲染后的卡片 JSON 取回原始文本——Windows 路径含
+ * `\`，markdownDiv 会将其翻倍，断言原样路径时必须先经此还原（ci-windows 曾因此两处 anchor 假红）。
  */
 export function unescapeMarkdown(content: string): string {
   if (!content) return content;

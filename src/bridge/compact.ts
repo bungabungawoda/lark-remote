@@ -16,19 +16,14 @@ import { hasSessionContent } from '../session/session-content.js';
 import type { BridgeChannel, CommandContext, CommandResult } from './index.js';
 import type { ActiveRun, IdleWatchdog } from './index.js';
 
-/**
- * Compact 能力的唯一判据是声明表。声明与实现的一致性由
- * `src/runner/runner-structure.test.ts` 的矩阵用例保证：新增 runner 漏实现
- * `runCompact` 会在测试期失败，而不是在运行期静默隐藏按钮。
- */
+/** Compact 能力的唯一判据是声明表。 */
 export function runnerSupportsCompact(kind: AgentKind): boolean {
   return supportsCompact(kind);
 }
 
 /**
- * Emoji reaction per run terminal state, so a glance at the user's original
- * message distinguishes how the run ended. Unknown/non-terminal states fall
- * back to 'Done' (default).
+ * Emoji reaction per run terminal state, so a glance at the user's original message distinguishes how the run
+ * ended.
  */
 const TERMINAL_REACTION_EMOJI: Partial<Record<RunTerminal, string>> = {
   error: 'ERROR',
@@ -47,9 +42,8 @@ export function terminalReactionEmoji(terminal: RunTerminal): string {
 }
 
 /**
- * runCompact 能力收窄后的 runner 最小形态。streamCompact 的 'in' 探测让这步
- * cast 合法（TS 认为可能缺方法时直接 cast 会报 TS2352）；事件消费循环只依赖
- * 这一个方法。
+ * runCompact 能力收窄后的 runner 最小形态。 — streamCompact 的 'in' 探测让这步 cast 合法（TS
+ * 认为可能缺方法时直接 cast 会报 TS2352）；事件消费循环只依赖这一个方法。
  */
 type CompactCapableRunner = {
   runCompact: (
@@ -58,17 +52,10 @@ type CompactCapableRunner = {
   ) => AsyncGenerator<AgentEvent>;
 };
 
-/**
- * 每个 cwd 保留的「可压缩 run」条数上限。Compact 按钮挂在终态 run 卡片上，
- * 卡片会被后续消息不断顶上去；无上限会让长跑进程随 run 数无界增长，而用户
- * 实际能点到的只有最近几张卡，20 条足以覆盖。
- */
+/** 每个 cwd 保留的「可压缩 run」条数上限。 */
 const MAX_COMPACTABLE_RUNS_PER_CWD = 20;
 
-/**
- * 终态 run 卡片 Compact 按钮的取参记录。按钮只带 runId（渲染期 sessionId 可能
- * 还没到，runId 一定在），点击时据此反查该次 run 实际使用的会话。
- */
+/** 终态 run 卡片 Compact 按钮的取参记录。 */
 interface CompactRunRecord {
   sessionId: string;
   agentKind: AgentKind;
@@ -81,15 +68,10 @@ interface CompactRunRecord {
 }
 
 /**
- * Compact 生命周期：可压缩 run 记账、终态卡 /
- * resume 卡两条 Compact 入口、kimi 在途检测与压缩流式卡。
- *
- * 依赖全部显式注入（与 ApprovalActions / InboundMediaHandler 同一模式）：
- * - `activeRuns` 是与普通 run **共用的同一张 cwd 槽位表**——压缩注册前先确认
- *   槽位空闲，否则会覆盖在跑 run 的记录、`/stop` 停错对象；压缩自己不设
- *   per-call 超时（DSH 的 runCompact RPC 关闭 unary 预算），卡住时由
- *   `/stop` + §9.12 空闲看门狗兜底。
- * - 记账上限 per-cwd `MAX_COMPACTABLE_RUNS_PER_CWD`，超出按插入序淘汰最旧。
+ * Compact 生命周期：可压缩 run 记账、终态卡 / resume 卡两条 Compact 入口、kimi 在途检测与压缩流式卡。 —
+ * 依赖全部显式注入（与 ApprovalActions / InboundMediaHandler 同一模式）：- `activeRuns` 是与普通 run
+ * **共用的同一张 cwd 槽位表**——压缩注册前先确认槽位空闲，否则会覆盖在跑 run 的记录、`/stop`
+ * 停错对象；压缩自己不设 per-call 超时（DSH 的 runCompact RP…
  */
 interface CompactLifecycleDeps {
   /** 与普通 run 共用的 cwd 槽位表（Bridge.activeRuns，按引用共享）。 */
@@ -119,28 +101,14 @@ interface CompactLifecycleDeps {
 export class CompactLifecycle {
   private readonly deps: CompactLifecycleDeps;
 
-  /**
-   * 最近若干次已完成的、runner 有 runCompact 的 run（cwd → runId → 记录）。
-   * run 结束后 activeRuns 已清空，而终态卡上的 Compact 按钮只带 runId，
-   * 需要它反查 sessionId + agentKind。
-   *
-   * 为什么按 runId 存而不是「每 cwd 只留最新一条」：compact 卡片动作走串行
-   * 队列（会被正在跑的 run 挡住），点击到执行之间可能夹着别的 run 收尾。
-   * 单槽会被覆盖 —— 旧卡片的压缩必然报「该任务已结束或不属于当前会话」，
-   * 与 session 是否还在、能否压缩无关（2026-10-08 线上缺陷）。
-   */
+  /** 最近若干次已完成的、runner 有 runCompact 的 run（cwd → runId → 记录）。 */
   private compactableRuns = new Map<string, Map<string, CompactRunRecord>>();
 
   constructor(deps: CompactLifecycleDeps) {
     this.deps = deps;
   }
 
-  /**
-   * 记下一次「可压缩 run」：终态卡上的 Compact 按钮点击时据此反查
-   * sessionId + agentKind。runId 是按钮自带的唯一键，同 cwd 内唯一。
-   * 超出上限按插入序淘汰最旧的一条（Map 保持插入序；重复写同一 runId
-   * 先 delete 再 set 以刷新位置）。
-   */
+  /** 记下一次「可压缩 run」：终态卡上的 Compact 按钮点击时据此反查 sessionId + agentKind。 */
   private recordCompactableRun(
     cwd: string,
     runId: string,
@@ -201,14 +169,7 @@ export class CompactLifecycle {
     );
   }
 
-  /**
-   * 按 runId 反查可压缩 run 记录（跨 cwd 扫描）。
-   *
-   * 为什么不带 cwd 过滤：按钮属于「那一次 run」，与用户此刻在哪个工作目录、
-   * 排队期间有没有 /cd 无关。`/stop` 的 interruptCurrentRun 同样是全局按 runId
-   * 找（从不查当前 cwd），compact 与它保持一致。用当前 cwd 收窄会让「切了工作区
-   * 再点旧卡片」和「排队期间 /cd」两种情况误报「该任务已结束或不属于当前会话」。
-   */
+  /** 按 runId 反查可压缩 run 记录（跨 cwd 扫描）。 */
   private findCompactableRun(runId: string): CompactRunRecord | undefined {
     for (const byRunId of this.compactableRuns.values()) {
       const record = byRunId.get(runId);
@@ -218,10 +179,8 @@ export class CompactLifecycle {
   }
 
   /**
-   * Handle compact card action — trigger a compaction request for any
-   * runCompact-capable runner（codex/kimi/opencode/pi/claude）。按钮带的是
-   * 那次 run 的 runId，据此反查该 run 实际使用的 sessionId + agentKind
-   * + cwd（compactableRuns，按 runId 记录），再调 runner 的 runCompact()。
+   * Handle compact card action — trigger a compaction request for any runCompact-capable
+   * runner（codex/kimi/opencode/pi/clau…
    */
   async handleCompactAction(value: { runId?: string }, ctx: CommandContext): Promise<void> {
     const log = getLogger();
@@ -272,10 +231,8 @@ export class CompactLifecycle {
   }
 
   /**
-   * §5.3: kimi 压缩在途检测——reader 实现契约的 `readCompactionState` 时，若
-   * wire 状态机判定当前有未终结的压缩（最后一次 begin 无 terminal 记录），
-   * 直接回文本「已有一次 Compact 正在进行」并返回 true（调用方不开卡、不发
-   * session/prompt）。codex/claude 等 reader 无此方法 → 返回 false，行为不变。
+   * §5.3: kimi 压缩在途检测——reader 实现契约的 `readCompactionState` 时，若 wire
+   * 状态机判定当前有未终结的压缩（最后一次 begin 无 terminal 记录），直接回文本「已有一次 Comp…
    */
   private async rejectIfCompactionInFlight(
     sessionId: string,
@@ -311,14 +268,8 @@ export class CompactLifecycle {
   }
 
   /**
-   * Stream a compaction to a card: start a RunCardSession with
-   * operationKind='compaction' (no recursive Compact button), consume
-   * runner.runCompact() events, read authoritative jsonl usage, and finish
-   * the card. Shared by handleCompactAction (run card button) and
-   * handleResumeCompact (resume cards) so both flows stay in sync.
-   *
-   * Precondition: callers have already validated that `runner` implements
-   * runCompact and that the session exists in `cwd`.
+   * Stream a compaction to a card: start a RunCardSession with operationKind='compaction' (no recursive
+   * Compact button), co…
    */
   private async streamCompact(opts: {
     sessionId: string;
@@ -540,13 +491,8 @@ export class CompactLifecycle {
   }
 
   /**
-   * Handle resume.compact card action — compact a session directly from a
-   * resume card (auto-resume / `/resume <id>`), without a runId.
-   *
-   * Unlike handleCompactAction (which validates against the last finished run's
-   * runId), the resume card carries the sessionId + agent it was rendered for.
-   * Validation: the session must exist in the current cwd (same rule as
-   * cmdResume / resume.use) and the runner must implement runCompact.
+   * Handle resume.compact card action — compact a session directly from a resume card (auto-resume / `/resume
+   * <id>`), witho…
    */
   async handleResumeCompact(
     value: { sessionId?: string; agent?: string },

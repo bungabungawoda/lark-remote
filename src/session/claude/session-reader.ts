@@ -8,18 +8,8 @@ import {
 } from '../../session/claude/sessions.js';
 
 /**
- * Adapter that exposes Claude Code's session-reading functions through the
- * unified `AgentSessionReader` interface. This lets `SessionReaderRegistry`
- * treat Claude / Codex / OpenCode uniformly.
- *
- * Q-C decision: `projectsDir` lives on the reader (not the router). The router
- * injects a reader configured with its test `projectsDir`; production code
- * uses the default (`~/.claude/projects/`).
- *
- * All methods are thin wrappers around `sessions.ts` exports — zero
- * behavior change. Router and bridge reach session data exclusively through
- * this reader (via `SessionReaderRegistry`); the underlying functions remain
- * exported for tests and the reader itself.
+ * Adapter that exposes Claude Code's session-reading functions through the unified `AgentSessionReader`
+ * interface.
  */
 export class ClaudeSessionReader implements AgentSessionReader {
   private readonly projectsDir?: string;

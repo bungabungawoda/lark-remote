@@ -1,17 +1,4 @@
-/**
- * CodeBuddy 逐请求用量读取：`<configDir>/logs/<YYYY-MM-DD>/<basename>__<md5(cwd)>.log`。
- *
- * 会话 jsonl 只在每个 turn 的最后一条 assistant 消息上落 usage（`requests: 1`），
- * 中间模型请求没有采样；只读 jsonl 会把多步 turn 系统性低报。CodeBuddy 的
- * `agent.model_call.completed` 日志行按请求记录 input/output/cache，本模块
- * 按 `conversation_id` 过滤、按 `conversation_request_id` 分 turn 汇总：
- *   - turn   = 末个 turn 内所有请求之和（本 run flow）
- *   - cum    = 整个会话所有请求之和（累计）
- *   - latest = 末条请求（context 水位）
- *
- * 日志是 CodeBuddy 的内部诊断格式：文件缺失/被清理、行解析失败、字段漂移
- * 一律返回 undefined，由 reader 回退 jsonl（只有末次请求，口径是下界）。
- */
+/** CodeBuddy 逐请求用量读取：`<configDir>/logs/<YYYY-MM-DD>/<basename>__<md5(cwd)>.log`。 */
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -71,10 +58,7 @@ function isDateDir(name: string): boolean {
   return /^\d{4}-\d{2}-\d{2}$/.test(name);
 }
 
-/**
- * CodeBuddy 日志文件名：`<cwd basename>__<md5(cwd)>.log`（真机实测命名）。
- * 同一项目同一天的所有进程 append 到同一个文件。
- */
+/** CodeBuddy 日志文件名：`<cwd basename>__<md5(cwd)>.log`（真机实测命名）。 */
 function codebuddyLogFileName(cwd: string): string {
   const hash = createHash('md5').update(cwd).digest('hex');
   return `${path.basename(cwd)}__${hash}.log`;
@@ -103,10 +87,7 @@ function codebuddyLogFiles(cwd: string, configDir?: string): string[] {
   return files.sort();
 }
 
-/**
- * 从一行日志解析调用记录。只有完整 JSON 且 `conversation_id` 命中目标
- * session 才返回；半写入行、旧格式、其他 session 的行一律跳过。
- */
+/** 从一行日志解析调用记录。 */
 function parseCallRow(line: string, sessionId: string): CodebuddyCallRow | undefined {
   if (!line.includes(CALL_EVENT) || !line.includes(sessionId)) return undefined;
   const start = line.indexOf('{"model":');
@@ -142,11 +123,7 @@ function sampleFromCallRow(row: CodebuddyCallRow): CodebuddyUsageSample | undefi
   };
 }
 
-/**
- * 汇总某个会话的逐请求用量。日志跨日期目录读取；全部文件都读不到时返回
- * undefined。`turn` 取日志里最后出现的 `conversation_request_id`（同一会话
- * 的 turn 串行，日志顺序即时间顺序）。
- */
+/** 汇总某个会话的逐请求用量。 */
 export function readCodebuddyLogUsage(
   sessionId: string,
   cwd: string,

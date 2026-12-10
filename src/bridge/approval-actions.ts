@@ -1,16 +1,6 @@
 /**
- * 审批卡动作分发（Bridge 的终态卡动作侧）。
- *
- * 每个方法只做一件事：按 runId 找到那次 run 的 `ApprovalCoordinator`，把卡片
- * payload 翻成一次 coordinator 调用。原先这 7 个 handler 连同「找不到
- * coordinator 怎么回答」的公共前缀平铺在 Bridge 里，占了 160 行却不碰任何
- * Bridge 状态——只碰 `approvalCoordinators` 这一张表。
- *
- * 语义红线（保留原位，别在调用方重新实现）：
- * - run 已结束（coordinator 已释放）时点审批按钮必须给用户明确反馈，不能静默；
- *   router 把这个异常转成 error toast。
- * - `nonce` 原样透传给 coordinator：飞书会重投递同一个按钮回调，去重靠它
- *   （见 approval-coordinator.ts 的状态机注释）。
+ * 审批卡动作分发（Bridge 的终态卡动作侧）。 — 语义红线（保留原位，别在调用方重新实现）：- run
+ * 已结束（coordinator 已释放）时点审批按钮必须给用户明确反馈，不能静默； router 把这个异常转成 error toast。
  */
 
 import { getLogger } from '../logger/index.js';
@@ -35,10 +25,7 @@ interface RunScopedOpts {
 export class ApprovalActions {
   constructor(private deps: ApprovalActionDeps) {}
 
-  /**
-   * Resolve the ApprovalCoordinator for a run, or throw the standard
-   * "已结束" error. Shared preamble of all approval card-action handlers.
-   */
+  /** Resolve the ApprovalCoordinator for a run, or throw the standard "已结束" error. */
   private withCoordinator<T>(
     runId: string,
     fn: (coordinator: ApprovalCoordinator) => Promise<T>,
@@ -62,10 +49,7 @@ export class ApprovalActions {
     return this.withCoordinator(opts.runId, invoke);
   }
 
-  /**
-   * Handle an approval response from a card button click.
-   * Routes to the ApprovalCoordinator for the given run.
-   */
+  /** Handle an approval response from a card button click. */
   async handleApprovalRespond(
     opts: RunScopedOpts & {
       decision: string;
@@ -82,10 +66,7 @@ export class ApprovalActions {
     });
   }
 
-  /**
-   * 计划审批修改意见（ExitPlanMode 输入框）：记录到 coordinator 并回流卡片。
-   * 「拒绝并附意见」/「批准并采纳修改」按钮复用该文本。
-   */
+  /** 计划审批修改意见（ExitPlanMode 输入框）：记录到 coordinator 并回流卡片。 */
   async handleApprovalPlanFeedback(
     opts: RunScopedOpts & {
       text: string;
@@ -100,10 +81,7 @@ export class ApprovalActions {
     });
   }
 
-  /**
-   * Handle a permission toggle from a card button click.
-   * Routes to the ApprovalCoordinator for the given run.
-   */
+  /** Handle a permission toggle from a card button click. */
   async handleApprovalToggle(
     opts: RunScopedOpts & {
       permId: string;
@@ -124,10 +102,7 @@ export class ApprovalActions {
     });
   }
 
-  /**
-   * Claude AskUserQuestion 选项点击（单选即时提交 / 多选切换勾选）。
-   * 路由到 ApprovalCoordinator.toggleAnswer。
-   */
+  /** Claude AskUserQuestion 选项点击（单选即时提交 / 多选切换勾选）。 */
   async handleApprovalAnswer(
     opts: RunScopedOpts & {
       questionIndex: number;
@@ -143,10 +118,7 @@ export class ApprovalActions {
     );
   }
 
-  /**
-   * Claude AskUserQuestion 多选问题的「提交答案」按钮。
-   * 路由到 ApprovalCoordinator.submitAnswers。
-   */
+  /** Claude AskUserQuestion 多选问题的「提交答案」按钮。 */
   async handleApprovalAnswerSubmit(
     opts: RunScopedOpts & {
       questionIndex: number;
@@ -161,10 +133,7 @@ export class ApprovalActions {
     );
   }
 
-  /**
-   * Claude AskUserQuestion 自定义答案（Other）：自由文本直接
-   * 作为该单选问题的答案提交。路由到 ApprovalCoordinator.answerCustom。
-   */
+  /** Claude AskUserQuestion 自定义答案（Other）：自由文本直接作为该单选问题的答案提交。 */
   async handleApprovalAnswerCustom(
     opts: RunScopedOpts & {
       questionIndex: number;
@@ -181,9 +150,8 @@ export class ApprovalActions {
   }
 
   /**
-   * Codex AskUserQuestion 补充说明（user_note，模型理解
-   * "user_note: <text>" 条目）：记录到 coordinator，随答案一起提交。
-   * 路由到 ApprovalCoordinator.answerNote。
+   * Codex AskUserQuestion 补充说明（user_note，模型理解"user_note: <text>" 条目）：记录到
+   * coordinator，随答案一起提交。
    */
   async handleApprovalAnswerNote(
     opts: RunScopedOpts & {

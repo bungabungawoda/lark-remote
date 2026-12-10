@@ -1,20 +1,12 @@
-/**
- * ACP approval/permission mapping and lifecycle shared by the kimi and
- * opencode ACP runners.
- *
- * Extracted from runner.ts and translator.ts to avoid duplication.
- * Shape source: approval.ts:28-29 — optionId is opaque, echo back as-is.
- */
+/** ACP approval/permission mapping and lifecycle shared by the kimi and opencode ACP runners. */
 
 import type { ApprovalView } from '../../types.js';
 import { getLogger } from '../../../logger/index.js';
 import type { PermissionOption } from './protocol-types.js';
 
 /**
- * Find an option by matching its `kind` against a list of candidate values,
- * and return the `optionId` to echo back in the approval response.
- * ACP option kind values vary between kimi versions; this handles both
- * the documented names and the observed real names.
+ * Find an option by matching its `kind` against a list of candidate values, and return the `optionId` to echo
+ * back in the…
  */
 function findOptionIdByKind(
   options: PermissionOption[],
@@ -59,9 +51,8 @@ export const CODEBUDDY_APPROVAL_KINDS: AcpApprovalKinds = {
 };
 
 /**
- * 把 bridge 审批动作（accept/accept_for_session/decline/cancel）映射为 ACP
- * request_permission 响应：按 kind 候选表查 optionId 回显；找不到一律
- * cancelled（安全兜底——服务端视为拒绝，不会悬挂）。
+ * 把 bridge 审批动作（accept/accept_for_session/decline/cancel）映射为 ACP request_permission 响应：按 kind
+ * 候选表查 optionId 回显；找不到一律 canc…
  */
 export function buildAcpPermissionOutcome(
   action: string,
@@ -84,9 +75,8 @@ export function buildAcpPermissionOutcome(
 }
 
 /**
- * 从服务端 options kind 派生审批决定列表：accept/decline/cancel 恒有；
- * 带 always 类 option（kimi approve_always / opencode allow_always）才提供
- * acceptForSession（「本会话总是允许」）。kimi/opencode 两侧共用。
+ * 从服务端 options kind 派生审批决定列表：accept/decline/cancel 恒有；带 always 类 option（kimi approve_always
+ * / opencode allow_always）才提供 a…
  */
 export function deriveAcpAvailableDecisions(options: PermissionOption[]): string[] {
   const decisions: string[] = ['accept', 'decline', 'cancel'];
@@ -108,10 +98,7 @@ export function truncateWithEllipsis(text: string, maxLen: number): string {
 // 审批生命周期骨架（kimi/opencode ACP runner 共用）
 // =============================================================================
 
-/**
- * 待审批请求登记（requestId → 登记，runner 持 Map）。
- * kimi 的提问分叉额外带 proto 来源标记。
- */
+/** 待审批请求登记（requestId → 登记，runner 持 Map）。 */
 export interface AcpPendingApproval {
   kind: 'command' | 'file' | 'permissions' | 'question' | 'tool';
   view: ApprovalView;
@@ -120,11 +107,7 @@ export interface AcpPendingApproval {
   proto?: 'elicitation' | 'permission';
 }
 
-/**
- * respondApproval 共用骨架：取 pending → 构建 ACP 响应 → respond + 清除 + 日志。
- * buildOutcome 由调用方注入（kimi question 走 elicitation 回编，其余走
- * buildAcpPermissionOutcome）。client 缺失或 requestId 未知时静默丢弃。
- */
+/** respondApproval 共用骨架：取 pending → 构建 ACP 响应 → respond + 清除 + 日志。 */
 export function respondAcpApproval(opts: {
   client: { respond(requestId: number | string, response: unknown): void } | null | undefined;
   pendingApprovals: Map<number | string, AcpPendingApproval>;
@@ -145,10 +128,7 @@ export function respondAcpApproval(opts: {
   );
 }
 
-/**
- * updateApprovalMode 共用尾段：本地缓存已由调用方按各自语义更新，会话在连时
- * 重发 session/set_mode。失败非致命（下一次 setupTurn 会重新套用缓存模式）。
- */
+/** updateApprovalMode 共用尾段：本地缓存已由调用方按各自语义更新，会话在连时重发 session/set_mode。 */
 export async function sendAcpSetMode(opts: {
   client: { request(method: string, params: unknown): Promise<unknown> } | null | undefined;
   activeSessionId: string | null | undefined;

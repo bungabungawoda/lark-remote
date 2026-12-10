@@ -1,10 +1,4 @@
-/**
- * Format session/run usage stats (context, compact count, tokens) into the
- * display strings shown on cards. Pure — no Router state.
- *
- * 归属 card/：渲染层（run-renderer）与 router 都只消费它的展示字符串，此前
- * 住在 router/ 让它成为 card→router 的唯一理由。
- */
+/** Format session/run usage stats (context, compact count, tokens) into the display strings shown on cards. */
 
 import type { UsageSnapshot } from '../session-contract.js';
 
@@ -16,17 +10,7 @@ export type SessionDisplayUsage = Pick<
   'contextLength' | 'contextLimit' | 'compactCount' | 'cacheReadTokens' | 'cacheCreationTokens'
 >;
 
-/**
- * Format number to human-readable unit string.
- * - >= 999_500: M with at most one decimal (e.g., 999_600 → 1M, 1200000 → 1.2M,
- *   25000000 → 25M)
- * - >= 1K: rounded to nearest integer K (e.g., 1500 → 2K, 120000 → 120K)
- * - < 1K: as-is (e.g., 500 → "500")
- *
- * 千位边界取 M 档：999_500 起按 K 四舍五入会得到 "1000K"，直接按 M 档展示。
- * 此前 run-renderer 另有一份 formatTokens 只在这边带此边界护栏，两处已收敛
- * 到本函数（run-renderer 的状态行 `📊 N` 也走这里）。
- */
+/** Format number to human-readable unit string. */
 export function formatTokenK(n: number): string {
   if (n >= 999_500) {
     const m = n / 1_000_000;
@@ -49,18 +33,9 @@ interface UsageStatsInput extends UsageSnapshot {
 interface UsageDisplayOptions {
   showResult?: boolean;
   result?: string;
-  /**
-   * 首行状态文案。默认 `✅ 已完成`；goal 仍 active 的收尾卡必须换掉它——
-   * 本轮 turn 结束不等于任务结束。
-   */
+  /** 首行状态文案。 — 默认 `✅ 已完成`；goal 仍 active 的收尾卡必须换掉它——本轮 turn 结束不等于任务结束。 */
   completedLabel?: string;
-  /**
-   * 会话历史卡模式：用量是"历史快照"而非一次 run 的完成报告。
-   * - 不输出 `✅ 已完成` 首行（会话卡没有"本轮完成"这一事实）；
-   * - 末轮四项流量全 0 但存在历史累计/上下文时，标注"末轮未产生模型调用"，
-   *   避免把真实零消耗误读成数据没读出来。
-   * run 卡不传此项，行为不变。
-   */
+  /** 会话历史卡模式：用量是"历史快照"而非一次 run 的完成报告。 */
   sessionCard?: boolean;
 }
 
@@ -98,14 +73,7 @@ function cumulativeParts(usage: UsageStatsInput | undefined): CumulativeParts {
   };
 }
 
-/**
- * 一致性护栏：本 run ≤ 累计 是硬不变量（累计 = 所有 run 之和，必 ≥ 本 run）。
- * 违反说明来源 scope 混用（如 DeepSeek live result usage 是累积/超大 scope，
- * 大于 jsonl 去重聚合的 session 累计）。只标记不修正——数字保持原样便于排查，
- * 由数据源修复。两侧都有值时校验（避免旧数据/缺失字段误报）。
- * 两个分支（real input/output / 10% 估计）共用，保证"本 run > 累计"在任意
- * 路径都显式暴露。
- */
+/** 一致性护栏：本 run ≤ 累计 是硬不变量（累计 = 所有 run 之和，必 ≥ 本 run）。 */
 function cumulativeTotalSuffix(usage: UsageStatsInput | undefined, totalTokens: number): string {
   const cum = usage?.cumulativeTotalTokens;
   if (cum === undefined) return '';
@@ -144,10 +112,7 @@ function headerLines(
   return lines;
 }
 
-/**
- * 末轮四项流量是否为零。累计字段存在（>0）说明会话有历史消耗，
- * 不是 reader 没读到数据——此时 0 是末轮的真实消耗。
- */
+/** 末轮四项流量是否为零。 */
 function sessionUsageHasNoFlow(usage: UsageStatsInput | undefined): boolean {
   if (!usage) return false;
   const flowZero =

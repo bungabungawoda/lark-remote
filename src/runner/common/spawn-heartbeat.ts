@@ -1,16 +1,8 @@
 import { getLogger } from '../../logger/index.js';
 
 /**
- * Spawn-stage heartbeat: warns when a spawned process emits no stdout within
- * a configured window. Covers the gap between spawn and the first stdout
- * chunk (OAuth prompt, stdio fd misroute, cwd not reachable) where the
- * idle watchdog has not started yet.
- *
- * Extracted from ClaudeRunner and CodexRunner which had identical patterns
- * (field trio + setTimeout + three clearTimeout call sites).
- *
- * Only logs a WARN — never auto-stops. Spawn-stage issues usually need user
- * intervention (re-login OAuth), so killing automatically would confuse users.
+ * Spawn-stage heartbeat: warns when a spawned process emits no stdout within a configured window. — Only logs
+ * a WARN — never auto-stops.
  */
 export class SpawnHeartbeat {
   private timer: NodeJS.Timeout | null = null;
@@ -21,11 +13,7 @@ export class SpawnHeartbeat {
     private readonly logTag: string,
   ) {}
 
-  /**
-   * Start the heartbeat timer. If no stdout is observed within `ms`,
-   * log a WARN with the spawn context. Safe to call again after `clear()`
-   * (e.g. across multiple runs).
-   */
+  /** Start the heartbeat timer. */
   start(ctx: { pid: number; binary: string; cwd: string }): void {
     this.firstStdoutSeen = false;
     this.clear();

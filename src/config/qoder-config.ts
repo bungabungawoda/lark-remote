@@ -1,23 +1,4 @@
-/**
- * Qoder config loader
- *
- * Dynamically reads available models from `qodercn --list-models`, provides
- * dynamic dropdown options for /config card. Falls back to an empty list when
- * the command fails — the config card then renders the model as a free-text
- * input instead of a dropdown (官方不承诺该输出的结构，解析宽松：JSON 优先、
- * 逐行兜底，两端都失败才回退）。
- *
- * 推理强度档位同样动态探测：CLI 的 `--help` 不列 choices，但传非法值会在启动
- * 校验时报出全表（1.1.84 实测：`Valid values are: auto, none, low, medium,
- * high, xhigh, max, ultracode.`），据此解析出与安装版本一致的档位下拉；探测
- * 不成立时该字段同样回退文本输入。
- *
- * 探测全部走**异步 spawn**（`refreshQoderConfig`，卡片构建只同步读缓存）：
- * 单次 `--reasoning-effort off -p ""` 实测 4–6s，同步路径会堵住事件循环，
- * 让卡片回调超过飞书 3 秒上限（客户端提示「目标服务器超时未响应」）。缓存
- * 过期时先用上次成功快照渲染，后台刷新（stale-while-revalidate）；从未探测
- * 成功才回退文本输入。启动预热见 `warmQoderConfigCache`。
- */
+/** Qoder 目录读取。 */
 
 import fs from 'node:fs';
 import os from 'node:os';
@@ -57,10 +38,7 @@ const CATALOG_CACHE_TTL_MS = 5 * 60_000;
 
 /** 上次成功快照（按 binary 隔离）：单个探测失败时按字段保留旧值。 */
 let lastGoodCatalog: { binary: string; snapshot: QoderCatalogSnapshot } | undefined;
-/**
- * 补充档位（`off`）的探测结果，按 binary 永久缓存：该探测实测 4–6s，
- * 每 5 分钟重跑一次没有收益。失败不写缓存，下次刷新重试。
- */
+/** `off` 补充探测按 binary 永久缓存；失败不写缓存。 */
 const effortSupplementCache = new Map<string, string[]>();
 
 /** 清空缓存（仅供测试使用，生产代码无调用点）。 */
@@ -70,11 +48,7 @@ export function _invalidateQoderConfigCacheForTest(): void {
   effortSupplementCache.clear();
 }
 
-/**
- * Qoder 配置根目录解析：显式配置优先；缺省时 CN 版（~/.qoder-cn）优先于
- * 国际版（~/.qoder），以目录存在性判定。两个目录都不存在时仍返回 CN 路径
- * （首次安装前的 /config 卡与 /resume 保持可渲染的空态，而不是抛错）。
- */
+/** 显式配置优先；否则 CN 目录存在取 CN，不存在仍返回 CN 空态。 */
 export function resolveQoderConfigDir(explicit?: string): string {
   if (explicit && explicit.trim()) return explicit;
   const home = os.homedir();
@@ -97,10 +71,7 @@ function readCurrentModel(configDir: string): string | undefined {
   }
 }
 
-/**
- * --list-models 输出的宽松解析：JSON（字符串数组 / 对象数组 / {models:[…]}）
- * 优先，失败则按非空行取模型名。两端都拿不到 → 空数组（卡片回退文本输入）。
- */
+/** JSON（数组 / 对象 / {models}）优先，失败逐行兜底；都失败返回 []。 */
 export function parseQoderModelList(output: string): string[] {
   const trimmed = output.trim();
   if (!trimmed) return [];
@@ -135,10 +106,7 @@ export function parseQoderModelList(output: string): string[] {
   return dedupe(lines);
 }
 
-/**
- * Accept bare model names and `display · provider (id)` entries. The trailing
- * id is dropped because narrow terminals can truncate it.
- */
+/** Accept bare model names and `display · provider (id)` entries. */
 function parseQoderModelLine(line: string): string | undefined {
   const text = line.replace(/^[\s*->]+/, '').trim();
   if (!text) return undefined;
@@ -160,10 +128,7 @@ interface CapturedRun {
   stderr: string;
 }
 
-/**
- * 异步 spawn + 捕获输出（一次性 CLI 探测）。超时/起不来 → reject，调用方
- * 统一回退空清单。走 `platform/spawn.ts` 统一收口（win32 垫片解析口径）。
- */
+/** 一次性异步探测；超时/起不来 reject。 */
 function runCaptured(binary: string, args: string[]): Promise<CapturedRun> {
   return new Promise((resolve, reject) => {
     const child = spawnProcess(binary, args, {
@@ -208,11 +173,7 @@ function runCaptured(binary: string, args: string[]): Promise<CapturedRun> {
   });
 }
 
-/**
- * 从 `<binary> --list-models` 拉取并解析模型清单：spawn + 退出码校验 +
- * parse + 空清单 warn。任何失败（命令缺失/非零退出/超时）→ undefined，
- * 由调用方保留上次成功快照（从未成功则卡片回退文本输入）。
- */
+/** 任何失败返回 undefined，调用方保留上次成功快照。 */
 async function fetchModelOptions(binary: string): Promise<string[] | undefined> {
   try {
     const res = await runCaptured(binary, ['--list-models']);
@@ -235,26 +196,13 @@ async function fetchModelOptions(binary: string): Promise<string[] | undefined> 
   }
 }
 
-/**
- * 探测用哨兵档位：任何版本都不会把它当合法值。若未来真被接受（无报错输出），
- * 解析为空清单 → 卡片回退文本输入，不会给出错误下拉。
- */
+/** 哨兵档位：若未来被接受则解析为空，不会给出错误下拉。 */
 const QODER_EFFORT_PROBE_SENTINEL = '__lark_remote_effort_probe__';
 
-/**
- * 校验报错漏列、但 CLI 实际接受的档位（TUI /effort 有 off，报错全表没有，
- * 传 off 实测静默通过）。逐个探测后才并入：被拒（报 Invalid reasoning
- * effort）则不进下拉，清单始终与安装的 CLI 对齐。探测结果按 binary 永久缓存
- * ——单次实测 4–6s，重复探测没有收益。
- */
+/** 报错漏列但 CLI 实际接受的档位；逐个探测通过才并入。 */
 const QODER_EFFORT_SUPPLEMENT = ['off'] as const;
 
-/**
- * 从 CLI 校验报错里解析合法档位（1.1.84 实测形态）：
- * `Invalid reasoning effort: x. Valid values are: auto, none, low, medium, high, xhigh, max, ultracode.`
- * 只认这行冒号后的逗号分隔词（去尾部句点），其余 token 丢弃 —— 宽松口径与
- * parseQoderModelList 一致，文案变了就解析为空、回退文本输入。
- */
+/** 解析 `Valid values are:` 后的逗号分隔档位；文案变了返回 []。 */
 export function parseQoderEffortList(output: string): string[] {
   const match = output.match(/valid values are:\s*([^\r\n]+)/i);
   if (!match) return [];
@@ -265,10 +213,7 @@ export function parseQoderEffortList(output: string): string[] {
   return [...new Set(levels)];
 }
 
-/**
- * 单档位探测：`--reasoning-effort <level> -p ""`。空 prompt 走不到模型调用，
- * 探测零 token 成本；合法值静默退出，非法值在 stderr 报 Invalid + 全表。
- */
+/** 空 prompt 不调模型；合法值静默退出，非法值报 Invalid。 */
 async function probeAcceptsEffort(binary: string, level: string): Promise<boolean> {
   try {
     const res = await runCaptured(binary, ['--reasoning-effort', level, '-p', '']);
@@ -278,12 +223,7 @@ async function probeAcceptsEffort(binary: string, level: string): Promise<boolea
   }
 }
 
-/**
- * 探测推理强度档位：哨兵值触发 CLI 校验报错 → 解析全表；报错漏列的补充档位
- * （off）按 binary 只探测一次后并入。哨兵探不出全表（CLI 缺失/未登录/未来
- * 版本改文案）→ undefined，由调用方保留上次成功快照（从未成功则回退文本
- * 输入）—— 与 --list-models 的回退口径一致。
- */
+/** 哨兵触发全表；探不出返回 undefined，保留上次快照。 */
 async function fetchEffortOptions(binary: string): Promise<string[] | undefined> {
   try {
     const probe = await runCaptured(binary, [
@@ -316,10 +256,7 @@ async function fetchEffortOptions(binary: string): Promise<string[] | undefined>
   }
 }
 
-/**
- * 目录快照缓存：qoder 的探测全部是异步 spawn，冷启动同步路径只返回空清单
- * （卡片回退文本输入），真实清单由 `refreshQoderConfig` 或启动预热填进来。
- */
+/** 冷启动同步路径返回空清单，真实清单由异步刷新/预热填入。 */
 const qoderCatalog = new SyncCatalog<QoderCatalogSnapshot, string>({
   agent: 'qoder',
   key: () => 'qodercn',
@@ -345,11 +282,7 @@ const qoderCatalog = new SyncCatalog<QoderCatalogSnapshot, string>({
   ttlMs: CATALOG_CACHE_TTL_MS,
 });
 
-/**
- * 同步读缓存（config 卡 buildFields 用，绝不 spawn）。从未成功探测 → 空清单
- * （卡片回退文本输入）；缓存过期仍返回上次成功快照，刷新在后台完成
- * （stale-while-revalidate）。
- */
+/** 同步读缓存，绝不 spawn；从未成功 → 空清单。 */
 export function loadQoderConfig(binary = 'qodercn', configDir?: string): QoderConfigResult {
   const snapshot = qoderCatalog.read(binary, binary);
   return {
@@ -358,11 +291,7 @@ export function loadQoderConfig(binary = 'qodercn', configDir?: string): QoderCo
   };
 }
 
-/**
- * 异步刷新目录（buildFields 内联点火 / 启动预热调用）。TTL 内直接吃缓存；
- * 并发点火复用同一个 in-flight 刷新。探测失败保留上次成功快照（从未成功
- * 则空清单），负缓存让失败不再每个渲染都重试。
- */
+/** 异步刷新；并发点火复用 in-flight，失败保留快照。 */
 export function refreshQoderConfig(
   binary = 'qodercn',
   configDir?: string,
@@ -372,10 +301,7 @@ export function refreshQoderConfig(
   });
 }
 
-/**
- * 启动/后台预热（fire-and-forget）：让首次打开 /config 卡时缓存已温，
- * 不必等一次后台刷新才从文本输入升级为下拉。
- */
+/** fire-and-forget 预热。 */
 export function warmQoderConfigCache(binary = 'qodercn'): void {
   void refreshQoderConfig(binary).catch(() => {});
 }

@@ -30,6 +30,10 @@ jobs:
 
       - run: npx tsx scripts/verify-test-classification.ts
 
+      - run: bun run budget:check
+
+      - run: bun scripts/code-halving/sanitize-fixture.ts tests/contract/code-halving/fixtures --check
+
       - run: bun run build
 
       - run: bun run format:check
@@ -60,6 +64,10 @@ jobs:
       - run: bun run test --coverage
 
       - run: npx tsx scripts/verify-test-classification.ts
+
+      - run: bun run budget:check
+
+      - run: bun scripts/code-halving/sanitize-fixture.ts tests/contract/code-halving/fixtures --check
 
       - run: bun run build
 

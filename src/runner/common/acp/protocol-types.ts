@@ -1,32 +1,6 @@
 /**
- * ACP (Agent Client Protocol) JSON-RPC Protocol Types — shared layer.
- *
- * Aligned with the real `kimi acp` protocol (kimi-code/packages/acp-server).
- * Method names and field names use the wire format exactly.
- * Only covers the methods and events needed for the integration
- * (§4 event mapping table + §5 approval + §6 compact).
- *
- * ============================================================================
- * 事件契约（translator 共享规范 —— 文档不是抽象，各家 translator 仍各自实现）
- * ============================================================================
- *
- * lark-remote 内部事件流对 ACP 系 agent（kimi acp、后续 opencode acp）的约定：
- *
- * 1. `assistant/text` 与 `assistant/thinking` 是**增量通道**：run-state 收到后
- *    向对应 item **逐字追加**文本，绝不插入分隔符。thinking 必须携带 `itemId`
- *    （wire 的 `messageId` 等块身份）：同一 itemId = 同一思考块的下一段 delta，
- *    itemId 变化才开新块。块生产者（pi）自己决定块内段落分隔。
- * 2. `turn_diff` 是**快照通道**：run-state 按 itemId **原地替换**全文（kimi ACP
- *    文本/思考固定 itemId `'text'`/`'thinking'`）。
- * 3. kimi wire 的 `content.text`（agent_message_chunk / agent_thought_chunk）
- *    是**增量 delta**（来源：kimi-code events-map.ts
- *    `assistantDeltaToSessionUpdate`）。translator 必须把 delta 累积成全文后
- *    以 `turn_diff` 快照发出——禁止把 delta 直接当快照或把全文当增量重复追加。
- * 4. `tool_call` 事件可能**没有 rawInput**（工具 lazy-create，参数在后续
- *    tool_call_update 才补齐）；translator 必须归一化为 `{}`，不得因缺失崩溃。
- * 5. `session/request_permission` 的 toolCall **不一定带 rawInput**（kimi 实测：
- *    审批门先于 tool.call.started，只有 title + content 截断摘要）；完整命令
- *    需按 toolCallId 关联审批前的流式 args 文本恢复（BaseAcpTranslator 追踪）。
+ * ACP (Agent Client Protocol) JSON-RPC Protocol Types — shared layer. — thinking 必须携带 `itemId` （wire 的
+ * `messageId` 等块身份）：同一 itemId = 同一思考块的下一段 delta， itemId 变化才开新块。
  */
 
 // =============================================================================
@@ -106,11 +80,7 @@ export interface InitializeResult {
 // ACP session modes (acp-server/src/modes.ts)
 // =============================================================================
 
-/**
- * ACP mode ids (what the server accepts in session/set_mode).
- * kimi exposes default/auto/yolo (plan not exposed in v1);
- * opencode uses agent names build/plan.
- */
+/** ACP mode ids (what the server accepts in session/set_mode). */
 export type AcpMode = 'default' | 'plan' | 'auto' | 'yolo' | 'build';
 
 // =============================================================================
@@ -154,12 +124,7 @@ export interface SessionPromptParams {
   prompt: SessionPromptContentBlock[];
 }
 
-/**
- * ACP prompt content blocks. Text is the only required channel; image is
- * advertised through `promptCapabilities.image` (kimi/opencode/codebuddy/
- * qoder handshakes all report true). Other block types are passed through
- * untouched when we have nothing better to do with them.
- */
+/** ACP prompt content blocks. */
 export type SessionPromptContentBlock =
   | { type: 'text'; text: string }
   | { type: 'image'; data: string; mimeType: string }
@@ -169,11 +134,7 @@ export interface SessionPromptResult {
   stopReason: 'end_turn' | 'cancelled' | string;
   /** ACP error variant (some servers use it for a subset of failures). */
   error?: unknown;
-  /**
-   * Vendor metadata. The real provider error may live here when `stopReason`
-   * is only a coarse terminal state (CodeBuddy:
-   * `_meta['codebuddy.ai/errorMessage']`).
-   */
+  /** Vendor metadata. */
   _meta?: Record<string, unknown>;
   [key: string]: unknown;
 }
@@ -244,11 +205,7 @@ export interface AgentMessageChunkEvent {
 
 export interface AgentThoughtChunkEvent {
   sessionUpdate: 'agent_thought_chunk';
-  /**
-   * 思考块身份。opencode acp/event.ts 用
-   * `${assistantMessageID}:reasoning:${ordinal}` 标识每个 reasoning part；
-   * 同 id 的连续 chunk 是同一块的 delta（loadSession 回放时该通道发整块全文）。
-   */
+  /** 思考块身份。 */
   messageId?: string;
   /** events-map.ts:280-288 — same content.text structure (delta, not snapshot). */
   content: { type: 'text'; text: string };
@@ -400,15 +357,7 @@ export interface PermissionOption {
 
 export interface RequestPermissionParams {
   sessionId: string;
-  /**
-   * Approval target. Divergence by server:
-   *  - kimi 0.42: {toolCallId, title: toolName, content: [truncated summary
-   *    text]} — NO rawInput; the approval gate fires BEFORE tool.call.started,
-   *    so the full args only exist in the pre-approval tool_call/_update
-   *    streaming deltas (correlate by toolCallId, see BaseAcpTranslator).
-   *  - opencode: {toolCallId, title: full command for bash/shell, rawInput:
-   *    full input object} — title/rawInput are directly usable.
-   */
+  /** Approval target. */
   toolCall?: {
     toolCallId?: string;
     title?: string;
@@ -417,9 +366,7 @@ export interface RequestPermissionParams {
     [key: string]: unknown;
   };
   options: PermissionOption[];
-  /** Question elicitation marker: true when this is a question rather than
-   *  a tool approval (§5.4). Identified by absence of toolCall and/or presence
-   *  of options with Skip semantics. */
+  /** Question elicitation marker: true when this is a question rather than a tool approval (§5.4). */
   isQuestion?: boolean;
   [key: string]: unknown;
 }

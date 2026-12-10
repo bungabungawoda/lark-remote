@@ -1,22 +1,11 @@
-/**
- * 工具调用参数 → 一行人话摘要（`bash — npm test`、`read — src/a.ts`）。
- *
- * 为什么要抽到 common：run 卡的面板标题（`src/card/tool-render.ts`）和
- * resume 卡的「🔧 工具调用」标题（`src/session/<agent>/sessions.ts`）都要同一套口径；
- * 各写一份必然漂移（同一个 `glob` 在一处显示 pattern、另一处显示目录）。
- *
- * 只做"取哪个字段"，不做 agent 分支：工具名与参数名的对应表就是这张 switch。
- */
+/** 工具调用参数 → 一行人话摘要（`bash — npm test`、`read — src/a.ts`）。 */
 
 import { truncate } from './truncate.js';
 
 /** 工具标题/摘要共用的单行宽度上限。 */
 export const HEADER_SUMMARY_MAX = 80;
 
-/**
- * 工具别名 → 渲染类别。run 卡面板（`card/tool-render.ts`）与摘要
- * （本文件）共用这一张表，新增别名只改这里，避免两处 switch 漂移。
- */
+/** 工具别名 → 渲染类别。 */
 type ToolKind =
   'shell' | 'file' | 'grep' | 'glob' | 'ls' | 'webfetch' | 'websearch' | 'websearch_queries';
 
@@ -202,10 +191,7 @@ const KIND_SUMMARY = new Map<ToolKind, SummaryPicker>([
   ['websearch_queries', queriesSummary],
 ]);
 
-/**
- * 工具名 → 摘要器。用 Map 而非对象字面量：`constructor` / `toString` 这类
- * 工具名会命中 Object.prototype，查表会拿到非函数值。
- */
+/** 工具名 → 摘要器。 */
 const NAME_SUMMARY = new Map<string, SummaryPicker>([
   ['Agent', subagentSummary],
   ['Task', subagentSummary],

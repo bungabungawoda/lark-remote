@@ -18,13 +18,7 @@ interface LsCommandOptions {
   trail?: LsTrailEntry[];
 }
 
-/**
- * `/ls` 浏览痕：记录「从哪个目录的哪一页进入子目录」。
- *
- * 「上级」/「返回」要回到离开父目录时所在的那页，但卡片动作是服务端零状态
- * 的，页码只能随卡片 callback value 传递。只记录 offset > 0 的目录——第 1 页
- * 是查不到时的默认值，写进每张卡片只会让 payload 无谓膨胀。
- */
+/** `/ls` 浏览痕：记录「从哪个目录的哪一页进入子目录」。 */
 export interface LsTrailEntry {
   path: string;
   offset: number;
@@ -140,14 +134,7 @@ function lsCompareNames(a: string, b: string): number {
   return a.localeCompare(b);
 }
 
-/**
- * readdirSync 分类，返回已排序的 dirs / 文件名。
- *
- * 分类只信 Dirent（isDirectory/isFile），仅对两者都为 false 的条目（符号链接、
- * d_type 未知的文件系统）statPath 兜底——主流文件系统零 stat。文件大小不在这里
- * 取：分页只展示 30 条，size 由 lsCard 在分页后只对当前页文件补 stat，万级
- * 目录不再每次交互付出全量 statSync。
- */
+/** readdirSync 分类，返回已排序的 dirs / 文件名。 */
 function lsScanEntries(targetDir: string): { dirs: string[]; files: string[] } {
   const entries = fs.readdirSync(targetDir, { withFileTypes: true });
   const dirs: string[] = [];

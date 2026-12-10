@@ -1,0 +1,8 @@
+{"v":1,"type":"meta","startedAt":"2026-12-05T00:00:00.000Z","command":"kimi","args":["acp"],"cwd":"/home/user/project","label":"synthetic"}
+{"v":1,"ts":1,"dir":"to-agent","stream":"stdin","line":"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":1,\"clientCapabilities\":{}}}"}
+{"v":1,"ts":2,"dir":"from-agent","stream":"stdout","line":"{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":1,\"agentCapabilities\":{\"promptCapabilities\":{\"image\":true,\"embeddedContext\":true}},\"agentInfo\":{\"name\":\"kimi\",\"version\":\"0.0.0-synthetic\"}}}"}
+{"v":1,"ts":3,"dir":"to-agent","stream":"stdin","line":"{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"session/new\",\"params\":{\"cwd\":\"/home/user/project\",\"mcpServers\":[]}}"}
+{"v":1,"ts":4,"dir":"from-agent","stream":"stdout","line":"{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"sessionId\":\"00000000-0000-4000-8000-000000000001\"}}"}
+{"v":1,"ts":5,"dir":"to-agent","stream":"stdin","line":"{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"session/prompt\",\"params\":{\"sessionId\":\"00000000-0000-4000-8000-000000000001\",\"prompt\":[{\"type\":\"text\",\"text\":\"hello\"}]}}"}
+{"v":1,"ts":6,"dir":"from-agent","stream":"stdout","line":"{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"00000000-0000-4000-8000-000000000001\",\"update\":{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"hello\"}}}}"}
+{"v":1,"ts":7,"dir":"from-agent","stream":"stdout","line":"{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"stopReason\":\"end_turn\"}}"}

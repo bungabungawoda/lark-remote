@@ -43,12 +43,7 @@ function moveAcrossDevices(srcPath: string, destPath: string): void {
   }
 }
 
-/**
- * Atomically write content (string or binary Buffer) to a file via tmp + rename.
- * Falls back to copy+unlink when rename fails with EXDEV (cross-device).
- * rename 目标被占用（win32 EPERM/EBUSY）时短暂退避重试；重试耗尽后
- * 保留 tmp 现场并告警，再抛出原错误。
- */
+/** Atomically write content (string or binary Buffer) to a file via tmp + rename. */
 export function atomicWrite(
   filePath: string,
   content: string | Buffer,
@@ -95,19 +90,12 @@ export function atomicWrite(
   }
 }
 
-/**
- * Atomically write JSON data to a file via tmp + rename.
- * Ensures a crash mid-write cannot leave a truncated file.
- */
+/** Atomically write JSON data to a file via tmp + rename. */
 export function atomicWriteJson(filePath: string, data: unknown): void {
   atomicWrite(filePath, JSON.stringify(data, null, 2));
 }
 
-/**
- * 把已写好的文件原子移动到目标位置（rename 同设备即原子；EXDEV 跨设备
- * 回退 copy + unlink）。失败时抛出，由调用方负责清理源文件（best-effort）。
- * 用于入站媒体：下载已流式写入临时文件，落盘只需一次 move，不再复制进内存。
- */
+/** 把已写好的文件原子移动到目标位置（rename 同设备即原子；EXDEV 跨设备回退 copy + unlink）。 */
 export function atomicMoveFile(srcPath: string, destPath: string): void {
   try {
     withBusyRetry(() => fs.renameSync(srcPath, destPath));

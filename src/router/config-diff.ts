@@ -1,6 +1,4 @@
-/**
- * Config diff / nested-value helpers. Pure functions — no router state.
- */
+/** Config diff / nested-value helpers. */
 import type { AppConfig } from '../config/index.js';
 
 /** 对比原始 config 与 pendingConfig，返回变化的 key→string 映射 */

@@ -4,12 +4,9 @@ import type { CommandContext, CommandResult, InterruptOutcome } from './index.js
 import { formatHostStopResult, type HostTurnStopResult } from './host-stop.js';
 
 /**
- * `/stop` 的唯一实现入口：文本命令与卡片停止都走这里。
- *
- * 顺序红线（design.md §9.6）：本地 activeRuns/bash 全部 miss 后，按当前
- * user/cwd/session 取消 DSH 宿主轮次；否则「恢复会话 / 上个实例留在 host 里的
- * turn」在用户发 `/stop` 后仍会继续跑。任何调用方自己拼一份「没有进程」的
- * 分支都会漏掉这段 fallback 与 unconfirmed 警告。
+ * `/stop` 的唯一实现入口：文本命令与卡片停止都走这里。 — 顺序红线（design.md §9.6）：本地 activeRuns/bash 全部
+ * miss 后，按当前 user/cwd/session 取消 DSH 宿主轮次；否则「恢复会话 / 上个实例留在 host 里的 turn」在用户发
+ * `/stop` 后仍会继续跑。
  */
 interface StopCurrentTurnBridge {
   interruptCurrentRunDetailed(input: { userId: string; chatId: string }): Promise<InterruptOutcome>;

@@ -6,11 +6,9 @@ import type { UsageSnapshot } from '../session-contract.js';
 export type UsageAuthority = 'live' | 'jsonl';
 
 /**
- * 一张 run 的用量记账：live 侧（result 事件 / compact_boundary）先收着，
- * run 结束时与 jsonl 快照按权威来源合成一份 `UsageSnapshot`。
- *
- * live 侧字段清单只有 `UsageSnapshot` 一份：此前这里是 19 个 `final*` 平铺
- * 字段逐字段搬运，加一个 usage 字段要改三处（§9.21 的一致性靠人记）。
+ * 一张 run 的用量记账：live 侧（result 事件 / compact_boundary）先收着， run 结束时与 jsonl
+ * 快照按权威来源合成一份 `UsageSnapshot`。 — live 侧字段清单只有 `UsageSnapshot` 一份：此前这里是 19 个
+ * `final*` 平铺字段逐字段搬运，加一个 usage 字段要改三处（§9.21 的一致性靠人记）。
  */
 export class RunUsageCollector {
   /** live 侧观察值（jsonl 读不到时的兜底）。 */
@@ -92,10 +90,9 @@ export class RunUsageCollector {
   }
 
   /**
-   * 收尾探针。input/output 必须在这里出现：卡片"本 run"的这两个数来自
-   * live result 事件或 `resolveFinalUsage`（ACP 的部分 agent 只有 context
-   * 占用、没有 input/output，此时走 reader 的 jsonl/逐请求日志），不带它们时
-   * 日志无法区分"本 run 合计"与"末次请求"。
+   * 收尾探针。 — input/output 必须在这里出现：卡片"本 run"的这两个数来自 live result 事件或
+   * `resolveFinalUsage`（ACP 的部分 agent 只有 context 占用、没有 input/output，此时走 reader 的
+   * jsonl/逐请求日志），不带它们时日志无法区分"本 run 合计"与"末次请求"。
    */
   logSummary(runId: string): string {
     const meta = this.meta();

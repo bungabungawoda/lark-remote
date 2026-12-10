@@ -1,6 +1,4 @@
-/**
- * Pi config builder — builds fields and handles field changes for Pi agent.
- */
+/** Pi config builder — builds fields and handles field changes for Pi agent. */
 
 import {
   loadPiConfig,
@@ -11,6 +9,7 @@ import { PI_THINKING_LEVELS } from '../../config/index.js';
 import type { AgentConfigCardBuilder, ConfigField } from './types.js';
 import type { AppConfig } from '../../config/index.js';
 import { resetModelPatch } from './common/model-patch.js';
+import { selectField } from './common/fields.js';
 
 export class PiConfigBuilder implements AgentConfigCardBuilder {
   async refreshCatalogs(): Promise<void> {
@@ -18,37 +17,14 @@ export class PiConfigBuilder implements AgentConfigCardBuilder {
   }
 
   buildFields(displayConfig: AppConfig): ConfigField[] {
-    const fields: ConfigField[] = [];
-
     const piCfg = loadPiConfig();
-    const providerOptions = piCfg.providerNames;
     // 根据 displayConfig 中已选的 provider 过滤 model 选项
     const currentProvider = displayConfig.agents?.pi?.provider;
-    const modelOptions = piCfg.modelOptions(currentProvider);
-
-    fields.push({
-      key: 'agents.pi.provider',
-      label: 'Pi Provider',
-      type: 'select',
-      options: providerOptions,
-    });
-
-    fields.push({
-      key: 'agents.pi.model',
-      label: '使用模型',
-      type: 'select',
-      options: modelOptions,
-    });
-
-    fields.push({
-      key: 'agents.pi.thinking',
-      label: '思考级别',
-      type: 'select',
-      // Use constant for thinking options (SSOT)
-      options: PI_THINKING_LEVELS as readonly string[],
-    });
-
-    return fields;
+    return [
+      selectField('agents.pi.provider', 'Pi Provider', piCfg.providerNames),
+      selectField('agents.pi.model', '使用模型', piCfg.modelOptions(currentProvider)),
+      selectField('agents.pi.thinking', '思考级别', PI_THINKING_LEVELS),
+    ];
   }
 
   handleFieldChange(

@@ -1,9 +1,4 @@
-/**
- * Kimi config builder — builds fields and handles field changes for Kimi agent.
- *
- * Kimi is pure ACP mode: permissionMode (manual/auto/yolo) and the ACP
- * sub-config fields are always shown.
- */
+/** Kimi config builder — builds fields and handles field changes for Kimi agent. */
 
 import {
   loadKimiConfig,
@@ -14,8 +9,9 @@ import {
 } from '../../config/kimi-config.js';
 import type { AgentConfigCardBuilder, ConfigField, SelectOption } from './types.js';
 import { DEFAULT_TURN_IDLE_TIMEOUT_MINUTES, type AppConfig } from '../../config/index.js';
-import { pickMiddleValue } from './common/model-patch.js';
+import { effortResetPatch, pickMiddleValue } from './common/model-patch.js';
 import { turnIdleTimeoutField } from './common/turn-idle.js';
+import { selectField } from './common/fields.js';
 
 const PERMISSION_MODE_OPTIONS: SelectOption[] = [
   // kimi 0.40.0 起官方语义：manual=始终询问 / yolo=必要时询问 / auto=完全自动
@@ -30,52 +26,32 @@ export class KimiConfigBuilder implements AgentConfigCardBuilder {
   }
 
   buildFields(displayConfig: AppConfig): ConfigField[] {
-    const fields: ConfigField[] = [];
-
     // Kimi 配置字段 - 动态从 `kimi provider list --json` 获取模型列表
     const kimiCfg = loadKimiConfig();
     const currentModel = displayConfig.agents?.kimi?.model ?? kimiCfg.currentModel;
     const currentThinking = displayConfig.agents?.kimi?.thinkingEffort ?? 'max';
     const currentPermissionMode = displayConfig.agents?.kimi?.permissionMode ?? 'manual';
-
-    // §7: 现有 model + thinkingEffort select（顺序不变）
-    fields.push({
-      key: 'agents.kimi.model',
-      label: '使用模型',
-      type: 'select',
-      options: kimiCfg.modelOptions,
-      currentValue: currentModel,
-    });
-
-    fields.push({
-      key: 'agents.kimi.thinkingEffort',
-      label: '推理强度',
-      type: 'select',
-      // Layer 3: Double-defense filter - ensure only valid options show in UI
-      // (Layer 2 already filters, but this is the last line of defense)
-      options: (kimiCfg.modelEfforts[currentModel] ?? [...FALLBACK_EFFORTS]).filter(
-        (e): e is KimiThinkingEffort => (KIMI_THINKING_EFFORTS as readonly string[]).includes(e),
-      ),
-      currentValue: currentThinking,
-    });
-
-    // Permission mode + ACP sub-config (pure ACP: always shown)
-    // §7: 文案用官方名 + 中文注释
-    fields.push({
-      key: 'agents.kimi.permissionMode',
-      label: '权限模式',
-      type: 'select',
-      options: PERMISSION_MODE_OPTIONS,
-      currentValue: currentPermissionMode,
-    });
-
     const currentTurnIdleTimeoutMinutes =
       displayConfig.agents?.kimi?.acp?.turnIdleTimeoutMinutes ?? DEFAULT_TURN_IDLE_TIMEOUT_MINUTES;
-    fields.push(
+    return [
+      selectField('agents.kimi.model', '使用模型', kimiCfg.modelOptions, currentModel),
+      // Layer 3: 最后一道过滤，UI 只展示 schema 枚举内的档位
+      selectField(
+        'agents.kimi.thinkingEffort',
+        '推理强度',
+        (kimiCfg.modelEfforts[currentModel] ?? [...FALLBACK_EFFORTS]).filter(
+          (e): e is KimiThinkingEffort => (KIMI_THINKING_EFFORTS as readonly string[]).includes(e),
+        ),
+        currentThinking,
+      ),
+      selectField(
+        'agents.kimi.permissionMode',
+        '权限模式',
+        PERMISSION_MODE_OPTIONS,
+        currentPermissionMode,
+      ),
       turnIdleTimeoutField('agents.kimi.acp.turnIdleTimeoutMinutes', currentTurnIdleTimeoutMinutes),
-    );
-
-    return fields;
+    ];
   }
 
   handleFieldChange(
@@ -93,24 +69,19 @@ export class KimiConfigBuilder implements AgentConfigCardBuilder {
   }
 
   /**
-   * 切到 newModel 后的档位补丁（参照 codex effortPatchForModel 语义）：
-   * - 当前档位仍被新模型支持 → 不产出补丁；
-   * - 否则优先 modelEfforts[newModel] 中位 (len-1)/2；
-   * - 列表为空才用 modelDefaultEfforts[newModel]；
-   * - 两者皆无 → FALLBACK_EFFORTS 中位；仍无则 undefined（router setNestedValue
-   *   对 undefined 做键删除）。
+   * 切到 newModel 后的档位补丁（参照 codex effortPatchForModel 语义）：- 当前档位仍被新模型支持 →
+   * 不产出补丁；- 否则优先 modelEfforts[newModel] 中位 (len-1)/2；-…
    */
   private thinkingEffortPatchForModel(
     config: AppConfig,
     newModel: string,
   ): { key: string; value: string | undefined } | null {
     const kimiCfg = loadKimiConfig();
-    const currentEffort = config.agents?.kimi?.thinkingEffort as string | undefined;
-    const supported = kimiCfg.modelEfforts[newModel] ?? [...FALLBACK_EFFORTS];
-    if (currentEffort && supported.includes(currentEffort)) return null;
-    let newEffort = pickMiddleValue(supported);
-    if (!newEffort) newEffort = kimiCfg.modelDefaultEfforts?.[newModel];
-    if (!newEffort) newEffort = pickMiddleValue(FALLBACK_EFFORTS);
-    return { key: 'agents.kimi.thinkingEffort', value: newEffort as string | undefined };
+    return effortResetPatch(
+      'agents.kimi.thinkingEffort',
+      config.agents?.kimi?.thinkingEffort as string | undefined,
+      kimiCfg.modelEfforts[newModel] ?? [...FALLBACK_EFFORTS],
+      kimiCfg.modelDefaultEfforts?.[newModel] ?? pickMiddleValue(FALLBACK_EFFORTS),
+    );
   }
 }

@@ -1,9 +1,4 @@
-/**
- * renderApprovalArea: renders the approval request area in a run card.
- *
- * Renders command/file/permissions approval areas with button mappings.
- * Uses CardKit 2.0 (no tag:"action" container — 200861 rule).
- */
+/** renderApprovalArea: renders the approval request area in a run card. */
 
 import type { ApprovalView, UserQuestion } from '../runner/types.js';
 import { collapsibleMarkdownPanel } from './collapsible.js';
@@ -21,22 +16,15 @@ export function mkNonce(): string {
 /** 计划面板正文字节预算（折叠展示 + 截断保护 28KB 卡片预算）。 */
 const PLAN_PANEL_BYTES = 6000;
 
-/**
- * 审批区自由文本字段（reason/note/题面/描述/回执等 agent 产出的散文）的统一
- * 字节预算。这些字段此前无上限：实测 reason 30,000 字符 → 整卡 31,450 字节被
- * 飞书 11310 拒收，审批彻底不可见，run 只能挂到审批超时/看门狗。1KB 足以传达
- * 语义并支撑决策。
- */
+/** 审批区自由文本字段（reason/note/题面/描述/回执等 agent 产出的散文）的统一字节预算。 */
 const APPROVAL_FIELD_BYTES = 1000;
 
 /** 短标签类字段（题头/工具名/路径）的字节预算。 */
 const APPROVAL_LABEL_BYTES = 300;
 
 /**
- * 提问批次的渲染上限：题数 × 每题元素（选项行 + 输入框 + 按钮）撑爆的是元素
- * 数预算（实测 8 题 × 5 选项 = 144 元素 > 90 上限 → 11310 整卡报废）。超出的
- * 题折叠为计数提示；被折叠的题无法在卡上作答（整批「跳过」与 Web UI/终端
- * 兜底），仍远好于整卡被拒、一题都答不了。
+ * 提问批次的渲染上限：题数 × 每题元素（选项行 + 输入框 + 按钮）撑爆的是元素数预算（实测 8 题 × 5 选项 = 144
+ * 元素 > 90 上限 → 11310 整卡报废）。
  */
 const MAX_RENDERED_QUESTIONS = 5;
 /** 单题选项渲染上限（超过折叠为计数提示；选项 label 是回调 payload，不可截断）。 */
@@ -45,11 +33,8 @@ const MAX_RENDERED_OPTIONS = 8;
 const MAX_RENDERED_CHANGE_ITEMS = 20;
 
 /**
- * 审批区自身的元素数预算：卡总预算（MAX_CARD_ELEMENTS=90）减去状态行 / goal /
- * summary / 操作行等骨架（约 20 个，含极端情况的余量）后的安全份额。按已渲染
- * 元素数**自适应**截断——固定题数 × 选项数的组合上限挡不住「少题多选项」与
- * 「多题少选项」的两种组合（一行选项 = column_set + button + div 共 3 个
- * 元素，5 题 × 5 选项就 ~92 个）。
+ * 审批区自身的元素数预算：卡总预算（MAX_CARD_ELEMENTS=90）减去状态行 / goal / summary / 操作行等骨架（约 20
+ * 个，含极端情况的余量）后的安全份额。
  */
 const APPROVAL_AREA_ELEMENT_BUDGET = 50;
 
@@ -68,10 +53,7 @@ function reasonDiv(approval: ApprovalView): object | null {
   };
 }
 
-/**
- * Append a possibly-null element to the array (convenience for optional divs).
- * If the element is null, nothing is appended.
- */
+/** Append a possibly-null element to the array (convenience for optional divs). */
 function pushIf<T>(arr: T[], el: T | null): void {
   if (el !== null) arr.push(el);
 }
@@ -87,10 +69,7 @@ const APPROVAL_AREA_RENDERERS = new Map<ApprovalView['kind'], ApprovalAreaRender
   ['question', renderQuestionApproval],
 ]);
 
-/**
- * Render the approval area for a run card.
- * Returns an array of CardKit 2.0 elements to append to the card body.
- */
+/** Render the approval area for a run card. */
 export function renderApprovalArea(
   approval: ApprovalView,
   opts?: { expired?: boolean; runId?: string; terminal?: RunTerminal },
@@ -129,13 +108,9 @@ export function renderApprovalArea(
 }
 
 /**
- * 紧凑审批区（run 卡 skeleton/truncatedSkeleton 兜底档专用）：固定小体积的
- * 「标题 + 摘要 reason + 决策按钮」，不渲染正文/选项/题面。
- *
- * 为什么需要：完整审批区是唯一不受估算器管辖、也不参与 degraded/extreme 分层
- * 裁剪的区域； pathological 输入（超长 reason、题数×选项爆元素数）会让所有兜底
- * 层一起超限，超限卡被飞书整卡拒收（11310）→ 审批不可见。兜底层换用本入口后
- * 结构性保证 ≤ 几个元素 + ≤ 1KB 文本，审批入口（红线）在任何降级档都活着。
+ * 紧凑审批区（run 卡 skeleton/truncatedSkeleton 兜底档专用）：固定小体积的「标题 + 摘要 reason +
+ * 决策按钮」，不渲染正文/选项/题面。 — 兜底层换用本入口后结构性保证 ≤ 几个元素 + ≤ 1KB
+ * 文本，审批入口（红线）在任何降级档都活着。
  */
 export function renderApprovalAreaCompact(
   approval: ApprovalView,
@@ -183,12 +158,7 @@ function isTerminalHidden(opts?: { terminal?: RunTerminal }): boolean {
   return !!opts?.terminal && !isRunActive(opts.terminal);
 }
 
-/**
- * Render approval action buttons from the real protocol decision list.
- * accept and decline are always offered (decline is a universal safety
- * affordance even when the server omits it); acceptForSession and
- * acceptWithExecpolicyAmendment appear only when the server offers them.
- */
+/** Render approval action buttons from the real protocol decision list. */
 function renderDecisionButtons(
   approval: ApprovalView,
   expired?: boolean,
@@ -248,10 +218,7 @@ function renderDecisionButtons(
 // Tool Approval (non-command tools, e.g. ExitPlanMode)
 // =============================================================================
 
-/**
- * 通用工具权限请求（kind === 'tool'）：展示工具名 + 用途说明（reason）+ 原始
- * input（若有）。ExitPlanMode 走独立计划审批分支（计划全文 + 修改意见输入）。
- */
+/** 通用工具权限请求（kind === 'tool'）：展示工具名 + 用途说明（reason）+ 原始 input（若有）。 */
 function renderToolApproval(approval: ApprovalView, expired?: boolean, runId?: string): object[] {
   // ExitPlanMode：对齐 TUI「先看完整计划再交互」——计划全文折叠面板 +
   // 修改意见输入 + 五决策按钮（批准并执行 / 批准并自动放行 / 拒绝并附意见 /
@@ -293,13 +260,8 @@ function renderToolApproval(approval: ApprovalView, expired?: boolean, runId?: s
 }
 
 /**
- * ExitPlanMode 计划审批区：
- * - 计划全文（input.plan 或计划文件读取）折叠展示，反引号中和 + 表格限数 +
- *   字节预算截断；
- * - 计划文件路径（有则展示，含模型写错目录的退化场景）；
- * - 修改意见输入框（approval.planFeedback → coordinator 回流回显），供
- *   「拒绝并附意见」/「批准并采纳修改」复用；
- * - 决策按钮由 renderDecisionButtons 按 availableDecisions 渲染。
+ * ExitPlanMode 计划审批区：- 计划全文（input.plan 或计划文件读取）折叠展示，反引号中和 + 表格限数
+ * +字节预算截断；- 计划文件路径（有则展示，含模型写错目录的退化场景）；- 修改意见输入框（approval.p…
  */
 function renderPlanApproval(approval: ApprovalView, expired?: boolean, runId?: string): object[] {
   const elements: object[] = [];
@@ -360,9 +322,8 @@ function renderPlanApproval(approval: ApprovalView, expired?: boolean, runId?: s
 }
 
 /**
- * 计划修改意见输入行：输入后提交（移动端键盘回车/完成键，桌面端右侧提交图标），
- * input_value 经 connector raw 事件回传（CardKit input 的 input_value 会被
- * SDK normalizer 丢弃，必须走 includeRawEvent 路径，同 answerNote）。
+ * 计划修改意见输入行：输入后提交（移动端键盘回车/完成键，桌面端右侧提交图标）， input_value 经 connector raw
+ * 事件回传（CardKit input 的 input_value 会被 SDK normalizer…
  */
 function renderPlanFeedbackInput(requestId: number | string, runId?: string): object {
   return {
@@ -490,11 +451,7 @@ function renderFileApproval(approval: ApprovalView, expired?: boolean, runId?: s
   return elements;
 }
 
-/**
- * Render a file-change diff as a fenced code block.
- * Truncates to protect the 28KB card budget and neutralizes triple backticks
- * that would break the markdown fence (飞书 11311 类解析错误防线).
- */
+/** Render a file-change diff as a fenced code block. */
 function renderFileDiff(diff: string): string {
   const sanitized = diff.replace(/```/g, '···');
   const truncated =
@@ -583,13 +540,7 @@ function renderPermissionsApproval(
 // AskUserQuestion Approval
 // =============================================================================
 
-/**
- * 渲染 Claude AskUserQuestion 选项卡（审批区复用）。
- *
- * - 单选问题：点击选项即选中（协调器在全部问题答完后自动提交）。
- * - 多选问题：点击切换勾选，勾选后出现「提交答案」按钮。
- * - 已选状态经 approval_view_updated 回流（view.questions[].selected）。
- */
+/** 渲染 Claude AskUserQuestion 选项卡（审批区复用）。 */
 function renderQuestionApproval(
   approval: ApprovalView,
   expired?: boolean,
@@ -672,12 +623,9 @@ function renderQuestionApproval(
 }
 
 /**
- * 渲染单题区块：题面 + 详情面板 + 选项行/输入框 + （多选）提交按钮。
- * 从 renderQuestionApproval 的循环体抽出；循环保留题数/元素预算裁剪与
- * 卡片装配。交互组件（按钮/输入框）继续直挂 body elements——本函数输出
- * 必须始终被 expectNoV1ActionContainer 断言覆盖（200861 红线，见
- * run-renderer.test.ts 的 question 系列）；nonce 仍由各交互元素生成时
- * 各自调用一次 mkNonce()，不在块外缓存复用。
+ * 渲染单题区块：题面 + 详情面板 + 选项行/输入框 + （多选）提交按钮。 — 交互组件（按钮/输入框）继续直挂 body
+ * elements——本函数输出必须始终被 expectNoV1ActionContainer 断言覆盖（200861 红线，见 run-renderer.test.ts 的
+ * question 系列）；nonce 仍由各交互元素生成时各自调用一次 mkNonce()，不在块外缓存复用。
  */
 function renderQuestionBlock(approval: ApprovalView, qIndex: number, runId?: string): object[] {
   const q = approval.questions?.[qIndex];
@@ -741,9 +689,8 @@ function renderQuestionHeader(q: UserQuestion, qIndex: number): object {
 }
 
 /**
- * 题面外的补充正文（DSH plan-review 提问把计划全文放这里）：必须随题渲染，
- * 否则用户是在「看不见计划」的情况下批准。与 ExitPlanMode 的计划面板同口径：
- * 反引号中和 + 表格限数 + 字节预算折叠展示。
+ * 题面外的补充正文（DSH plan-review
+ * 提问把计划全文放这里）：必须随题渲染，否则用户是在「看不见计划」的情况下批准。
  */
 function renderQuestionDetail(detail: string | undefined): object | undefined {
   if (!detail) return undefined;
@@ -851,10 +798,7 @@ function renderMultiSelectSubmit(
   );
 }
 
-/**
- * 选项行：左按钮右描述（固定 100px 按钮列保证对齐），单选/多选图标区分。
- * 与 renderAnswerInput 分开以便自由文本题不渲染选项行。
- */
+/** 选项行：左按钮右描述（固定 100px 按钮列保证对齐），单选/多选图标区分。 */
 function renderOptionRow(
   requestId: number | string,
   questionIndex: number,

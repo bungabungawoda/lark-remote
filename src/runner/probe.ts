@@ -1,21 +1,6 @@
 /**
- * Agent availability probe — detect whether each CLI binary is installed
- * via a pure-Node PATH lookup (platform seam `resolveExecutable`).
- *
- * Why a PATH lookup over `<binary> --help`:
- * - `--help` starts a full Node.js process per agent (2–8 s on
- *   resource-constrained devices like Raspberry Pi). Under startup load
- *   (auto-resume spawns, CPU contention) probes time out and installed
- *   agents are falsely reported as unavailable.
- * - A PATH lookup is lightweight (<10 ms), immune to CPU contention.
- * - "Installed but broken" cases surface at run time via SpawningRunner's
- *   ENOENT/error handling (src/runner/common/spawning-runner.ts), which
- *   shows a friendly error card instead of a startup-time mislabel.
- *
- * Why the platform seam over spawning `which`:
- * - `which` is not POSIX-guaranteed and does not exist on Windows; the seam
- *   does PATH + X_OK on posix (same semantics) and PATH × PATHEXT on win32,
- *   with no child process at all.
+ * Agent availability probe — detect whether each CLI binary is installed via a pure-Node PATH lookup (platform
+ * seam `reso…
  */
 
 import { resolveExecutable } from '../platform/command.js';
@@ -41,15 +26,11 @@ const BINARY_MAP: Record<AgentKind, string> = {
 
 const CACHE_TTL_MS = 5 * 60_000;
 
-/**
- * Module-level cache, survives across calls within the process. 键集就是
- * AgentKind（有界），因此不设条目上限；共享 `TtlCache` 与 session readers 同语义。
- */
+/** Module-level cache, survives across calls within the process. */
 const cache = new TtlCache<AgentKind, boolean>(CACHE_TTL_MS);
 
 /**
- * Probe a single agent's availability (pure PATH lookup; dsh has no CLI
- * binary and is always unavailable here).
+ * Probe a single agent's availability (pure PATH lookup; dsh has no CLI binary and is always unavailable here).
  */
 async function probeOne(kind: AgentKind): Promise<boolean> {
   const binary = BINARY_MAP[kind];
@@ -58,10 +39,7 @@ async function probeOne(kind: AgentKind): Promise<boolean> {
   return resolveExecutable(binary) !== null;
 }
 
-/**
- * Probe a single agent, using cache when fresh.
- * Updates cache on completion.
- */
+/** Probe a single agent, using cache when fresh. */
 export async function probeAgentAvailability(kind: AgentKind): Promise<boolean> {
   const cached = cache.get(kind);
   if (cached !== undefined) return cached;
@@ -71,14 +49,7 @@ export async function probeAgentAvailability(kind: AgentKind): Promise<boolean> 
   return ok;
 }
 
-/**
- * Probe all agents concurrently.
- *
- * Concurrent (not sequential) because the lookup is a lightweight PATH scan
- * (<10 ms) with no CPU contention risk — unlike the previous `--help`
- * probes, which needed to run one-at-a-time to avoid starving each other
- * on resource-constrained devices.
- */
+/** Probe all agents concurrently. */
 export async function probeAllAgents(): Promise<Map<AgentKind, boolean>> {
   // Skip agents with no CLI binary (DSH is HTTP-only, binary === ''): the
   // probe / availability display only covers spawn-able agents.
@@ -92,9 +63,7 @@ export async function probeAllAgents(): Promise<Map<AgentKind, boolean>> {
 }
 
 /**
- * Synchronous cache read — returns cached availability if fresh,
- * or `undefined` if no fresh cache entry exists.
- * Used by synchronous code paths (e.g. buildConfigCard) that cannot await.
+ * Synchronous cache read — returns cached availability if fresh, or `undefined` if no fresh cache entry exists.
  */
 export function getCachedAvailability(kind: AgentKind): boolean | undefined {
   return cache.get(kind);

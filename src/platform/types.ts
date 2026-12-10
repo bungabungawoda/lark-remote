@@ -1,12 +1,6 @@
-/**
- * 平台 seam 纯类型。
- */
+/** 平台 seam 纯类型。 */
 
-/**
- * spawn 发现规格 —— resolveExecutable 的产出（仅探测/诊断用）。
- * v2 收窄：.cmd 垫片命中即报告垫片路径本身，不再解析内容定位入口；
- * 执行统一走 platform/spawn.ts 的 cross-spawn 包装。
- */
+/** spawn 发现规格 —— resolveExecutable 的产出（仅探测/诊断用）。 */
 export interface LaunchSpec {
   kind: 'direct';
   /** 可执行文件路径（posix 绝对路径 / win32 含 .cmd 垫片路径） */

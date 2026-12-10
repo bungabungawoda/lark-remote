@@ -1,11 +1,6 @@
 /**
- * Generic JSON-RPC client for JSON-line-RPC agent servers
- * (codex app-server, kimi acp, and future ACP-style integrations).
- *
- * Manages the handshake, request/response matching, notification dispatch,
- * and timeout handling over a JsonlRpcTransport. The `initialize` params
- * shape is protocol-specific and injected by the caller (constructor arg);
- * the default is the ACP handshake shape (ACP is the reference protocol).
+ * Generic JSON-RPC client for JSON-line-RPC agent servers (codex app-server, kimi acp, and future ACP-style
+ * integrations).
  */
 
 import type { JsonlRpcTransport } from './transport.js';
@@ -79,9 +74,8 @@ interface RpcDisposeContext<K, V extends RpcPendingEntry> {
 }
 
 /**
- * Shared dispose sequence: no-op when already disposed, else mark
- * disposed + not-ready, reject pending, and close the transport. The pi RPC
- * client reuses this; only the disposed error message differs per client.
+ * Shared dispose sequence: no-op when already disposed, else mark disposed + not-ready, reject pending, and
+ * close the tra…
  */
 async function disposeRpcClient<K, V extends RpcPendingEntry>(
   ctx: RpcDisposeContext<K, V>,
@@ -92,11 +86,7 @@ async function disposeRpcClient<K, V extends RpcPendingEntry>(
   await ctx.close();
 }
 
-/**
- * Dispose a client instance from its shared lifecycle shape. JsonRpcClient and
- * PiRpcClient both delegate here so the dispose sequence has a single
- * implementation; only the pending map and the disposed message differ.
- */
+/** Dispose a client instance from its shared lifecycle shape. */
 interface RpcClientLifecycle {
   readonly disposed: boolean;
   markDisposed(): void;
@@ -168,11 +158,8 @@ export class JsonRpcClient<InitializeResult = unknown> {
   }
 
   /**
-   * Replace the per-run hooks (used by the runner to bridge
-   * notifications/server requests into the active turn's translator).
-   * Connection-layer hooks (slot cleanup / onConnectionLost) are preserved:
-   * an overwrite here previously silenced onClose slot cleanup,
-   * leaving dead slots behind after the server process was killed.
+   * Replace the per-run hooks (used by the runner to bridge notifications/server requests into the active
+   * turn's translator…
    */
   setHooks(hooks: ClientHooks): void {
     this.runHooks = hooks;
@@ -182,11 +169,7 @@ export class JsonRpcClient<InitializeResult = unknown> {
     return this._ready;
   }
 
-  /**
-   * Whether the underlying transport is still alive (not disposed and not
-   * closed). Used by the connection manager to avoid handing out a cached
-   * client whose child process was killed externally.
-   */
+  /** Whether the underlying transport is still alive (not disposed and not closed). */
   get healthy(): boolean {
     return !this._disposed && !this.transport.closed;
   }
@@ -200,10 +183,7 @@ export class JsonRpcClient<InitializeResult = unknown> {
     this._ready = false;
   }
 
-  /**
-   * Connect and perform the initialize handshake.
-   * Returns the InitializeResult on success.
-   */
+  /** Connect and perform the initialize handshake. */
   async connect(): Promise<InitializeResult> {
     const events = {
       onMessage: (msg: object) => this.handleMessage(msg),
@@ -239,13 +219,7 @@ export class JsonRpcClient<InitializeResult = unknown> {
     return result;
   }
 
-  /**
-   * Send a JSON-RPC request and wait for the response.
-   * `timeoutMs` overrides the default request timeout — turn-scoped requests
-   * (e.g. session/prompt) hold their response open for the whole turn, so
-   * callers pass the turn idle timeout (bounded by the runner's turn idle
-   * watchdog, not the control-plane request timeout).
-   */
+  /** Send a JSON-RPC request and wait for the response. */
   async request<P, R>(method: string, params?: P, timeoutMs?: number): Promise<R> {
     if (this._disposed) {
       throw new ConnectionLostError('client is disposed');
@@ -289,9 +263,7 @@ export class JsonRpcClient<InitializeResult = unknown> {
     });
   }
 
-  /**
-   * Send a JSON-RPC notification (no response expected).
-   */
+  /** Send a JSON-RPC notification (no response expected). */
   notify(method: string, params?: unknown): void {
     if (this._disposed) return;
     const notification: JsonRpcNotification = {
@@ -302,9 +274,7 @@ export class JsonRpcClient<InitializeResult = unknown> {
     this.transport.write(notification);
   }
 
-  /**
-   * Respond to a server request (success).
-   */
+  /** Respond to a server request (success). */
   respond(id: number | string, result: unknown): void {
     const response: JsonRpcSuccessResponse = {
       jsonrpc: '2.0',
@@ -314,9 +284,7 @@ export class JsonRpcClient<InitializeResult = unknown> {
     this.transport.write(response);
   }
 
-  /**
-   * Respond to a server request (error).
-   */
+  /** Respond to a server request (error). */
   respondError(id: number | string, code: number, message: string): void {
     const response: JsonRpcErrorResponse = {
       jsonrpc: '2.0',
@@ -326,9 +294,7 @@ export class JsonRpcClient<InitializeResult = unknown> {
     this.transport.write(response);
   }
 
-  /**
-   * Dispose the client: cancel pending requests and close transport.
-   */
+  /** Dispose the client: cancel pending requests and close transport. */
   dispose(): Promise<void> {
     return disposeRpcClientInstance(this, this.pendingRequests, () => this.transport.close());
   }

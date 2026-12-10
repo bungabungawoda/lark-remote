@@ -18,20 +18,8 @@ export interface WorkspaceEntry {
 }
 
 /**
- * Persistent named-alias store for cwd directories.
- *
- * Atomic write (§9.10): writes a temp file then `fs.rename` so a crash
- * mid-write cannot leave a truncated JSON file. On load, a corrupt file
- * is treated as empty (with a warning) so the lark-remote can still start.
- *
- * lastUsedAt 语义：保存（save）与使用（use/touch）
- * 都会把时间戳更新为当前时间。save 内部调用 touch，保证「最近使用」排序
- * 对新保存的 cwd 同样生效（新条目应排在列表最前，而非沉底）。
- * 同一毫秒内连续操作时 touch 会用 max+1 保证严格递增，避免 Date.now 相同
- * 导致最近排序退化为字母序。
- *
- * Data migration: old format `{ alias: "path" }` is normalized to
- * `{ alias: { path, lastUsedAt: 0 } }` on first load and persisted.
+ * Persistent named-alias store for cwd directories. — Atomic write (§9.10): writes a temp file then
+ * `fs.rename` so a crash mid-write cannot leave a truncated JSON file.
  */
 export class WorkspaceStore {
   private filePath: string;
@@ -108,14 +96,9 @@ export class WorkspaceStore {
   }
 
   /**
-   * Update lastUsedAt to now for the given alias and persist.
-   * No-op if the alias does not exist.
-   *
-   * To keep "recent" ordering stable even for rapid successive saves/uses in
-   * the same millisecond, never allow another entry to share the same
-   * timestamp while this entry is being touched. If a peer already has a
-   * timestamp at or after the current wall-clock time, use max+1 so the
-   * touched entry always becomes the most recently used.
+   * Update lastUsedAt to now for the given alias and persist. — To keep "recent" ordering stable even for
+   * rapid successive saves/uses in the same millisecond, never allow another entry to share the same timestamp
+   * while this entry is being touc…
    */
   touch(name: string): void {
     const entry = this.data.get(name);
@@ -132,10 +115,7 @@ export class WorkspaceStore {
     this.persist();
   }
 
-  /**
-   * List all cwd entries in insertion order.
-   * Sorting is the caller's responsibility (view concern).
-   */
+  /** List all cwd entries in insertion order. */
   list(): WorkspaceEntry[] {
     return [...this.data.entries()].map(([name, data]) => ({
       name,

@@ -36,11 +36,7 @@ const directFeishuApi = axios.create({
   httpsAgent: keepAliveHttpsAgent,
 });
 
-/**
- * 入站媒体并行下载的并发上限。资源间无依赖，串行会让多图消息的总等待时间
- * 线性叠加（单资源超时 5 分钟）；限 3 路兼顾延迟与对端带宽/限流，逐资源的
- * 失败归属与结果顺序保持不变。
- */
+/** 入站媒体并行下载的并发上限。 */
 const INBOUND_DOWNLOAD_CONCURRENCY = 3;
 
 /** 有界并发 map：结果按输入顺序排列（worker 池固定大小，不整批 fan-out）。 */
@@ -65,23 +61,9 @@ async function mapWithConcurrency<T, R>(
 }
 
 /**
- * dedup 缓存 TTL（毫秒）。控制飞书事件去重窗口，全局作用于 message + cardAction。
- *
- * 必须远小于用户连击间隔，否则同一按钮的连续点击会被当成"重复事件"丢弃：
- * - SDK 的 cardAction dedup eventId = `card:{messageId}:{operator.openId}:{actionId}`
- * - actionId = `tag|name|option|JSON.stringify(value)`，不含时间戳/事件序号
- * - config 卡片原地更新（updateCardInPlace），用户在同一张卡上重复触发
- *   固定 value 的按钮（如 config.save）：
- *   messageId / operator / value 三段都相同 → eventId 完全相同 → 第二次点击被
- *   seenCache drop，按钮不可逆（第二次点击静默失效）。
- *
- * SDK 默认 12h 太长；60s 仍会误伤连击。300ms 挡飞书瞬时重投递（<100ms 级），
- * 放过用户连击（慢点两次通常 >500ms）。代价：削弱 message 秒级重投递防护——
- * 飞书 WS 正常连接不重发，重连补发延迟常 >60s 本就挡不住，串行队列（§9.6）
- * 还兜底防并发，影响可接受。
- *
- * 此 bug 无法在 stub connector 测试中复现（测试绕过 SDK safety 层）。
- * 详见 design.md §9.8。原地更新逻辑新增按钮时参考该节去重风险分类。
+ * dedup 缓存 TTL（毫秒）。 — 必须远小于用户连击间隔，否则同一按钮的连续点击会被当成"重复事件"丢弃：- SDK 的
+ * cardAction dedup eventId = `card:{messageId}:{operator.openId}:{actionId}` - actionId =
+ * `tag|name|option|JSON.stringify(value)`，不含时间戳/事…
  */
 export const DEDUP_TTL_MS = 300;
 
@@ -127,11 +109,7 @@ interface FeishuMessage {
 
 type MessageHandler = (msg: FeishuMessage) => void;
 
-/**
- * 入站媒体（image/file 消息的 resource）下载结果，交给 bridge 落盘。
- * media 为通过大小限制、可落盘的项；failures 为下载失败或超限的项
- * （bridge 负责把这些失败提示回用户）。
- */
+/** 入站媒体（image/file 消息的 resource）下载结果，交给 bridge 落盘。 */
 export interface InboundMediaItem {
   /**
    * 下载 type（飞书 `im.v1.messageResource.get` 只认 image/file 两个值，
@@ -186,12 +164,7 @@ const MERGE_FORWARD_HINT: Record<string, string> = {
 /** withTimeout 的超时专用错误：catch 侧据此知道清理已交给补删路径。 */
 class ResourceTimeoutError extends Error {}
 
-/**
- * 给没有超时的 SDK 调用套一层超时。**超时只是不再等它，底层操作照跑**
- * （`downloadResourceToFile` 没有 abort 入参），所以 onLateSettle 在操作自己
- * 结束时补做清理：此刻 unlink 在 win32 会被句柄占用挡到放弃、在 posix 只删掉
- * 目录项把空间留给未关闭的 fd，两种平台都可能留下孤儿文件。
- */
+/** 给没有超时的 SDK 调用套一层超时。 */
 function withTimeout<T>(
   promise: Promise<T>,
   ms: number,
@@ -245,10 +218,8 @@ export interface InboundMediaMessage {
 type InboundMediaDetectedHandler = (msg: InboundMediaMessage) => void | Promise<void>;
 
 /**
- * CardAction handler may return a CardActionResponse (e.g. `{ toast: {...} }`)
- * to give the clicking user native immediate feedback. The SDK passes the
- * return value back to Feishu as the callback response. Returning void/undefined
- * means "no immediate response" (original behavior).
+ * CardAction handler may return a CardActionResponse (e.g. `{ toast: {...} }`) to give the clicking user
+ * native immediate…
  */
 type CardActionHandler = (
   action: CardActionEvent,
@@ -291,11 +262,7 @@ function shouldRetrySendError(err: unknown): boolean {
   return false;
 }
 
-/**
- * Narrow interface for the feishu message.patch API used by the observability probe.
- * Isolates the deep optional-chain cast into one place so the constructor stays
- * readable and future SDK structural changes break at this type boundary.
- */
+/** Narrow interface for the feishu message.patch API used by the observability probe. */
 interface PatchableMessageService {
   patch(
     request?: { path?: { message_id?: string }; data?: { content?: string } },
@@ -303,9 +270,7 @@ interface PatchableMessageService {
   ): Promise<{ code?: number; msg?: string }>;
 }
 
-/**
- * 卡片 patch 的重试上限。含义：1 次原始尝试 + 最多 PATCH_MAX_RETRIES 次重试。
- */
+/** 卡片 patch 的重试上限。 */
 export const PATCH_MAX_RETRIES = 3;
 /** 重试退避基数（ms）；第 n 次重试前等待 n × 基数，给对端恢复的时间。 */
 const PATCH_RETRY_BASE_DELAY_MS = 150;
@@ -329,10 +294,7 @@ function formatErrorForLog(err: unknown): string {
   return String(err);
 }
 
-/**
- * 卡片 patch 是否值得重试：传输层瞬态失败 + 5xx。
- * 4xx（业务拒绝/请求构造错误）不重试 —— 重试只会得到同样的结果。
- */
+/** 卡片 patch 是否值得重试：传输层瞬态失败 + 5xx。 */
 function isRetryablePatchError(err: unknown): boolean {
   if (isTransientTransportError(err)) return true;
   if (err == null || typeof err !== 'object') return false;
@@ -340,10 +302,7 @@ function isRetryablePatchError(err: unknown): boolean {
   return typeof status === 'number' && status >= 500 && status < 600;
 }
 
-/**
- * 飞书的「tenant_access_token 无效」业务码（HTTP 200 + body code）。
- * appSecret 在后台被重置后，此前签发的 token 立刻落到这个码。
- */
+/** 飞书的「tenant_access_token 无效」业务码（HTTP 200 + body code）。 */
 const FEISHU_TOKEN_INVALID_CODE = 99991663;
 
 /** 带飞书业务码的失败：日志与错误文案只留 message，判定要另存 code。 */
@@ -366,10 +325,7 @@ class FeishuHttpError extends Error {
   }
 }
 
-/**
- * 读取上传接口响应：业务码优先（HTTP 4xx 也可能带 code），
- * 无业务码的非 2xx 抛 FeishuHttpError。
- */
+/** 读取上传接口响应：业务码优先（HTTP 4xx 也可能带 code），无业务码的非 2xx 抛 FeishuHttpError。 */
 async function readUploadPayload(resp: Response): Promise<Record<string, string>> {
   const body = (await resp.json().catch(() => undefined)) as
     { code?: number; msg?: string; data?: Record<string, string> } | undefined;
@@ -381,10 +337,7 @@ async function readUploadPayload(resp: Response): Promise<Record<string, string>
   return body.data;
 }
 
-/**
- * 这次失败是否等于「缓存里的 token 已失效」：body code 99991663 或 HTTP 401。
- * 判定发生在内层 try 抓到的原始错误上，外层 `${label} failed: …` 包装在其之后。
- */
+/** 这次失败是否等于「缓存里的 token 已失效」：body code 99991663 或 HTTP 401。 */
 function isAccessTokenRejected(err: unknown): boolean {
   if (err instanceof FeishuBusinessError) return err.code === FEISHU_TOKEN_INVALID_CODE;
   if (err instanceof FeishuHttpError) return err.status === 401;
@@ -435,10 +388,7 @@ async function patchWithRetry(
   throw lastError;
 }
 
-/**
- * Safely extract the im.v1.message.patch service from a LarkChannel.
- * Returns undefined when the channel mock omits rawClient (unit tests).
- */
+/** Safely extract the im.v1.message.patch service from a LarkChannel. */
 function tryGetPatchService(channel: LarkChannel): PatchableMessageService | undefined {
   const c = (
     channel as unknown as {
@@ -585,10 +535,7 @@ export class FeishuConnector {
     this.onInboundMediaDetected = handler;
   }
 
-  /**
-   * 上报媒体消息到达（轻量，不含下载内容）。上层认证/配置闸门通过后
-   * 再调 downloadInboundMedia。
-   */
+  /** 上报媒体消息到达（轻量，不含下载内容）。 */
   private async handleInboundMediaDetected(msg: NormalizedMessage): Promise<void> {
     if (!this.onInboundMediaDetected) {
       getLogger().warn('[feishu] inbound media received but no detected handler registered');
@@ -624,11 +571,9 @@ export class FeishuConnector {
   }
 
   /**
-   * 下载消息里的全部资源（流式写临时文件，避免大文件全量进堆内存）。
-   * 逐资源 try/catch：单个失败不影响其他资源；超限项不进入 media（不落盘）。
-   * 下载失败/超限都随 failures 交给 bridge 提示用户（对齐"发送文件失败"文案风格）。
-   * 调用方必须已通过 owner/配置闸门（message-handlers.ts）；maxFileSizeMb 由调用方从
-   * 当前配置传入（避免 connector 持有过期的 config 快照）。
+   * 下载消息里的全部资源（流式写临时文件，避免大文件全量进堆内存）。 — 调用方必须已通过
+   * owner/配置闸门（message-handlers.ts）；maxFileSizeMb 由调用方从当前配置传入（避免 connector 持有过期的
+   * config 快照）。
    */
   async downloadInboundMedia(
     msg: InboundMediaMessage,
@@ -738,11 +683,7 @@ export class FeishuConnector {
     }
   }
 
-  /**
-   * Send a message with automatic rate-limit retry (§9.5).
-   * Encounters rate_limited / feishuCode 99991400|99991401（SDK 归类为
-   * permission_denied）→ sleep 200ms → retry once.
-   */
+  /** Send a message with automatic rate-limit retry (§9.5). */
   async sendWithRetry(
     chatId: string,
     input: { text: string } | { markdown: string } | { card: object },
@@ -792,15 +733,7 @@ export class FeishuConnector {
     }
   }
 
-  /**
-   * 原地替换已发消息的卡片内容。
-   *
-   * 走 `rawClient.im.v1.message.patch` 而不是 `channel.updateCard()`，唯一目的就是
-   * 拿到返回值：飞书的业务码拒绝以 HTTP 200 + `{code!=0}` 返回，SDK 的 `patchCard`
-   * 把返回值丢了，调用方于是拿到假成功（卡片定格在被打回的那一帧，用户却收到
-   * 「已保存」）。抛出去让 `bridge.updateCardInPlace()` 的 catch 走 sendResult 兜底。
-   * `rawClient` 缺失（测试 mock）时回退 SDK 入口，行为退化为「看不见业务码」。
-   */
+  /** 原地替换已发消息的卡片内容。 */
   async updateCard(messageId: string, card: object): Promise<void> {
     const messageService = tryGetPatchService(this.channel);
     let rejection: { code: number; msg?: string } | undefined;
@@ -841,10 +774,7 @@ export class FeishuConnector {
     }
   }
 
-  /**
-   * Remove a reaction by emoji (e.g. retract the Typing indicator).
-   * The SDK resolves the reaction id internally; missing reaction is a no-op.
-   */
+  /** Remove a reaction by emoji (e.g. retract the Typing indicator). */
   async removeReactionByEmoji(messageId: string, emoji: string): Promise<void> {
     try {
       await this.channel.removeReactionByEmoji(messageId, emoji);
@@ -853,10 +783,7 @@ export class FeishuConnector {
     }
   }
 
-  /**
-   * sendFile/sendImage 共用：校验文件存在与大小上限（30MB，对齐飞书
-   * im/v1 上传 API）。noun 是消息里的小写名词（'file'/'image'）。
-   */
+  /** sendFile/sendImage 共用：校验文件存在与大小上限（30MB，对齐飞书 im/v1 上传 API）。 */
   private checkUploadable(filePath: string, noun: string): void {
     let stat: fs.Stats;
     try {
@@ -876,12 +803,7 @@ export class FeishuConnector {
     }
   }
 
-  /**
-   * sendFile/sendImage 共用骨架：token → 上传 → 发送媒体消息。上传端点 / form
-   * 字段 / 响应 key / msg_type 的差异由调用方以 uploadUrl + buildForm + keyField +
-   * msgType 表达；超时与错误包装在此单源。label 是对外错误前缀与日志标签
-   * （'sendFile' | 'sendImage'）。
-   */
+  /** sendFile/sendImage 共用骨架：token → 上传 → 发送媒体消息。 */
   private async uploadAndSendMedia(
     chatId: string,
     filePath: string,
@@ -967,14 +889,7 @@ export class FeishuConnector {
     return sendResp.data.data.message_id;
   }
 
-  /**
-   * 上传媒体（multipart），返回 file_key / image_key。
-   *
-   * 刻意走 fetch 而不是 axios + form-data 流：Bun 的 node:http 兼容层在经
-   * CONNECT 代理隧道发送 multipart 流时会漏发请求体尾部，对端按 Content-Length
-   * 等满 ~30s 后关闭连接，调用方只拿到 ECONNRESET（直连、curl、Bun fetch 均正常）。
-   * 文件上限 30MB，整体读入内存的代价可接受。
-   */
+  /** 上传媒体（multipart），返回 file_key / image_key。 */
   private async uploadMedia(
     uploadUrl: string,
     accessToken: string,
@@ -994,10 +909,7 @@ export class FeishuConnector {
     return mediaKey;
   }
 
-  /**
-   * Upload a file to Feishu and send it to the specified chat.
-   * Uses the im/v1/files upload API.
-   */
+  /** Upload a file to Feishu and send it to the specified chat. */
   async sendFile(chatId: string, filePath: string): Promise<string> {
     this.checkUploadable(filePath, 'file');
     return this.uploadAndSendMedia(
@@ -1017,11 +929,7 @@ export class FeishuConnector {
     );
   }
 
-  /**
-   * Upload a local image file to Feishu and send it as an image message
-   * (im/v1/images + msg_type=image). Used by the clone wizard to deliver the
-   * scan-to-create QR code inline instead of as a downloadable file.
-   */
+  /** Upload a local image file to Feishu and send it as an image message (im/v1/images + msg_type=image). */
   async sendImage(chatId: string, filePath: string): Promise<string> {
     this.checkUploadable(filePath, 'image');
     return this.uploadAndSendMedia(
@@ -1040,15 +948,7 @@ export class FeishuConnector {
     );
   }
 
-  /**
-   * Cached tenant_access_token for sendFile. The token is valid ~2h;
-   * fetching it on every file send wastes a round-trip and an unguarded fetch
-   * could return data.code != 0 with an undefined token. Cache with expiry and
-   * validate the response code.
-   *
-   * 缓存的两条失效路径：到期（下面 expire）与被服务端判 token 无效
-   * （invalidateTenantToken）。
-   */
+  /** Cached tenant_access_token for sendFile. */
   private cachedToken: string | null = null;
   private cachedTokenExpireAt = 0;
   /** 在途的取 token 请求：并发发送合流成一次请求（飞书该端点有限流）。 */

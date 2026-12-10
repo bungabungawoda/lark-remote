@@ -52,6 +52,8 @@
     "test:pi-full": "vitest run --project agent-pi --project infra-runner --project infra-session",
     "test:kimi-full": "vitest run --project agent-kimi --project infra-runner --project infra-session",
     "test:live": "node node_modules/vitest/vitest.mjs run --project live",
+    "budget": "bun scripts/code-halving/sloc-budget.ts",
+    "budget:check": "bun scripts/code-halving/sloc-budget.ts --check",
     "prepublishOnly": "npm run typecheck && vitest run && npm run build",
     "prepack": "node -e \"const fs=require('fs');if(!fs.existsSync('dist/cli.js')){console.error('dist/ missing — run bun run build first');process.exit(1)}\""
   },

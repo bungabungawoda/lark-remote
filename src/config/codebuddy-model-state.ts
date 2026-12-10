@@ -1,20 +1,4 @@
-/**
- * CodeBuddy 模型事实源。
- *
- * ACP `session/new` 的 availableModels 是 CLI 内置静态清单——`codebuddy --help`
- * 的 `--model` 可选项与它逐项相同，既不按账号权益过滤，也不区分区域（实测
- * internal / external 返回同一份，其中多数模型当前账号用不了）。拿它当
- * 「模型是否可用」的判据会放行账号无权的 id，上游只回一句 400
- * `model [X] service info not found`，卡片侧只剩泛化的 Internal error。
- *
- * 模型口径因此改用两条可验证信号：
- * 1. 账号可用清单：上游 400 的错误文本会附
- *    `Currently supported models for your account:`，这是唯一的权威清单；
- * 2. 上次成功使用的模型：turn 成功即记账，清单缺失时作为已知可用值。
- *
- * 学习结果落 `<configDir>/codebuddy-model-state.json`，跨重启复用。两条信号
- * 都没有时不猜——保持配置原值（用户显式选择优先）。
- */
+/** CodeBuddy 模型事实源。 */
 
 import fs from 'node:fs';
 import os from 'node:os';
@@ -45,10 +29,7 @@ const ALIAS_MODELS = new Set(['default-model', 'max-model']);
 let statePath: string | null = null;
 let cached: CodebuddyModelState | null = null;
 
-/**
- * 绑定状态文件路径（启动时由入口按配置目录注入）。路径变化即丢缓存，
- * 便于测试与多实例共用同一进程。
- */
+/** 绑定状态文件路径（启动时由入口按配置目录注入）。 */
 export function configureCodebuddyModelState(filePath: string): void {
   if (filePath === statePath) return;
   statePath = filePath;
@@ -122,10 +103,7 @@ export function recordCodebuddyModelSuccess(model: string | undefined): void {
   persist({ ...state, lastSuccess: model, updatedAt: Date.now() });
 }
 
-/**
- * 记一次上游拒绝：写入账号可用清单，并把已失效的 lastSuccess 清掉。
- * 清单为空（错误文本没带列表）时不动状态，避免用不完整信息覆盖已知清单。
- */
+/** 记一次上游拒绝：写入账号可用清单，并把已失效的 lastSuccess 清掉。 */
 export function recordCodebuddyModelRejection(input: {
   model?: string;
   supported: readonly string[];
@@ -140,10 +118,7 @@ export function recordCodebuddyModelRejection(input: {
   return next;
 }
 
-/**
- * 从错误文本解析账号可用清单：`Currently supported models for your account:`
- * 之后连续的 `- <id>` 行。取最后一次出现的块（长会话里可能有多条历史错误）。
- */
+/** 从错误文本解析账号可用清单：`Currently supported models for your account:` 之后连续的 `- <id>` 行。 */
 export function parseSupportedModels(text: string | undefined): string[] {
   if (!text) return [];
   const header = /Currently supported models for your account:/gi;
@@ -187,11 +162,7 @@ interface PickCodebuddyModelInput {
   accountModel?: string;
 }
 
-/**
- * 模型口径（纯函数）。清单未知时原样返回 configured——没有证据就不改写
- * 用户选择；清单已知时按「配置 → 上次成功 → 账号当前 → 偏好顺序」挑一个
- * 清单内的 id，避免继续下发账号无权的模型。
- */
+/** 模型口径（纯函数）。 */
 export function pickCodebuddyModel(input: PickCodebuddyModelInput): string | undefined {
   const supported = uniqueModels(input.supported ?? []);
   if (supported.length === 0) return input.configured;
@@ -265,11 +236,7 @@ function rowTexts(row: Record<string, unknown>): string[] {
   return out;
 }
 
-/**
- * 从会话 jsonl 尾部读取本次失败的真实原因（ACP 只回泛化的 Internal error，
- * 400 全文只落在会话文件里）。返回解析出的被拒模型与账号可用清单；
- * 没匹配到模型类错误返回 null。
- */
+/** 从会话 jsonl 尾部读取本次失败的真实原因（ACP 只回泛化的 Internal error， 400 全文只落在会话文件里）。 */
 export function readCodebuddyModelError(sessionFile: string): {
   model?: string;
   supported: string[];

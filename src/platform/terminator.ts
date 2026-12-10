@@ -1,10 +1,4 @@
-/**
- * 平台终止器 seam 的接口层。
- *
- * Windows 没有可拦截的跨进程 SIGTERM、负 PID 无效，因此把「进程组 + 信号」
- * 换成「协议停止通道 + 进程树杀」。本文件只放接口与平台分发，实现见
- * terminator-posix.ts / terminator-win32.ts。
- */
+/** 平台终止器 seam 的接口层。 */
 import type { ChildProcess } from 'node:child_process';
 import { getLogger } from '../logger/index.js';
 import type { AgentStopperRegistry } from './agent-stopper.js';

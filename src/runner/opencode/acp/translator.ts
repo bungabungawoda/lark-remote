@@ -27,19 +27,13 @@
  *   session/request_permission     → approval_requested (optionId echo)
  */
 
-import type { AgentEvent, ApprovalView } from '../../types.js';
+import type { AgentEvent } from '../../types.js';
 import type {
   ElicitationCreateParams,
   RequestPermissionParams,
   ToolCallUpdateEvent,
 } from '../../common/acp/protocol-types.js';
 import {
-  deriveAcpAvailableDecisions,
-  truncateWithEllipsis,
-} from '../../common/acp/acp-approval.js';
-import { getLogger } from '../../../logger/index.js';
-import {
-  acpStringify,
   BaseAcpTranslator,
   questionFromDescription,
   type AcpTranslatorEvent,
@@ -62,9 +56,8 @@ export class OpencodeAcpTranslator extends BaseAcpTranslator {
   // =========================================================================
 
   /**
-   * opencode rawOutput is an OBJECT (tool.ts): completed →
-   * {output, metadata?}; failed → {error, metadata}; in_progress →
-   * content[] with shell output snapshot.
+   * opencode rawOutput is an OBJECT (tool.ts): completed →{output, metadata?}; failed → {error, metadata};
+   * in_progress → co…
    */
   protected override extractToolResultContent(event: ToolCallUpdateEvent): unknown {
     const rawOutput = event.rawOutput;
@@ -87,23 +80,10 @@ export class OpencodeAcpTranslator extends BaseAcpTranslator {
     return '';
   }
 
+  /** opencode tool args always arrive as rawInput (`XC`/`BP`), never as content text. */
   /**
-   * opencode tool args always arrive as rawInput (`XC`/`BP`), never as content
-   * text. A tool_call_update's content is the shell OUTPUT snapshot (`WP`), so
-   * inheriting the base args-tracking would record output as if it were the
-   * command — the corruption this override prevents. Return undefined: nothing
-   * to track from content (rawInput tracking in the base still applies).
-   */
-  /**
-   * opencode emits the tool_call while args are still streaming: the part is
-   * created with `state:{status:'pending',input:{}}` (decompiled acp service),
-   * so the initial title falls back to the tool name (e.g. `bash`) and the card
-   * shows no command. The real identity arrives in later tool_call_updates:
-   *   - running (`BP`): full rawInput + title = command/path
-   *   - completed (`HP`): title only (no kind, no rawInput)
-   * Emit a tool_use patch when either carries usable data; the reducer merges
-   * it into the existing block by id. Name resolves from kind (`BP`) or the
-   * name recorded at tool_call time (`HP`).
+   * opencode emits the tool_call while args are still streaming: the part is created with
+   * `state:{status:'pending',input:{}…
    */
   protected override buildToolUseUpdate(event: ToolCallUpdateEvent): AgentEvent | null {
     const raw = event.rawInput;
@@ -153,37 +133,13 @@ export class OpencodeAcpTranslator extends BaseAcpTranslator {
     requestId: number | string,
     params: RequestPermissionParams,
   ): AcpTranslatorEvent[] {
-    // opencode always sends a toolCall (permission.ts:62-70 — built via
-    // permissionToolCall) and has no question elicitation; absent toolCall
-    // is treated as unsupported and left to the runner's reject fallback.
-    if (!params.toolCall) {
-      getLogger().info(
-        `[opencode-acp-translator] permission request without toolCall, leaving to runner fallback (requestId=${requestId})`,
-      );
-      return [];
-    }
-
-    const rawInput: unknown = params.toolCall.rawInput;
-    const view: ApprovalView = {
-      requestId,
-      kind: 'command',
-      command: params.toolCall.title ?? undefined,
-      reason: rawInput ? truncateWithEllipsis(acpStringify(rawInput), 200) : undefined,
-      // 从服务端 options kind 派生——带 allow_always（或 approve_always）
-      // 才提供「本会话总是允许」（acceptForSession）。
-      availableDecisions: deriveAcpAvailableDecisions(params.options ?? []),
-    };
-
-    return this.approvalRequestedEvents(requestId, params.sessionId, view);
+    // opencode 的 command 取 title，reason 取 rawInput 原文（与 codebuddy/qoder 不同）。
+    return this.handleRawInputPermission(requestId, params, { titleCommand: true });
   }
 
   /**
-   * AskUserQuestion form (initialize declared `elicitation.form`). opencode
-   * uses the standard schema: enum values in `oneOf[].const` /
-   * `items.anyOf[].const`, `title` as the short header. When a description is
-   * present its first line is the full question (qoder/kimi shape); otherwise
-   * the title is the question. Unparseable forms are answered `cancel` by the
-   * runner.
+   * AskUserQuestion form (initialize declared `elicitation.form`). — When a description is present its first
+   * line is the full question (qoder/kimi shape); otherwise the title is the question.
    */
   protected override handleElicitationCreate(
     requestId: number | string,

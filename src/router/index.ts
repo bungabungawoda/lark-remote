@@ -41,15 +41,9 @@ import type { CardActionPayload, CardActionResponse } from './actions/shared.js'
 import { CONFIG_EXIT_FLUSH_BUDGET_MS } from './actions/shared.js';
 export type { CardActionPayload } from './actions/shared.js';
 
-/** Max events to read for auto-resume and /resume cards.
- * Limits events at the read stage so enforceCardBudget rarely needs to truncate.
- * Chosen to be under the 28KB card budget for typical events (~2KB each). */
+/** Max events to read for auto-resume and /resume cards. */
 
-/**
- * 可 unref 的 sleep：用于「等一件事做完，但不让进程为了等它而多活着」。
- * 与 `src/common/sleep.ts` 的差别只在 unref——退出路径上冲刷已落地时，
- * 普通 setTimeout 会把进程多钉住整个预算。
- */
+/** 可 unref 的 sleep：用于「等一件事做完，但不让进程为了等它而多活着」。 */
 function sleepUnref(ms: number): Promise<void> {
   return new Promise((resolve) => {
     const timer = setTimeout(resolve, ms);
@@ -57,16 +51,11 @@ function sleepUnref(ms: number): Promise<void> {
   });
 }
 
-/**
- * /exit、/restart 等待入站装配与已提交队列工作的上限。长 run 不该把退出
- * 无限期拖住：预算内没做完的工作随进程终止，回复与卡片冲刷仍按各自预算先行。
- */
+/** /exit、/restart 等待入站装配与已提交队列工作的上限。 */
 const EXIT_DRAIN_BUDGET_MS = 1_000;
 
 /**
- * 飞书会把极短间隔连发的多条消息合并成一条换行分隔的消息：用户侧看是两条消息，
- * 本端收到的却是 `/a\n/b`。命令执行是「一条消息一条」，首行之外的内容不会作为
- * 独立命令执行。命中时返回首行之外的原始内容（即被忽略的部分），未命中返回 null。
+ * 飞书会把极短间隔连发的多条消息合并成一条换行分隔的消息：用户侧看是两条消息，本端收到的却是 `/a\n/b`。 —
  * 绝对路径参数（如 `/cd /tmp`）与命令同处首行，不会误判。
  */
 function findMergedCommandTail(message: string): string | null {
@@ -83,55 +72,17 @@ function findMergedCommandTail(message: string): string | null {
 
 /** 人类可读字节数（B/KB/MB/GB）；/ls 列表与单文件卡共用。 */
 
-/**
- * /order 列表页大小；指令超过此数量时显示分页导航栏。
- * 实测：每行 2 个元素（div + column_set，行间 hr），20 行 + 分页栏
- * = 61 个 body 元素，触发飞书 ErrCode 11310 "element exceeds the limit"
- * （21+ 条指令时第 1 页必炸）。改为 15 行：3*15 - 1 + 2 = 46 个元素，留足余量。
- * 别名并卡后每行变 3 个元素（文本 div + 操作 column_set + hr），
- * 从 15 降为 8：3*8 - 1 + 2 = 25 个元素，仍在余量内，同时保证手机窄屏
- * 每条指令的操作控件（执行/别名/删除）不被挤压。
- */
-/**
- * /ws 列表页大小。从 15 降为 5：头部 2 + 5 行 × 3（div + column_set + hr）+
- * 底栏排序 1 + 分页栏 2 ≈ 20 个 body 元素，远低于单卡 60 元素上限（ErrCode 11310），
- * 留足余量。
- */
+/** /order 列表页大小；指令超过此数量时显示分页导航栏。 */
+/** /ws 列表页大小。 */
 
 /** /resume 列表页内全量预取（readSessionContent）的行数上限；其余行用轻量 summary 兜底。 */
-/**
- * Reader summary 占位符（trim 后匹配）。各 reader 在"无 user 消息"时返回的
- * 兜底文案不同（claude/pi `(无摘要)`、codex `(no user message)`、kimi
- * `New Session`、空串），都不是真实输入，不得渲染成行标题。
- */
-/**
- * 列表卡单行预览：压平空白、去掉反引号，再按字符截断。
- *
- * 为什么去反引号：agent 的输出里 `code` 很常见，截断点落在一对反引号中间时
- * 后半张卡片的 markdown 会被当成代码块渲染（lark_md 不闭合就不回退）。
- */
+/** Reader summary 占位符（trim 后匹配）。 */
+/** 列表卡单行预览：压平空白、去掉反引号，再按字符截断。 */
 
 /**
- * Card-action commands that must run with enqueue({ immediate: true }).
- * These bypass the serial queue and execute immediately.
- *
- * ws.use   — /ws list card "使用 <name>"
- * ws.page  — /ws list card "上一页/下一页"
- * queue.immediate — queue card "立即执行" button (§9.6)
- * queue.cancel    — queue card "撤销" button
- * queue.diagnose  — queue card "诊断" button
- *
- * §9.19: Extended to cover all control-only actions that never spawn Claude:
- * new-session — clear sessionId only
- * stop        — interrupt current run
- * ls.file     — send file only
- * ws.page     — paginate /ws list only
- * ws.remove   — delete cwd alias only
- * resume.use  — set sessionId + agent for correct reader routing
- * help.*      — read-only help commands
- * order.delete — delete order only
- * order.exec is intercepted by message-handlers.ts at the enqueue boundary
- * (resolveOrderExecForQueue → router.handle), never reaching this dispatcher.
+ * Card-action commands that must run with enqueue({ immediate: true }). — ws.use — /ws list card "使用 <name>"
+ * ws.page — /ws list card "上一页/下一页" queue.immediate — queue card "立即执行" button (§9.6) queue.cancel —
+ * queue card "撤销" button queue.diagnose — queue…
  */
 export function isImmediateAction(cmd: string): boolean {
   // help.* wildcard: any command starting with "help."
@@ -142,10 +93,7 @@ export function isImmediateAction(cmd: string): boolean {
 
 /** propagateConfigSave 返回的结构化切换结果 */
 
-/**
- * 审批卡片动作表驱动（cmd → 必填校验/bridge 调用/成功与失败 toast）。
- * 原先 7 段同构的「校验→try→bridge 调用→成功 toast→catch→失败 toast」收敛于此。
- */
+/** 审批卡片动作表驱动（cmd → 必填校验/bridge 调用/成功与失败 toast）。 */
 interface ApprovalActionSpec {
   missing: (value: CardActionPayload) => boolean;
   missingToast: string;
@@ -344,15 +292,8 @@ const IMMEDIATE_ACTION_CMDS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * 会话 / cwd / agent 变更类卡片动作（单源）。这些动作会改写 sessionStore 的
- * sessionId / cwd / defaultAgent，必须与入站装配器的 700ms 静默窗口定序：
- * 控制层（message-handlers.ts）在执行它们之前先 flush 该 user/chat 的装配窗口，保证窗口内
- * 先到的文本消息在本动作之前 commit（绑定动作前的旧状态）。否则窗口内消息会
- * 漂移到动作之后的新状态（输入「重新构建」后立即点「新会话」，
- * 消息落到新会话）。
- *
- * 文本命令（/new、/cd、/resume、/config）已由 message-handlers.ts 命令分支先 flush，
- * 不在此列——只有卡片动作绕过了该分支。
+ * 会话 / cwd / agent 变更类卡片动作（单源）。 —
+ * 否则窗口内消息会漂移到动作之后的新状态（输入「重新构建」后立即点「新会话」，消息落到新会话）。
  */
 export const SESSION_MUTATING_ACTION_CMDS: ReadonlySet<string> = new Set([
   'new-session',
@@ -363,11 +304,10 @@ export const SESSION_MUTATING_ACTION_CMDS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * 会产生压缩工作的卡片动作（单源）。这类条目占用 lane 时必须自报身份：
- * 排队卡写明「正在执行: 🗜 Compact」而不是「前面还有 0 条」，并且期间禁用
- * 「立即执行」——该按钮走 interruptCurrentRun，会连带中断正在跑的压缩
- * （Compact 占 lane 期间新消息的排队卡自相矛盾，且按钮
- * 一点就会杀掉压缩）。同时它们也不允许编辑（预览不是用户文本）。
+ * 会产生压缩工作的卡片动作（单源）。 — 这类条目占用 lane 时必须自报身份：排队卡写明「正在执行: 🗜
+ * Compact」而不是「前面还有 0 条」，并且期间禁用「立即执行」——该按钮走
+ * interruptCurrentRun，会连带中断正在跑的压缩（Compact 占 lane
+ * 期间新消息的排队卡自相矛盾，且按钮一点就会杀掉压缩）。
  */
 export const COMPACT_ACTION_CMDS: ReadonlySet<string> = new Set(['compact', 'resume.compact']);
 
@@ -493,15 +433,9 @@ export class CommandRouter {
   orderStore: OrderStore;
   exitHandler: () => void;
   pendingExit = false;
-  /**
-   * Spawns the detached replacement bridge process (same argv/config dir) and
-   * returns its pid. Injected from index.ts; /restart is unavailable without it.
-   */
+  /** Spawns the detached replacement bridge process (same argv/config dir) and returns its pid. */
   restartSpawner?: () => number;
-  /**
-   * 冲刷装配器窗口内未提交的入站 turn（/exit、/restart 干净退出前调用，
-   * 避免静默期窗口内的内容丢失）。index.ts 注入。
-   */
+  /** 冲刷装配器窗口内未提交的入站 turn（/exit、/restart 干净退出前调用，避免静默期窗口内的内容丢失）。 */
   flushInbound?: () => Promise<void>;
   idleTimeoutMs: number;
   /** Dev mode flag: --dev means the bridge was started from source (bun src/index.ts). */
@@ -522,66 +456,28 @@ export class CommandRouter {
   };
   /** /config 卡片编辑暂存区（public：测试直接读取断言，替代 as unknown as）。 */
   pendingConfig: AppConfig | null = null;
-  /**
-   * /config 后台渲染队列状态（合并窗口 + 串行 tail）。回调链不等待它：
-   * 被点击的卡由回调响应体原地替换，兄弟卡 PATCH 在这里串行合并。
-   */
+  /** /config 后台渲染队列状态（合并窗口 + 串行 tail）。 */
   configRenderState = createConfigRenderState();
   /**
-   * `/c` 打开时目录预取超预算转后台的那条 Promise（链式保留）。
-   * 卡片发送（拿到 messageId 并登记）之后才接上刷卡片：否则预取先落地时，
-   * 新卡还没登记，后台渲染会漏掉它——DSH 新增 provider 后打开 `/c` 看不到新目录。
-   *
-   * 链式而不是覆盖：正常路径上槽位在卡片发出后立刻就被消费，但在发送抛异常等
-   * 失败路径上槽位会跨命令留存，此时新的预取不得把旧的挤掉（挤掉只是少一次补刷，
-   * 但「谁被丢掉」不可预测）。
+   * `/c` 打开时目录预取超预算转后台的那条 Promise（链式保留）。 — 卡片发送（拿到 messageId
+   * 并登记）之后才接上刷卡片：否则预取先落地时，新卡还没登记，后台渲染会漏掉它——DSH 新增 provider 后打开 `/c`
+   * 看不到新目录。
    */
   pendingConfigOpenRefresh: ConfigOpenRefreshSlot | undefined;
-  /**
-   * 已见过的 /config 卡片 messageId（有界，最近的在最后）。
-   *
-   * 草稿（pendingConfig）是全局一份：/config 文本命令重开卡片时沿用同一份草稿
-   * （这是既有语义，不改）。但**视图**是每张卡一份 —— 只刷新被点击的那张，其余
-   * 卡片就停在旧视图上：用户在旧卡上看到的和点保存实际提交的是两套内容。
-   * 这里记住所有交互过的 config 卡，任何一次编辑/保存
-   * 后把草稿刷到每张卡，保证「看到的就是会保存的」。
-   */
+  /** 已见过的 /config 卡片 messageId（有界，最近的在最后）。 */
   configCardIds = new Set<string>();
   /**
-   * 排队条目身份 key 的唯一铸造计数器（order.exec 与卡片动作共用）。
-   *
-   * 一张飞书卡片可以被点击 N 次，卡片 messageId 与入队动作是 1:N；而排队
-   * 条目的身份必须与「一次入队动作」1:1（queuedTasks 的定位、queueCardMessages
-   * 的卡片更新、begin 路径的取消判据全部按这个 key 做 lookup）。复用卡片 id
-   * 会让同 key 的多条任务互相顶替：位置显示与撤销都命中最早那条兄弟，卡片更新
-   * 互相覆盖（连点 Compact 三次 → 三张排队卡都显示「第 1 位」，撤销/执行态
-   * 落到错误条目）。
-   *
-   * Date.now() 不够（两次同步调用可落在同一毫秒）；计数器与时间无关，恒唯一。
+   * 排队条目身份 key 的唯一铸造计数器（order.exec 与卡片动作共用）。 — 一张飞书卡片可以被点击 N 次，卡片
+   * messageId 与入队动作是 1:N；而排队条目的身份必须与「一次入队动作」1:1（queuedTasks
+   * 的定位、queueCardMessages 的卡片更新、begin 路径的取消判据全部按这个 key 做 lookup）。
    */
   queueTaskKeyCounter = 0;
-  /**
-   * Per-user sort preference for /ws list (memory-only, not persisted).
-   * Default 'recent' (most recently used first), can toggle to 'alpha'.
-   */
+  /** Per-user sort preference for /ws list (memory-only, not persisted). */
   wsSortPreference = new Map<string, 'recent' | 'alpha'>();
-  /**
-   * Session reader registry for multi-agent path. Resolves the right
-   * reader by `config.defaultAgent` (and per-agent override params).
-   * NOTE: `/config` card's `defaultAgent` selector does NOT use this —
-   * it uses `listRegisteredAgents()` from `router/config/index.ts` (the
-   * config-builder registry), which mirrors the agents with a config card.
-   */
+  /** Session reader registry for multi-agent path. */
   /** Session reader 注册中心（public：测试注入/读取，替代 as unknown as）。 */
   sessionReaderRegistry: SessionReaderRegistry;
-  /**
-   * 串行化 config.* 卡片回调。
-   * CardKit 2.0 input/button 回调经 `enqueueImmediate` 分发，**不进串行队列**，
-   * 多次快速点击下拉/文本框会并发读写 `pendingConfig` 并同时调
-   * `updateCardInPlace` → Feishu API 乱序到达，控件卡死在某个状态。
-   * 此 Promise chain 把所有 config.* 动作串成一个执行链，保证后到的动作
-   * 等前一个动作的卡片 patch 完成后再读 `pendingConfig`。
-   */
+  /** 串行化 config.* 卡片回调。 */
   configActionQueue: Promise<void> = Promise.resolve();
 
   constructor(opts: {
@@ -638,18 +534,12 @@ export class CommandRouter {
     };
   }
 
-  /**
-   * Resolve the active session reader for the current defaultAgent.
-   * The reader is fetched from the registry each time to reflect config changes.
-   */
+  /** Resolve the active session reader for the current defaultAgent. */
   get sessionReader(): AgentSessionReader {
     return this.sessionReaderRegistry.get(this.config.defaultAgent);
   }
 
-  /**
-   * 注入入站装配器的冲刷回调（/exit、/restart 干净退出前调用，
-   * 避免静默期窗口内未提交的 turn 丢失）。index.ts 在构造后接线。
-   */
+  /** 注入入站装配器的冲刷回调（/exit、/restart 干净退出前调用，避免静默期窗口内未提交的 turn 丢失）。 */
   setInboundFlusher(flush: () => Promise<void>): void {
     this.flushInbound = flush;
   }
@@ -660,13 +550,8 @@ export class CommandRouter {
   }
 
   /**
-   * Route a message: if it starts with /, handle as command; if it starts with !, execute as bash; otherwise forward to Claude.
-   *
-   * 命令识别前置条件（`inbound-unified-input-design.md` §5.6）：
-   * 裸前缀判定会被结构占位符命中 —— SDK 把富文本里的图片渲染成 `![image](img_v3_…)`，
-   * 首字符恰好是 `!`，整段用户消息被当 shell 命令执行（`executeBash "[image](img_v3_…"`）。
-   * 因此命令前缀只在「调用方声明纯文本 + 剥离占位符后非空且无占位符 + 首字符是 / 或 !」
-   * 三条同时成立时生效，其余一律按文本转发。
+   * Route a message: if it starts with /, handle as command; if it starts with !, execute as bash; otherwise
+   * forward to Cla…
    */
   async handle(
     message: string,
@@ -753,11 +638,7 @@ export class CommandRouter {
     return null;
   }
 
-  /**
-   * 一次别名展开：bridge 收到用户消息后、命令分发前调用。
-   * 仅 `$name` 开头的消息可能被展开；未知别名 / 非 `$` 消息原样返回。
-   * 别名来自 order 的 `alias` 字段（1 条指令 = 1 个别名），展开文本即指令文本。
-   */
+  /** 一次别名展开：bridge 收到用户消息后、命令分发前调用。 */
   expandAliasMessage(message: string): string {
     const entries = this.orderStore
       .get()
@@ -766,10 +647,7 @@ export class CommandRouter {
     return resolveAlias(message, entries) ?? message;
   }
 
-  /**
-   * Handle a CardKit card button click (§6.2).
-   * Validates payload and dispatches to the corresponding command.
-   */
+  /** Handle a CardKit card button click (§6.2). */
   async handleCardAction(
     value: CardActionPayload,
     ctx: CommandContext,
@@ -792,11 +670,9 @@ export class CommandRouter {
   }
 
   /**
-   * Help card buttons: help.<cmd> → execute /<cmd>.
-   * /exit、/restart 等命令通过 pendingExit 表达"回复送达后退出"。
-   * handle() 在 sendResult 后消费它；help.* 按钮点击走 handleCardAction，
-   * 必须同样消费，否则点击 /restart 按钮 spawn 成功后旧进程不退出，
-   * 新进程撞单例锁退出 → 重启两头落空（2026-08-01 红绿 anchor 锁定）。
+   * Help card buttons: help.<cmd> → execute /<cmd>. — handle() 在 sendResult 后消费它；help.* 按钮点击走
+   * handleCardAction，必须同样消费，否则点击 /restart 按钮 spawn 成功后旧进程不退出，新进程撞单例锁退出 →
+   * 重启两头落空（2026-08-01 红绿 anchor 锁定）。
    */
   async handleHelpAction(value: CardActionPayload, ctx: CommandContext): Promise<void> {
     const subCmd = value.cmd.slice(5); // e.g. "status", "ps", "stop"
@@ -836,11 +712,7 @@ export class CommandRouter {
     await this.bridge.sendResult({ text: `⚠️ 未知的卡片操作: ${value.cmd}` }, ctx);
   }
 
-  /**
-   * Handle approval-related card actions.
-   * Routes to the appropriate bridge method based on value.cmd.
-   * Returns a toast response for immediate user feedback.
-   */
+  /** Handle approval-related card actions. */
   /** 答案类操作的统一失败反馈：重复投递（同一 nonce 第二次点击）是已生效的
    *  中性事件，报 error 会误导（首次点击实际已成功）。 */
   answerFailureToast(msg: string): CardActionResponse {
@@ -875,10 +747,7 @@ export class CommandRouter {
     return flushConfigRender(this);
   }
 
-  /**
-   * 登记一次 `/c` 的后台目录预取：预取落地且卡片已发出后再补刷一次。
-   * 多次登记链在一起，不会互相覆盖。
-   */
+  /** 登记一次 `/c` 的后台目录预取：预取落地且卡片已发出后再补刷一次。 */
   trackConfigOpenRefresh(prefetch: Promise<unknown>, before: string): void {
     const previous = this.pendingConfigOpenRefresh;
     const current = prefetch.catch((err: unknown) => {

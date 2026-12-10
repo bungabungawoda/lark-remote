@@ -1,15 +1,4 @@
-/**
- * win32 终止器：协议停止通道 → grace 等待 → taskkill 树杀。
- *
- * 状态机：
- *   1. 进程已退出 → nothing（via='already-exited'）
- *   2. immediate  → taskkill /PID <pid> /T /F
- *   3. 优雅       → AgentStopperRegistry 查协议通道
- *      - 无通道：打日志显式跳过优雅段（不等一个不会来的退出事件）→ 直接树杀
- *      - 有通道：调用后与 exit 事件竞速等 graceMs，仍存活 → 树杀
- *
- * 依赖（spawn / 等待器 / 日志）全部构造注入，win32 语义可在任意宿主上单测。
- */
+/** win32 终止器：协议停止通道 → grace 等待 → taskkill 树杀。 */
 import type { ChildProcess, SpawnOptions } from 'node:child_process';
 import type { Terminator } from './terminator.js';
 import { AgentStopperRegistry, agentStopperRegistry } from './agent-stopper.js';
@@ -89,10 +78,7 @@ function killTree(runtime: Win32Runtime, pid: number | undefined): void {
   }
 }
 
-/**
- * 优雅停止：协议通道 → grace 等待 → 仍存活则树杀。
- * 调用前已确认进程存活且有 pid。
- */
+/** 优雅停止：协议通道 → grace 等待 → 仍存活则树杀。 */
 async function cooperativeStop(
   runtime: Win32Runtime,
   proc: ChildProcess,

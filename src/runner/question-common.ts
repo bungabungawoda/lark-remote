@@ -1,13 +1,4 @@
-/**
- * AskUserQuestion 公共工厂与映射（agent 无关）。
- *
- * 接入约定（types.ts UserQuestion 注释的落点）：
- * - 各 runner 用 makeQuestionApprovalEvent 构造标准 question 审批事件，
- *   避免四处手拼事件形状（claude/codex/kimi/pi 共用）；
- * - 用户答案经 ApprovalCoordinator 以 {问题文本: 值} 回传 runner 后，
- *   用 mapAnswersByIndex 按问题顺序展开，再做协议级编码
- *   （Codex 问题 id、Kimi q{i}、Pi 单题取值）。
- */
+/** AskUserQuestion 公共工厂与映射（agent 无关）。 */
 
 import type { ApprovalRequestedEvent, ApprovalView, UserQuestion } from './types.js';
 
@@ -16,11 +7,7 @@ interface QuestionEventOptions {
   timeoutMs?: number;
 }
 
-/**
- * 构造标准 question approval_requested 事件。
- * availableDecisions 恒为空数组：提问只能作答或跳过（decline/cancel 是
- * coordinator 的通用安全兜底），不允许 accept/decline 按钮混入提问卡。
- */
+/** 构造标准 question approval_requested 事件。 */
 export function makeQuestionApprovalEvent(
   requestId: number | string,
   questions: UserQuestion[],
@@ -46,10 +33,7 @@ export function makeQuestionApprovalEvent(
   };
 }
 
-/**
- * 按问题顺序把 coordinator 回传的 {问题文本: 值} 展开成索引对齐数组。
- * 未作答的问题对应 undefined，由各 runner 决定协议编码（跳过/空 answers）。
- */
+/** 按问题顺序把 coordinator 回传的 {问题文本: 值} 展开成索引对齐数组。 */
 export function mapAnswersByIndex(
   questions: UserQuestion[],
   answers: Record<string, string | string[]>,
@@ -58,9 +42,8 @@ export function mapAnswersByIndex(
 }
 
 /**
- * 按问题顺序把答案编码成协议载荷，键名由 keyFor 决定（各 agent 协议不同）：
- * 多选题值过滤空串后回数组（全空则整题跳过），单选题取首个字符串。
- * 未作答（undefined）与空值整题跳过，不产生空键。
+ * 按问题顺序把答案编码成协议载荷，键名由 keyFor 决定（各 agent
+ * 协议不同）：多选题值过滤空串后回数组（全空则整题跳过），单选题取首个字符串。
  */
 export function encodeAnswersByIndex(
   questions: UserQuestion[],

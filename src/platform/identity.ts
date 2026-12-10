@@ -1,16 +1,4 @@
-/**
- * pid 身份验证。
- *
- * POSIX 现状用 `ps -o command=` 读命令行，Windows 没有 ps，等价物是 CIM：
- * PowerShell `Get-CimInstance Win32_Process` 取 CommandLine。
- *
- * 纪律：
- * - 只在查询失败/身份不匹配时返回 null / false，绝不抛给调用方——调用方
- *   （killOrphan、实例锁陈旧判定）一律「只有身份匹配才动手」；
- * - win32 每次查询要拉起 PowerShell（冷启动约 1s），批量扫 pid 文件的场景
- *   （killOrphan）应按需调用，真机矩阵需实测整体耗时；
- * - platform 显式注入，win32 语义可在任意宿主上单测。
- */
+/** pid 身份验证。 */
 import path from 'node:path';
 import { getLogger } from '../logger/index.js';
 import { currentPlatform, isWin32 } from './select.js';
@@ -123,9 +111,7 @@ function parseCimIdentity(stdout: string): ProcessIdentity | null {
   return { commandLine };
 }
 
-/**
- * 查询进程身份；进程不存在或查询失败返回 null。
- */
+/** 查询进程身份；进程不存在或查询失败返回 null。 */
 export async function queryProcessIdentity(
   pid: number,
   opts?: QueryIdentityOptions,
@@ -160,9 +146,8 @@ function caseInsensitive(platform: NodeJS.Platform): boolean {
 }
 
 /**
- * 引号感知的命令行 tokenizer：双引号段不按空白拆分。CIM 的 CommandLine 里
- * "C:\Program Files\nodejs\node.exe" 这类含空格路径必须整段保留，朴素
- * split(/\s+/) 会切碎 token 导致身份假阴性。
+ * 引号感知的命令行 tokenizer：双引号段不按空白拆分。 — CIM 的 CommandLine 里"C:\Program Files\nodejs\node.exe"
+ * 这类含空格路径必须整段保留，朴素 split(/\s+/) 会切碎 token 导致身份假阴性。
  */
 export function tokenizeCommandLine(commandLine: string): string[] {
   const tokens: string[] = [];
@@ -187,14 +172,7 @@ export function tokenizeCommandLine(commandLine: string): string[] {
   return tokens;
 }
 
-/**
- * 取命令行 token 的「去掉扩展名的 basename」，用于与期望二进制名比较。
- *
- * 导出是给「自己记录进程名」的调用方（InstanceLock 写锁文件）复用同一口径：
- * 记录值与比较口径若各写一份，锁会永远判「名字不符 → 陈旧」，自造一次新的
- * half-migration。win32 上 `.cmd` 垫片（`node_modules/.bin/claude.cmd`）也靠
- * 这里的去扩展名把 `claude.cmd` 归一成 `claude`。
- */
+/** 取命令行 token 的「去掉扩展名的 basename」，用于与期望二进制名比较。 */
 export function binaryName(token: string, platform: NodeJS.Platform = currentPlatform): string {
   let text = token.trim();
   if (
@@ -259,20 +237,14 @@ function stripExtension(base: string): string {
 }
 
 /**
- * 身份判定三态。`unknown`（查询失败/进程已消失）与 `mismatch`（身份不符）必须
- * 分开：两个调用方对它们的处置**方向相反**——
- *   - killOrphan：两者都不杀（fail-closed，宁可留孤儿也不误杀无辜进程）；
- *   - InstanceLock：`unknown` 退回纯存活探测（不 clobber 无法证伪的锁），
- *     只有 `mismatch` 才判陈旧并接管。
- * 布尔接口无法同时表达这两种语义，因此这里（async + sync 两个 verdict 入口）是
- * 唯一判定源。
+ * 身份判定三态。 — `unknown`（查询失败/进程已消失）与
+ * `mismatch`（身份不符）必须分开：两个调用方对它们的处置**方向相反**——-
+ * killOrphan：两者都不杀（fail-closed，宁可留孤儿也不误杀无辜进程）；- InstanceLock：`unknown`
+ * 退回纯存活探测（不 clobber 无法证伪的锁），只有 `mismatch` 才判陈…
  */
 export type IdentityVerdict = 'match' | 'mismatch' | 'unknown';
 
-/**
- * 身份快照 → 判定。async/sync 两条取快照的路径共用这一处比较逻辑：口径若各写
- * 一份，迟早会因为「只在一个路径上收紧规则」而分裂成两种身份语义。
- */
+/** 身份快照 → 判定。 */
 function decideIdentity(
   identity: ProcessIdentity,
   opts: VerifyPidIdentityOptions,
@@ -296,15 +268,8 @@ export async function verifyPidIdentityVerdict(
 
 /**
  * 同步版判定，给无法 await 的调用方（`SpawningRunner.killOrphan`——Bridge.getRunner
- * 是同步方法，异步化会级联整个 runner 接口）。
- *
- * posix 用 `execFileSync('ps', ...)`，与 `queryProcessIdentity` 的 posix 分支是
- * 同一条命令、同一个超时；win32 **恒返回 `unknown`**——CIM 必须经 PowerShell
- * 收 stdout，没有同步形态。`unknown` 在 killOrphan 的 fail-closed 语义下就是
- * 「不杀 + 清陈旧 pid 文件」，与异步路径一致，因此不是能力缺失而是正确的降级。
- *
- * 严禁在这里退回「跳过身份校验直接 kill(pid, 0)」的旧行为：那正是本次迁移
- * 要堵的洞（pid 被系统回收给无关进程时会误杀）。
+ * 是同步方法，异步化会级联整个 runner 接口）。 — 严禁在这里退回「跳过身份校验直接 kill(pid,
+ * 0)」的旧行为：那正是本次迁移要堵的洞（pid 被系统回收给无关进程时会误杀）。
  */
 export function verifyPidIdentityVerdictSync(
   pid: number,

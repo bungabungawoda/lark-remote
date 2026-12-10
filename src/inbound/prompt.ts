@@ -1,18 +1,6 @@
 /**
  * prompt 组装（结构化 `<attachments>` 标签块，设计依据见
  * `docs/zh/architecture/inbound-unified-input-design.md`）。
- *
- * 输出形态：用户文本（按到达顺序、原样）+ 空行 + 附件块。
- *
- *   <用户文本，原样>
- *
- *   <attachments>
- *     <file path="/abs/x.png" kind="image"/>
- *     <file path="/abs/a.mp4" kind="video" duration="80.9s" name="a.mp4"/>
- *   </attachments>
- *
- * 约定：无附件时 prompt 就是纯文本（与旧行为兼容，缩小回归面）；**绝不输出 file_key**
- * （对 agent 无意义，且是敏感凭据）。
  */
 
 import type { InboundTurn } from './turn.js';

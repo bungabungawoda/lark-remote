@@ -1,9 +1,4 @@
-/**
- * DSH 服务端目录探测（/config 卡片动态清单用）。
- *
- * 接口只声明卡片预取需要的三个 RPC 方法；具体传输客户端的构造（含 token
- * 解析路径）收在本模块——router 只依赖接口，不持有 DshClient。
- */
+/** DSH 服务端目录探测（/config 卡片动态清单用）。 */
 import type {
   DshModelCatalogValue,
   DshPermissionCatalogValue,

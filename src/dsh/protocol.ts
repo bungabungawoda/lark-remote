@@ -1,9 +1,4 @@
-/**
- * DSH 远程调用的线格式助手（中立层，runner 与 session 共用）。
- *
- * 这两个函数原先住在 `runner/dsh/client.ts`，于是 session/dsh 为了拼一个
- * `args` 信封要 import 上层 runner —— 与 AgentSessionReader 同一类反向依赖。
- */
+/** DSH 远程调用的线格式助手（中立层，runner 与 session 共用）。 */
 
 /** Extract the `token` query parameter from a pasted `dsh web` URL. */
 export function extractDshToken(raw: string | undefined): string {
@@ -24,14 +19,7 @@ export function extractDshToken(raw: string | undefined): string {
   }
 }
 
-/**
- * Remote methods take named parameters. Most session methods call their single
- * argument `request`; `session/list` reserves `_request`; catalog methods take
- * no arguments. `commands/execute`, `$events/result`, and `goals/get` receive
- * wire-shaped payloads (for example `agentId`, `clientId`/`eventId`/`outcome`),
- * so those payloads pass through unchanged.
- * The gateway rejects any other `args` shape.
- */
+/** Remote methods take named parameters. */
 const DSH_ARGS_KEY: Record<string, string | null | true> = {
   'session/list': '_request',
   'session/create': 'request',

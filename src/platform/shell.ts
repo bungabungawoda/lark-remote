@@ -33,10 +33,7 @@ const MISSING_GIT_BASH_MESSAGE =
 
 export interface ShellBackend {
   readonly kind: ShellKind;
-  /**
-   * 执行 command。`options` 透传给底层 spawn（如 stdio/detached）；
-   * win32 会强制附加 `windowsHide: true`，调用方无法覆盖。
-   */
+  /** 执行 command。 */
   spawn(command: string, opts: { cwd: string; options?: SpawnOptions }): ChildProcess;
   /**
    * 执行一段 **argv**（不是 shell 字符串）。ACP 的 terminal/create 这类协议
@@ -106,9 +103,8 @@ export function createWin32ShellBackend(deps: ShellBackendDeps = {}): ShellBacke
   const kind = deps.kind ?? 'bash';
 
   /**
-   * argv 路径与「`!` 用哪个 shell」无关：ACP 的 terminal/create 要的是 bash
-   * 本身，因此三种后端的 spawnArgv 共用同一套语义（shell 名 → Git Bash，
-   * 其余按 PATH/PATHEXT 透传）。
+   * argv 路径与「`!` 用哪个 shell」无关：ACP 的 terminal/create 要的是 bash 本身，因此三种后端的 spawnArgv
+   * 共用同一套语义（shell 名 → Git Bash，其余按 PATH/PATHE…
    */
   const spawnArgv: ShellBackend['spawnArgv'] = (file, args, opts = {}) => {
     const spawnOpts = { cwd: opts.cwd, ...opts.options, windowsHide: true };

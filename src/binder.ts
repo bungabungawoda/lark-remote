@@ -4,21 +4,7 @@ import { getLogger } from './logger/index.js';
 /** 入站私聊消息的绑定/授权判定结果。 */
 type BindDecision = { kind: 'owner' } | { kind: 'rejected' } | { kind: 'bind_success' };
 
-/**
- * Owner 绑定器：首次私聊发送任意消息完成"认领"，此后仅该 userId 可用。
- *
- * 设计依据：lark-remote 进程持有用户本机完整权限，唯一合法主体是 owner 本人。
- * 飞书自建应用的私聊入口本身就是 owner 掌控的（应用只有 owner 能看到/使用，
- * 分享出去属于 owner 的主动行为），因此首次消息即绑定，不再要求输入 PIN。
- * 本类复用已有 startup-contact.json，不新增配置字段。
- *
- * 状态机：
- * - 未绑定：第一条私聊消息（任意内容）即完成绑定 -> 写入 startup-contact.json。
- * - 已绑定：仅 userId === bound.userId 的消息放行；其余静默丢弃（计数 + debug）。
- *
- * cardAction 同样校验 operator.openId（飞书 SDK 字段，值即 userId）=== bound.userId；
- * 未绑定也视为非 owner。
- */
+/** Owner 绑定器：首次私聊发送任意消息完成"认领"，此后仅该 userId 可用。 */
 export class OwnerBinder {
   private rejectedTotal = 0;
 
@@ -45,10 +31,8 @@ export class OwnerBinder {
   }
 
   /**
-   * 对入站私聊消息做绑定/授权判定，含副作用：
-   * - `owner`：放行，调用方继续正常处理
-   * - `rejected`：已绑定但非 owner，静默丢弃（计数 + debug）
-   * - `bind_success`：未绑定收到首条消息，写入绑定（任意消息均可）
+   * 对入站私聊消息做绑定/授权判定，含副作用：- `owner`：放行，调用方继续正常处理- `rejected`：已绑定但非
+   * owner，静默丢弃（计数 + debug）- `bind_success`：未绑定收到首条消息，写入绑定（任意消…
    */
   authorize(userId: string, chatId: string): BindDecision {
     const bound = this.store.getContact();
@@ -83,10 +67,7 @@ export class OwnerBinder {
   }
 }
 
-/**
- * 控制台绑定引导文案（首次未绑定时输出到 stderr；守护模式下被 watchdog
- * 重定向到 daemon 日志）。绑定后此文案不再出现。
- */
+/** 控制台绑定引导文案（首次未绑定时输出到 stderr；守护模式下被 watchdog 重定向到 daemon 日志）。 */
 export function formatBindGuidance(): string {
   return [
     '',

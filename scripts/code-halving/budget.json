@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "measuredAt": "2026-12-05",
+  "baseCommit": "af6ed139",
+  "metric": "newline count (wc -l) of src/**/*.ts excluding *.test.ts",
+  "tolerance": 0,
+  "targetTotal": 60000,
+  "baseline": {
+    "total": 67810,
+    "modules": {
+      "bridge": 7027,
+      "card": 6815,
+      "common": 749,
+      "config": 6254,
+      "connector": 1107,
+      "dsh": 593,
+      "inbound": 812,
+      "logger": 204,
+      "order": 207,
+      "persistence": 146,
+      "platform": 1697,
+      "root": 2978,
+      "router": 8714,
+      "runner": 21248,
+      "session": 8349,
+      "update": 414,
+      "wiring": 350,
+      "workspace": 146
+    }
+  },
+  "phases": {
+    "P0": 67810,
+    "P1": 66012,
+    "P2": 65032,
+    "P3": 60000,
+    "P4": 60000,
+    "P5": 60000,
+    "P6": 60000
+  }
+}

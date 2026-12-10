@@ -1,14 +1,4 @@
-/**
- * Structured tool rendering for collapsible panels.
- *
- * Adapted to lark-remote's `ToolEntry` type (which uses `status: 'running' | 'ok' | 'error'`
- * and stores `input` as an already-stringified value in some paths).
- *
- * Why this exists: the old renderer dumped `JSON.stringify(input, null, 2)`
- * which is verbose and buries the useful signal (command, file path, pattern)
- * under formatting noise. `toolHeaderText` produces a compact one-liner header
- * like `✅ **Bash** — pwd` so collapsed panels stay informative.
- */
+/** Structured tool rendering for collapsible panels. */
 
 import type { ToolEntry } from './run-state.js';
 import { truncate } from '../common/truncate.js';
@@ -21,31 +11,18 @@ import {
 import { truncateMiddleToDisplayWidth } from '../common/text-width.js';
 
 /**
- * 面板标题的显示宽度上限（半角单位，CJK/emoji 记 2）。
- *
- * 手机（~390px 内容宽）上折叠面板的标题只有**一行**可用：减去图标与内边距约
- * 320px，按 ~7.5px/半角算 ≈ 42 个半角宽度（iPhone SE 更窄，超出时按 `·`/空格
- * 折行仍可读，但不能整段换行）。超过就折行，断点常常落在 URL 或命令
- * 中间。完整参数在展开后的正文里，标题只负责"哪个工具、
- * 动了什么"，并带上 `HH:mm` 时间戳（一起计入预算）。
+ * 面板标题的显示宽度上限（半角单位，CJK/emoji 记 2）。 — 手机（~390px
+ * 内容宽）上折叠面板的标题只有**一行**可用：减去图标与内边距约 320px，按 ~7.5px/半角算 ≈ 42 个半角宽度（iPhone
+ * SE 更窄，超出时按 `·`/空格折行仍可读，但不能整段换行）。
  */
 export const HEADER_DISPLAY_MAX = 42;
 const BODY_FIELD_MAX = 600;
 const OUTPUT_MAX = 1200;
-/**
- * Cumulative cap on a tool's full body markdown (input + output + code fences
- * + headers). Even with per-field caps, pathological tools (many input fields
- * + maxed-out output) can stack to multi-KB bodies which, multiplied across
- * panels, push the card past Feishu's per-element size limit. This is the last
- * belt across the whole rendered body string.
- */
+/** Cumulative cap on a tool's full body markdown (input + output + code fences + headers). */
 const BODY_TOTAL_MAX = 2500;
 
 /**
- * One-line header for a tool call:
- *   `⏳ **Bash** — pwd`
- *   `✅ **Read** — /repo/a.ts`
- *   `❌ **Grep** — pattern in path`
+ * One-line header for a tool call: `⏳ **Bash** — pwd` `✅ **Read** — /repo/a.ts` `❌ **Grep** — pattern in path`
  */
 export function toolHeaderText(tool: ToolEntry, suffix = ''): string {
   const icon = tool.status === 'ok' ? '✅' : tool.status === 'error' ? '❌' : '⏳';
@@ -75,14 +52,7 @@ export function toolHeaderText(tool: ToolEntry, suffix = ''): string {
   return truncateMiddleToDisplayWidth(`${title}${suffix}`, HEADER_DISPLAY_MAX);
 }
 
-/**
- * Structured body markdown for a tool call. Renders input fields by tool name
- * (Bash → command, Read/Edit/Write → file_path, etc.) and output in a code
- * block. An explicit `toolHint` (declared by the runner, 信息保真) selects
- * the same rendering by family instead of name. There is no raw-JSON fallback
- * for unknown tools: `default` returns '' and unknown tools only surface their
- * args through the panel header's `summarizeInput` fallback.
- */
+/** Structured body markdown for a tool call. */
 export function toolBodyMd(tool: ToolEntry, opts: { outputMax?: number } = {}): string {
   const parts: string[] = [];
   const inputMd = renderInput(tool);
@@ -109,9 +79,8 @@ export function toolBodyMd(tool: ToolEntry, opts: { outputMax?: number } = {}): 
 // --- Named render bodies (shared by tool-name cases and toolHint branches) ---
 
 /**
- * 单字段输入渲染（Bash / Glob / ls 共用）：三块归一化结构完全相同的实现合并为
- * 一处，差异（取值 key、标签、是否按 BODY_FIELD_MAX 截断、是否用代码块围栏）
- * 由 FieldInputSpec 数据表达，逐字保持原有文案与 truncate 口径。
+ * 单字段输入渲染（Bash / Glob / ls 共用）：三块归一化结构完全相同的实现合并为一处，差异（取值
+ * key、标签、是否按 BODY_FIELD_MAX 截断、是否用代码块围栏）由 FieldInputSpec 数据表达，逐字保持…
  */
 interface FieldInputSpec {
   key: string;

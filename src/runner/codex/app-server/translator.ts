@@ -1,12 +1,4 @@
-/**
- * CodexAppServerTranslator: translates protocol notifications and server
- * requests into AgentEvents.
- *
- * The translator is stateful per turn — it tracks the current turn's state,
- * accumulates deltas, and synthesizes the final ResultEvent when the turn
- * completes. Method names and parameter shapes follow the real Codex
- * app-server v2 protocol (see protocol-types.ts).
- */
+/** CodexAppServerTranslator: translates protocol notifications and server requests into AgentEvents. */
 
 import type {
   AgentEvent,
@@ -25,6 +17,13 @@ import type {
 } from '../../types.js';
 import { makeQuestionApprovalEvent } from '../../question-common.js';
 import { renderPlanMarkdown } from '../../common/acp/base-translator.js';
+
+/** 累积 wire delta 到 item 存储，返回拼接后的全文（tool output / plan 共用）。 */
+function accumulateDelta(store: Map<string, string>, itemId: string, delta: string): string {
+  const next = (store.get(itemId) ?? '') + delta;
+  store.set(itemId, next);
+  return next;
+}
 import {
   NotificationMethod,
   ServerRequestMethod,
@@ -100,11 +99,7 @@ function isContextWindowSentinel(usage: UsageBreakdown): boolean {
 const CONTEXT_WINDOW_EXCEEDED_MESSAGE =
   '上下文窗口已满，本轮未执行（codex: context_window_exceeded）。请先压缩该会话或新建会话后重试。';
 
-/**
- * codex 的上下文窗口错误。`codexErrorInfo` 在 v2 wire 里是 internally tagged
- * enum（`{type:'contextWindowExceeded'}`），也兼容旧版直接给字符串的形态；
- * 老数据只有 message 时按 codex 原文兜底识别。
- */
+/** codex 的上下文窗口错误。 */
 function isContextWindowExceededError(error: {
   message?: string;
   codexErrorInfo?: unknown;
@@ -126,10 +121,7 @@ function codexErrorInfoTag(info: unknown): string | undefined {
   return undefined;
 }
 
-/**
- * 终态错误文案：窗口打满给出可操作的中文提示，其余错误保持上游原文。
- * 不改 subtype —— 该错误仍是 error 终态，普通 run 卡仍保留 Compact 入口。
- */
+/** 终态错误文案：窗口打满给出可操作的中文提示，其余错误保持上游原文。 */
 function turnErrorMessage(
   error: { message?: string; codexErrorInfo?: unknown } | null | undefined,
 ): string | undefined {
@@ -526,9 +518,8 @@ export class CodexAppServerTranslator {
   /** agentMessage item ids whose protocol phase is `final_answer`. */
   private finalTextItems = new Set<string>();
   /**
-   * Reasoning content per item id: paragraphs keyed by `contentIndex`
-   * (textDelta) plus the summary stream (summaryTextDelta). Each reasoning
-   * item is isolated so interleaved items keep their own chronology.
+   * Reasoning content per item id: paragraphs keyed by `contentIndex` (textDelta) plus the summary stream
+   * (summaryTextDelta…
    */
   private reasoningByItem = new Map<string, { content: Map<number, string>; summary: string }>();
   /** Full command output per item id (item-scoped snapshot). */
@@ -556,16 +547,11 @@ export class CodexAppServerTranslator {
     totalTokens?: number;
     contextLimit?: number;
   } = { inputTokens: 0, outputTokens: 0 };
-  /**
-   * 上一条被接受的采样（last + 会话累计 total）。codex 在 turn/压缩边界会把
-   * 同一份用量重发一次，靠它识别并跳过。
-   */
+  /** 上一条被接受的采样（last + 会话累计 total）。 */
   private lastSampling?: { last: UsageBreakdown; total: UsageBreakdown };
   private operationKind: 'exec' | 'compact' = 'exec';
 
-  /**
-   * Handle a notification from the server and return events.
-   */
+  /** Handle a notification from the server and return events. */
   handleNotification(method: string, params: unknown): TranslatorEvent[] {
     switch (method) {
       case NotificationMethod.TURN_STARTED:
@@ -613,9 +599,7 @@ export class CodexAppServerTranslator {
     }
   }
 
-  /**
-   * Handle a server request (incoming JSON-RPC request from server, e.g. approval).
-   */
+  /** Handle a server request (incoming JSON-RPC request from server, e.g. approval). */
   handleServerRequest(id: number | string, method: string, params: unknown): TranslatorEvent[] {
     if (UNSUPPORTED_SERVER_REQUEST_METHODS.has(method)) {
       return [];
@@ -635,12 +619,7 @@ export class CodexAppServerTranslator {
     }
   }
 
-  /**
-   * Codex AskUserQuestion：item/tool/requestUserInput → question 审批事件。
-   * 问题 id 保留在 UserQuestion.id（回编时文本 → id 映射），options 为
-   * null/空 → 自由文本题（空数组驱动卡片渲染输入框）；autoResolutionMs
-   * 透传为 per-request 超时（coordinator 优先使用）。
-   */
+  /** Codex AskUserQuestion：item/tool/requestUserInput → question 审批事件。 */
   private handleRequestUserInput(
     requestId: number | string,
     params: ToolRequestUserInputParams,
@@ -660,10 +639,7 @@ export class CodexAppServerTranslator {
     ];
   }
 
-  /**
-   * Synthesize a ResultEvent from the current turn state.
-   * Called when the turn completes.
-   */
+  /** Synthesize a ResultEvent from the current turn state. */
   handleTurnCompleted(params?: TurnCompletedNotification['params']): TranslatorEvent[] {
     const state = this.translatorState();
     const events = turnCompletedFallbackEvents(state, params);
@@ -671,9 +647,7 @@ export class CodexAppServerTranslator {
     return events;
   }
 
-  /**
-   * Get the current usage stats.
-   */
+  /** Get the current usage stats. */
   getUsage(): { inputTokens: number; outputTokens: number } {
     return {
       inputTokens: this.usage.inputTokens,
@@ -681,9 +655,7 @@ export class CodexAppServerTranslator {
     };
   }
 
-  /**
-   * Set the operation kind (exec vs compact).
-   */
+  /** Set the operation kind (exec vs compact). */
   setOperationKind(kind: 'exec' | 'compact'): void {
     this.operationKind = kind;
   }
@@ -788,9 +760,7 @@ export class CodexAppServerTranslator {
   private handleCommandOutputDelta(
     params: CommandExecutionOutputDeltaNotification['params'],
   ): TranslatorEvent[] {
-    const prev = this.toolOutputByItem.get(params.itemId) ?? '';
-    const next = prev + params.delta;
-    this.toolOutputByItem.set(params.itemId, next);
+    const next = accumulateDelta(this.toolOutputByItem, params.itemId, params.delta);
     return [
       this.turnDiffEvent(params, {
         toolOutput: next,
@@ -803,9 +773,7 @@ export class CodexAppServerTranslator {
   private handlePlanUpdated(params: PlanDeltaNotification['params']): TranslatorEvent[] {
     // 真实协议 plan/delta 是纯文本增量（EXPERIMENTAL），不能假设拼接与最终
     // plan item 一致；item/completed 会带权威 plan item（handleItemCompleted）。
-    const prev = this.planByItem.get(params.itemId) ?? '';
-    const next = prev + params.delta;
-    this.planByItem.set(params.itemId, next);
+    const next = accumulateDelta(this.planByItem, params.itemId, params.delta);
     return [
       this.turnDiffEvent(params, {
         plan: next,
@@ -864,9 +832,7 @@ export class CodexAppServerTranslator {
     return [];
   }
 
-  /**
-   * warning 通知 → notice 事件（信息保真 运行期告警不再静默丢弃）。
-   */
+  /** warning 通知 → notice 事件（信息保真 运行期告警不再静默丢弃）。 */
   private handleWarning(params: WarningNotification['params']): AgentEvent[] {
     return [
       {
@@ -878,9 +844,7 @@ export class CodexAppServerTranslator {
     ];
   }
 
-  /**
-   * model/rerouted 通知 → notice 事件（模型重路由必须用户可见）。
-   */
+  /** model/rerouted 通知 → notice 事件（模型重路由必须用户可见）。 */
   private handleModelRerouted(params: ModelReroutedNotification['params']): AgentEvent[] {
     return [
       {
@@ -893,10 +857,7 @@ export class CodexAppServerTranslator {
     ];
   }
 
-  /**
-   * turn/plan/updated 通知 → plan 事件（PlanStep[] 渲染为 markdown 清单）。
-   * status 缺省或未知一律按 pending 处理（防御 wire 枚举漂移）。
-   */
+  /** turn/plan/updated 通知 → plan 事件（PlanStep[] 渲染为 markdown 清单）。 */
   private handleTurnPlanUpdated(params: TurnPlanUpdatedNotification['params']): AgentEvent[] {
     // 图标表 + status 归一与 ACP handlePlan 共用 renderPlanMarkdown
     // （未知/缺省 status 一律按 pending，防 wire 枚举漂移）。
@@ -1132,9 +1093,8 @@ export class CodexAppServerTranslator {
   }
 
   /**
-   * 工具型 item 的 started 处理（commandExecution / webSearch / mcpToolCall /
-   * dynamicToolCall 四个分支同形）：登记「已开始」锚点 + 记录工具身份 meta，
-   * 再发一帧空的 turn_diff 把工具块按真实时序插进卡片。
+   * 工具型 item 的 started 处理（commandExecution / webSearch / mcpToolCall / dynamicToolCall
+   * 四个分支同形）：登记「已开始」锚点 + 记录工具身份 meta，再发一帧…
    */
   private beginToolItem(
     itemId: string,
@@ -1238,11 +1198,7 @@ function normalizeChangeKind(kind: FileUpdateChangeKind): 'add' | 'update' | 'de
   return 'update';
 }
 
-/**
- * Map protocol commandExecution item.status to the card tool status.
- * 真实枚举值未在协议 schema 中约束；对已知失败语义做防御性映射，
- * 未知/空值一律视为成功（与旧行为一致）。
- */
+/** Map protocol commandExecution item.status to the card tool status. */
 function commandExecutionStatusToToolStatus(status?: string | null): 'ok' | 'error' {
   if (!status) return 'ok';
   const s = status.toLowerCase();
@@ -1266,9 +1222,8 @@ function normalizeFileChanges(
 }
 
 /**
- * Normalize the real protocol decision list into canonical string keys plus
- * raw payloads for structured decisions (e.g. acceptWithExecpolicyAmendment).
- * Falls back to the legacy default when the server sends no list.
+ * Normalize the real protocol decision list into canonical string keys plus raw payloads for structured
+ * decisions (e.g. a…
  */
 function normalizeCommandDecisions(list?: CommandExecutionApprovalDecision[] | null): {
   decisions: string[];

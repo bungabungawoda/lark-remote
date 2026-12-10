@@ -1,22 +1,4 @@
-/**
- * PiRpcRunner: workspace-lifetime runner driving pi in `--mode rpc`
- * (JSON-lines protocol over stdio).
- *
- * Flow per run: acquire persistent connection → resolve session id (via
- * `get_state`, or the spawn-bound `--session-id`) → synthetic init → send
- * `prompt` (fire-and-ack) → consume pi events until `agent_settled` → result.
- *
- * Compact flow: acquire → `compact` command → consume `compaction_*` events →
- * result from the compact response (completion signal).
- *
- * Structurally aligned with KimiAcpRunner / OpencodeAcpRunner via the shared
- * ConnectionBasedRunner base (notification queue, forceFinish/stopRequested,
- * turn idle watchdog, connection-lost retry). Differences:
- *   - pi binds the session at spawn via `--session-id` (no RPC resume-by-id);
- *     the PiRpcConnectionManager respawns when the requested session changes.
- *   - pi，极简风格，没有 Ask User question。
- *   - `prompt` ack ≠ turn completion; the turn ends on `agent_settled`.
- */
+/** PiRpcRunner: workspace-lifetime runner driving pi in `--mode rpc` (JSON-lines protocol over stdio). */
 
 import type { AgentSessionReader } from '../../../session-contract.js';
 import type { AgentEvent, AgentStatusInfo, SpawnOptions } from '../../types.js';
@@ -199,10 +181,7 @@ export class PiRpcRunner extends ConnectionBasedRunner<PiRpcClient, PiRpcTransla
     this.promptSettled = true;
   }
 
-  /**
-   * Compact the current session. The `compact` command returns a response at
-   * completion (the completion signal); `compaction_*` events stream meanwhile.
-   */
+  /** Compact the current session. */
   async *runCompact(_message: string, opts: SpawnOptions): AsyncGenerator<AgentEvent> {
     yield* this.executeTurn(opts, async () => {
       if (!opts.sessionId) {

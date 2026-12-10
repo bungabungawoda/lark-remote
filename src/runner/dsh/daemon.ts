@@ -1,15 +1,4 @@
-/**
- * Global DSH Web Host lifecycle.
- *
- * One machine runs one DSH per `DSH_HOME`. lark-remote reuses an existing
- * process, or starts `dsh web` detached when none is running. The child is
- * deliberately independent: lark-remote exiting must not stop the shared DSH.
- *
- * Authentication is separate. DSH's `/api` and `/api/remote.mux` require a
- * signed browser cookie; lark-remote mints a v1 cookie from the durable
- * `client-connection/browser-session` secret in `$DSH_HOME/.credentials.yaml`,
- * so a DSH restart never needs a copied launch token.
- */
+/** Global DSH Web Host lifecycle. */
 
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
@@ -70,11 +59,8 @@ export function isLoopbackHttpUrl(value: string): boolean {
 }
 
 /**
- * Build `dsh web` arguments for one managed base URL.
- *
- * `--host` takes one concrete IP literal, so `localhost` becomes 127.0.0.1.
- * The port is always explicit: a managed DSH must be reachable at the address
- * lark-remote probes, and `--port 0` would make rediscovery impossible.
+ * Build `dsh web` arguments for one managed base URL. — The port is always explicit: a managed DSH must be
+ * reachable at the address lark-remote probes, and `--port 0` would make rediscovery impossible.
  */
 export function dshDaemonArgs(baseUrl: string): string[] {
   const url = new URL(baseUrl);
@@ -83,10 +69,7 @@ export function dshDaemonArgs(baseUrl: string): string[] {
   return ['web', '--host', host, '--port', url.port || '3080', '--no-open'];
 }
 
-/**
- * One process-wide DSH resolver shared by the DSH runner and startup warmup.
- * Concurrent callers share one in-flight start.
- */
+/** One process-wide DSH resolver shared by the DSH runner and startup warmup. */
 export class DshDaemon {
   private inFlight: Promise<string> | undefined;
 
@@ -112,11 +95,8 @@ export class DshDaemon {
   }
 
   /**
-   * Return a reachable DSH base URL, starting it when needed.
-   *
-   * A successful probe always wins. Only a genuinely unreachable loopback
-   * address is started, so a DSH already running on the configured port is
-   * never duplicated.
+   * Return a reachable DSH base URL, starting it when needed. — Only a genuinely unreachable loopback address
+   * is started, so a DSH already running on the configured port is never duplicated.
    */
   async ensure(): Promise<string> {
     const baseUrl = this.baseUrl();
@@ -252,14 +232,8 @@ export class DshDaemon {
   }
 
   /**
-   * Probe the API prefix, not `/`: a listening server whose plugin tree has
-   * not mounted yet answers 404 there, while a ready DSH answers 401 before
-   * dispatch. Any other status still proves the listener is alive.
-   *
-   * This is process/HTTP liveness only. DSH 0.2.2 can answer `/api/` while
-   * `sessionController` is still finishing its async `Service.init`; the
-   * runner's `waitForSessionService()` is the business-level gate after
-   * `ensure()`.
+   * Probe the API prefix, not `/`: a listening server whose plugin tree has not mounted yet answers 404 there,
+   * while a read…
    */
   protected async probe(baseUrl: string): Promise<boolean> {
     try {
@@ -274,10 +248,7 @@ export class DshDaemon {
     }
   }
 
-  /**
-   * Start one detached DSH. stdout is discarded because it carries the
-   * tokenized startup URL; stderr goes to a 0600 log for failure diagnosis.
-   */
+  /** Start one detached DSH. */
   protected spawnDaemon(baseUrl: string): SpawnedDaemon {
     const home = this.home();
     const log = this.logFile();

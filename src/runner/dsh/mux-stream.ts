@@ -54,10 +54,7 @@ const SOCKET_ERROR_DETAIL_EXTRACTORS: ReadonlyArray<(e: SocketErrorLike) => stri
 
 const FRAME_QUEUE_HIGH_WATER_MARK = 1024;
 
-/**
- * onerror 的事件对象在 ws 实现之间形态不一（{message} / {error} / {type}）。
- * 尽力取出可读描述；取不到就不追加，别拿 '[object Object]' 充数。
- */
+/** onerror 的事件对象在 ws 实现之间形态不一（{message} / {error} / {type}）。 */
 function describeSocketError(event: unknown): string | undefined {
   if (!event || typeof event !== 'object') return undefined;
   const e = event as SocketErrorLike;

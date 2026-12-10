@@ -1,15 +1,4 @@
-/**
- * PiRpcClient: JSON-lines client for pi's `--mode rpc` protocol.
- *
- * Reuses the shared JsonlRpcTransport (spawn + line read/write + graceful
- * close) but speaks pi's own framing — commands `{type,id,...}` on stdin,
- * responses `{id,type:"response",command,success,...}` and bare events on
- * stdout — rather than JSON-RPC. There is no initialize handshake: the server
- * starts streaming events immediately after spawn.
- *
- * Response correlation is by command id; every non-response line is forwarded
- * as an event to the active hooks (the runner's translator).
- */
+/** PiRpcClient: JSON-lines client for pi's `--mode rpc` protocol. */
 
 import type { JsonlRpcTransport } from '../../common/jsonrpc/transport.js';
 import {
@@ -19,9 +8,7 @@ import {
 } from '../../common/jsonrpc/client.js';
 import type { PiRpcCommand, PiRpcEvent, PiRpcResponse } from './protocol-types.js';
 
-/** Per-run hooks set by the runner. Accepts a superset so the base class's
- *  respawnAfterConnectionLost({onNotification,onServerRequest,onClose})
- *  detach call stays type-compatible. */
+/** Per-run hooks set by the runner. */
 interface PiRpcClientHooks {
   onEvent?(evt: PiRpcEvent): void;
   onClose?(): void;
@@ -96,10 +83,7 @@ export class PiRpcClient {
     this._ready = true;
   }
 
-  /**
-   * Send a command and await its response (correlated by id).
-   * `timeoutMs` overrides the default (defaults to requestTimeoutMs).
-   */
+  /** Send a command and await its response (correlated by id). */
   async request(command: PiRpcCommand, timeoutMs?: number): Promise<PiRpcResponse> {
     if (this._disposed || this.transport.closed) {
       throw new ConnectionLostError('pi rpc client is disposed/closed');

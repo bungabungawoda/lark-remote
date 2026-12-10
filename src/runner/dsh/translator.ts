@@ -1,28 +1,4 @@
-/**
- * DshTranslator — maps DSH SessionEvents to AgentEvents.
- *
- * Per-turn stateful: accumulates usage from assistant/message.usage records and
- * converts assistant/chunk deltas to assistant text/thinking events.
- *
- * Mapping (task spec + DSH SessionEventMap):
- *   assistant/chunk {chunk:{type:'text-delta',text}}     → assistant text (incremental)
- *   assistant/chunk {chunk:{type:'reasoning-delta',text}} → assistant thinking (incremental)
- *   assistant/message {usage?}                            → records usage (no event)
- *   turn/end {reason.kind}                                → result:
- *       completed → success; aborted/interrupted → interrupted;
- *       blocked/error/max-tokens → error (errorMessage carries the reason)
- *
- * Token accounting (ccusage 口径): DSH emits ONE usage per model
- * call (per step) — a tool-looping turn has several `assistant/message` events.
- * The result event therefore carries **the sum of the turn's samplings**, not the
- * last one (codex `token_count` has the same shape). `lastUsage` is kept only as
- * the message/stream watermark and as a fallback when no durable message usage
- * was persisted (e.g. an interrupted attempt).
- *
- * DSH TokenUsage: {inputTokens, outputTokens, cacheReadTokens?, cacheWriteTokens?}
- *   → ResultEvent.usage: input_tokens/output_tokens/cache_read_tokens/
- *     cache_creation_tokens (cacheWrite = cache creation) + total_tokens sum.
- */
+/** DshTranslator — maps DSH SessionEvents to AgentEvents. */
 
 import type { AgentEvent, ResultEvent } from '../types.js';
 import type {
@@ -40,11 +16,7 @@ interface UsageTotals {
   cacheWrite: number;
 }
 
-/**
- * 每个 DshTranslator 实例持有的一份可变 turn 状态。
- * 事件 handler 都是模块级命名函数、显式接收 state：决策点不堆在类方法里，
- * 也不存在 `this` 绑定丢失的风险。
- */
+/** 每个 DshTranslator 实例持有的一份可变 turn 状态。 */
 interface TurnState {
   /** 本 turn 累计用量：DSH 每次模型调用（step）一条 usage，工具往返 = 多条。 */
   turnUsage: UsageTotals;
@@ -56,13 +28,7 @@ interface TurnState {
   hasStreamUsage: boolean;
   /** 当前 attempt 的 id（start 帧携带，chunk 帧也带；断开重连重放时不变）。 */
   attemptId: string;
-  /**
-   * 本 turn 末条 durable assistant 消息的正文（**完整**、未截断）。
-   *
-   * live chunk 是逐 delta 拼接、会被状态层的 MAX_TEXT_CHARS 窗口截断；
-   * durable `assistant/message` 一次就到齐全文。收 turn 时把它挂在 result 上，
-   * 卡片才能渲染完整回答。
-   */
+  /** 本 turn 末条 durable assistant 消息的正文（**完整**、未截断）。 */
   lastMessageText?: string;
 }
 
@@ -77,11 +43,7 @@ function newTurnState(): TurnState {
 
 // --- 模块级状态操作原语 ---
 
-/**
- * Record durable per-step usage — the accumulation source. assistant/message
- * carries exactly one usage per model call and is seq-deduped by the client,
- * so summing it gives the turn total without double counting.
- */
+/** Record durable per-step usage — the accumulation source. */
 function recordMessageUsage(state: TurnState, usage: DshTokenUsage): void {
   state.turnUsage.input += usage.inputTokens ?? 0;
   state.turnUsage.output += usage.outputTokens ?? 0;
@@ -92,9 +54,8 @@ function recordMessageUsage(state: TurnState, usage: DshTokenUsage): void {
 }
 
 /**
- * Record a live usage chunk. Never summed: the same step also arrives as a
- * durable assistant/message.usage, so summing both would double count. It only
- * refreshes the watermark and covers a turn whose messages never persisted.
+ * Record a live usage chunk. — Never summed: the same step also arrives as a durable assistant/message.usage,
+ * so summing both would double count.
  */
 function recordStreamUsage(state: TurnState, usage: DshTokenUsage): void {
   state.lastUsage = usage;
@@ -302,10 +263,8 @@ export class DshTranslator {
 }
 
 /**
- * Parse a `tool/call.arguments` payload (a JSON string on the wire) into the
- * object shape the card renderer consumes. Non-JSON arguments (a truncated or
- * provider-mangled payload) are kept verbatim so the header can still show
- * something instead of silently rendering an empty summary.
+ * Parse a `tool/call.arguments` payload (a JSON string on the wire) into the object shape the card renderer
+ * consumes.
  */
 function parseToolArguments(raw: unknown): unknown {
   if (typeof raw !== 'string') return raw ?? {};
@@ -318,13 +277,7 @@ function parseToolArguments(raw: unknown): unknown {
   }
 }
 
-/**
- * 取 `assistant/message.message.content` 里的正文（type==='text' 的块）。
- *
- * 只收 text 块：reasoning 走独立面板（且另有 4000 字符窗口），tool-call 由
- * `tool/call` 事件承载。块之间直接拼接、不插分隔符——同一条消息里的多个 text
- * 块本来就是一段连续回答。
- */
+/** 取 `assistant/message.message.content` 里的正文（type==='text' 的块）。 */
 function messageText(message: unknown): string {
   const content = (message as { content?: unknown } | undefined)?.content;
   if (!Array.isArray(content)) return '';
@@ -337,13 +290,7 @@ function messageText(message: unknown): string {
   return parts.join('');
 }
 
-/**
- * Flatten a `tool/result.message.content` block list into display text.
- *
- * DSH content is a block array (`{type:'text',text}` / `{type:'image',...}`),
- * the same shape the LLM sees. Images collapse to a marker: the card cannot
- * render them and the raw base64 would blow the byte budget.
- */
+/** Flatten a `tool/result.message.content` block list into display text. */
 function toolResultText(content: unknown, error?: unknown): string {
   const err = error as { message?: unknown } | undefined;
   const errorHint = typeof err?.message === 'string' ? err.message : '';

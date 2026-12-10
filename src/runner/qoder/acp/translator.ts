@@ -1,38 +1,14 @@
 /**
- * QoderAcpTranslator: translates Qoder ACP session/update notifications,
- * session/request_permission server requests and elicitation/create forms into
- * AgentEvents.
- *
- * Extends BaseAcpTranslator (shared envelope dispatch, prompt-response
- * stopReason mapping, tool_call normalization, usage occupancy). Content
- * channel: agent_message_chunk / agent_thought_chunk 的 `content.text` 是增量
- * delta，走基类默认直通。
- *
- * qoder ACP 的 wire 细节（thinking 块身份、tool content 语义、usage_update
- * 形状）尚未真机验证（2026-11-07 后端对新会话故障，验证被阻塞），因此全部按
- * 保守口径处理：
- * - tool content 不当 args（同 codebuddy 的防污染理由，基类兜底用 rawInput）；
- * - thinking 块身份只用 wire 自带的 messageId；
- * - tool_result 取对象 `.text` / 字符串透传（codebuddy 同款兜底）。
- * 真机验证后如出现 codebuddy 式 `_meta` 标记，再按实测形状补提取。
- *
- * AskUserQuestion 走 elicitation form（initialize 声明 `elicitation.form` 后
- * Qoder 才保留工具）：字段 `title = header || question`，完整题干与选项描述
- * 合并在 `description`（首个换行前是题干），选项在 `oneOf` / `items.anyOf`
- * 的 `const` 里。
+ * QoderAcpTranslator: translates Qoder ACP session/update notifications, session/request_permission server
+ * requests and e…
  */
 
-import type { ApprovalView } from '../../types.js';
 import type {
   ElicitationCreateParams,
   RequestPermissionParams,
   ToolCallUpdateEvent,
 } from '../../common/acp/protocol-types.js';
-import { deriveAcpAvailableDecisions } from '../../common/acp/acp-approval.js';
-import { getLogger } from '../../../logger/index.js';
 import {
-  approvalCommandFrom,
-  approvalReasonFrom,
   BaseAcpTranslator,
   questionFromDescription,
   textFromRawOutput,
@@ -47,23 +23,7 @@ export class QoderAcpTranslator extends BaseAcpTranslator {
     requestId: number | string,
     params: RequestPermissionParams,
   ): AcpTranslatorEvent[] {
-    if (!params.toolCall) {
-      getLogger().info(
-        `[qoder-acp-translator] permission request without toolCall, leaving to runner fallback (requestId=${requestId})`,
-      );
-      return [];
-    }
-
-    const rawInput = (params.toolCall.rawInput ?? {}) as Record<string, unknown>;
-    const view: ApprovalView = {
-      requestId,
-      kind: 'command',
-      command: approvalCommandFrom(rawInput, params.toolCall.title),
-      reason: approvalReasonFrom(rawInput),
-      availableDecisions: deriveAcpAvailableDecisions(params.options ?? []),
-    };
-
-    return this.approvalRequestedEvents(requestId, params.sessionId, view);
+    return this.handleRawInputPermission(requestId, params);
   }
 
   /**
@@ -75,12 +35,8 @@ export class QoderAcpTranslator extends BaseAcpTranslator {
   }
 
   /**
-   * Qoder elicitation form 的属性解析：字段 title 是短 header
-   * （`header || question`），完整题干在 description 第一行（后续行是
-   * `label: description` 的选项说明），因此 question 取 description 首行，
-   * header 取 title；两者相同时直接用 title。选项在 oneOf / items.anyOf 的
-   * `const`。form 只接受声明选项 → isOther=false（卡片隐藏自定义答案输入）。
-   * 公共脚手架（顺序解析 / 逐题 warn / intro 透传）在基类。
+   * Qoder elicitation form 的属性解析：字段 title 是短 header （`header || question`），完整题干在 description
+   * 第一行（后续行是 `label: description`…
    */
   protected override handleElicitationCreate(
     requestId: number | string,
@@ -94,6 +50,3 @@ export class QoderAcpTranslator extends BaseAcpTranslator {
     );
   }
 }
-
-/** 审批 command 候选链（真实命令 → 文件路径 → title，300 字截断）与 reason
- * （优先 description，否则 rawInput 序列化截断到 200）实现单源于 base-translator。 */

@@ -1,10 +1,4 @@
-/**
- * Internal ACP surface. Not user-facing.
- *
- * The bridge consumes only `getAdvertisedCommands` for slash-command whitelist
- * forwarding. Client-initiated lifecycle methods are not implemented: they need
- * an explicit product decision before they get a caller.
- */
+/** Internal ACP surface. */
 import type { AvailableCommand } from './common/acp/protocol-types.js';
 
 export interface AcpOps {

@@ -1,19 +1,4 @@
-/**
- * resolveExecutable —— 可执行文件发现。
- *
- * 职责收窄为「探测/诊断」：报告 agent 装在哪、装没装（可用性探测 probe.ts、
- * 自更新安装源检测 update/install.ts）。**执行**统一走 platform/spawn.ts 的
- * cross-spawn 包装（PATHEXT 解析 + .cmd 经 cmd.exe 受控执行），本模块不再
- * 解析 .cmd/.bat 垫片内容——垫片格式是 npm/pnpm 的上游实现细节（历史变过、
- * pnpm 生成形态不同），手写解析器等于耦合该细节。
- *
- * posix：PATH 目录顺序 + X_OK（现状语义迁移）。
- * win32：PATH 目录顺序 × PATHEXT(.exe/.cmd/.bat) 解析，.cmd 命中即报告垫片
- * 路径本身（执行时由 cross-spawn 处理），结果按 (platform, pathEnv, name) 缓存。
- *
- * 分隔符/join 全部跟随注入 platform（win32 为 `;` + path.win32.join），
- * 不读宿主 path——posix 宿主模拟 win32 的测试才保真。
- */
+/** resolveExecutable —— 可执行文件发现。 */
 import fs from 'node:fs';
 import path from 'node:path';
 import { currentPlatform, isWin32 } from './select.js';
@@ -24,18 +9,8 @@ export type { LaunchSpec } from './types.js';
 const DEFAULT_PATHEXT = ['.exe', '.bat', '.cmd'] as const;
 
 /**
- * win32 的「假 bash」：`%SystemRoot%\system32\bash.exe`（SysWOW64 同理）不是
- * Git Bash，而是 WSL 启动器（wsl.exe 的 bash 别名）。PATH 里 system32 通常
- * 排在 Git\cmd 之前，按目录顺序命中它会把整条 `!` 命令丢进 WSL 发行版执行：
- * 工作目录变成 /mnt/d/...、node 变成 WSL 里装的那个版本。实测本机 WSL node
- * 为 v12，加载 dist/index.js 的 ES2022 语法（?? / ?.）直接
- * `SyntaxError: Unexpected token '?'`，`!lark-remote -v` 因此失败。
- *
- * 因此解析 `bash` 时必须跳过它，继续在 PATH 中找真正的 Git Bash。
- *
- * 判定只看两层目录名（`<...>\system32\bash.exe`）：Git Bash 装在
- * `<Git>\bin` / `<Git>\usr\bin`，不会叫 system32；反过来把真正的 Git Bash
- * 装在名为 system32 的目录里也可以忽略。
+ * win32 的「假 bash」：`%SystemRoot%\system32\bash.exe`（SysWOW64 同理）不是 Git Bash，而是 WSL
+ * 启动器（wsl.exe 的 bash 别名）。 — 因此解析 `bash` 时必须跳过它，继续在 PATH 中找真正的 Git Bash。
  */
 const WSL_BASH_PARENT_DIRS = ['system32', 'syswow64'];
 
@@ -53,9 +28,8 @@ function isBashQuery(name: string): boolean {
 }
 
 /**
- * 缓存 TTL：probe 层（runner/probe.ts）5 分钟，本层更短——lark-remote 运行期间
- * 用户新装/卸载 agent（典型场景：按 /config 不可用提示去安装）后，最迟
- * TTL 过期即可被重新探测到，不必重启。null（未找到）结果同样过期重查。
+ * 缓存 TTL：probe 层（runner/probe.ts）5 分钟，本层更短——lark-remote 运行期间用户新装/卸载 agent（典型场景：按
+ * /config 不可用提示去安装）后，最迟 TTL 过期即可被重新探测到，不必重…
  */
 const RESOLVE_CACHE_TTL_MS = 60_000;
 
@@ -95,9 +69,8 @@ function listPathDirs(pathEnv: string, platform: NodeJS.Platform): string[] {
 }
 
 /**
- * win32 join：真实 win32 宿主产出原生反斜杠路径；posix 宿主模拟 win32 的
- * 测试里 dir 是 posix 风格路径，win32 join 会把分隔符归一成 `\` 而宿主 fs
- * 读不到——回退正斜杠形态再探测一次（Windows fs 本身两种分隔符都认）。
+ * win32 join：真实 win32 宿主产出原生反斜杠路径；posix 宿主模拟 win32 的测试里 dir 是 posix 风格路径，win32
+ * join 会把分隔符归一成 `\` 而宿主 fs 读不到——回退正斜杠形态再探测一次…
  */
 function existsWin32(file: string): string | null {
   if (fs.existsSync(file)) return file;
@@ -107,9 +80,8 @@ function existsWin32(file: string): string | null {
 }
 
 /**
- * Git for Windows 只把 `Git\cmd` 放进 PATH（里面没有 bash.exe），真正的
- * bash 在 `Git\bin\bash.exe` / `Git\usr\bin\bash.exe`。PATH 里只暴露 cmd
- * 目录时，从 cmd 反推安装根再找 bash。
+ * Git for Windows 只把 `Git\cmd` 放进 PATH（里面没有 bash.exe），真正的 bash 在 `Git\bin\bash.exe` /
+ * `Git\usr\bin\bash.exe`。
  */
 function resolveBashFromGitCmdDir(pathEnv: string): LaunchSpec | null {
   for (const dir of listPathDirs(pathEnv, 'win32')) {

@@ -10,10 +10,7 @@ import type { CardActionPayload, CardActionResponse } from './shared.js';
 import { deliverFileToFeishu, payloadOffset, responseWithCard, searchQueryFrom } from './shared.js';
 import * as commandActions from './command-actions.js';
 
-/**
- * 解析卡片回传的 trail（外部输入）：只收字符串 path + 有限 offset。
- * 旧卡片 / 手写 payload 没有该字段 → []，行为退回「上级回第 1 页」。
- */
+/** 解析卡片回传的 trail（外部输入）：只收字符串 path + 有限 offset。 */
 function readTrail(value: CardActionPayload): LsTrailEntry[] {
   const raw: unknown[] = Array.isArray(value.trail) ? value.trail : [];
   const trail: LsTrailEntry[] = [];
@@ -28,9 +25,8 @@ function readTrail(value: CardActionPayload): LsTrailEntry[] {
 }
 
 /**
- * 分页卡动作的 offset 解析：优先读取「跳转页码」输入框（paginationBar 内置
- * 的 CardKit 2.0 input），未输入则回退 `payload.offset`（上一页/下一页按钮）。
- * 非法页码返回 `{ error }`，调用方应回错误 toast 且不刷新卡片。
+ * 分页卡动作的 offset 解析：优先读取「跳转页码」输入框（paginationBar 内置的 CardKit 2.0 input），未输入则回退
+ * `payload.offset`（上一页/下一页按钮）。
  */
 export function pagingOffset(
   value: CardActionPayload,
@@ -44,9 +40,7 @@ export function pagingOffset(
   return { offset: payloadOffset(value) };
 }
 
-/**
- * Handle ls.switch: switch cwd to target directory after path validation.
- */
+/** Handle ls.switch: switch cwd to target directory after path validation. */
 export async function handleLsSwitch(
   host: CommandRouter,
   value: CardActionPayload,
@@ -95,9 +89,7 @@ export async function handleLsSwitch(
   return responseWithCard(updated);
 }
 
-/**
- * Handle ls.refresh: reload current directory.
- */
+/** Handle ls.refresh: reload current directory. */
 export async function handleLsRefresh(
   host: CommandRouter,
   value: CardActionPayload,
@@ -116,10 +108,8 @@ export async function handleLsRefresh(
 }
 
 /**
- * ls 卡片动作的统一出口：命令返回 card 时原地刷新；只返回 text（目录读取
- * 失败等）时必须把文案发给用户，不能对 `card.card!` 传 undefined——那样
- * updateCardInPlace 失败后 sendResult({card:undefined}) 也直接返回 false，
- * 用户点了按钮没有任何反馈、真实错误被吞掉。
+ * ls 卡片动作的统一出口：命令返回 card 时原地刷新；只返回 text（目录读取失败等）时必须把文案发给用户，不能对
+ * `card.card!` 传 undefined——那样 updateCardInPlace 失败后 sendRes…
  */
 async function refreshLsCard(
   host: CommandRouter,
@@ -134,9 +124,7 @@ async function refreshLsCard(
   return undefined;
 }
 
-/**
- * Handle ls.page: paginate to a specific offset.
- */
+/** Handle ls.page: paginate to a specific offset. */
 export async function handleLsPage(
   host: CommandRouter,
   value: CardActionPayload,
@@ -172,11 +160,8 @@ export async function handleLsPage(
 }
 
 /**
- * Handle ls.filter: 按搜索框提交的关键词重新渲染当前目录卡。
- *
- * offset 恒重置为 0（新筛选从第 1 页开始）。路径校验与 TOCTOU 兜底照
+ * Handle ls.filter: 按搜索框提交的关键词重新渲染当前目录卡。 — 路径校验与 TOCTOU 兜底照
  * handleLsPage——校验失败只回错误 toast，绝不动卡片（否则用户看到一张空卡）。
- * ls.browse / ls.switch 的 value 里刻意不带 q，换目录即清除筛选。
  */
 export async function handleLsFilter(
   host: CommandRouter,
@@ -211,9 +196,7 @@ export async function handleLsFilter(
   });
 }
 
-/**
- * Handle ls.browse: browse directory without switching cwd.
- */
+/** Handle ls.browse: browse directory without switching cwd. */
 export async function handleLsBrowse(
   host: CommandRouter,
   value: CardActionPayload,
@@ -251,9 +234,7 @@ export async function handleLsBrowse(
   return responseWithCard(await refreshLsCard(host, card, ctx));
 }
 
-/**
- * `ls.file` card button: send file to Feishu, rejecting if > 30MB.
- */
+/** `ls.file` card button: send file to Feishu, rejecting if > 30MB. */
 export async function cardLsFile(
   host: CommandRouter,
   target: string | undefined,

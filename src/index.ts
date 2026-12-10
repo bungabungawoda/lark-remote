@@ -297,11 +297,9 @@ function initializeRunner(
 }
 
 /**
- * CLI 早期退出分支：--help / --version / --update。
- *
- * 红线：三者都必须在 config 加载与单例锁之前完成——--help/--version 是纯信息
- * 查询，另一实例在跑、或还没有 config 时也必须能应答；--update 不是守护类命令，
- * 等锁只会误报 "already running"。返回 true 表示进程应停止。
+ * CLI 早期退出分支：--help / --version / --update。 — 红线：三者都必须在 config
+ * 加载与单例锁之前完成——--help/--version 是纯信息查询，另一实例在跑、或还没有 config 时也必须能应答；--update
+ * 不是守护类命令，等锁只会误报 "already running"。
  */
 async function handleCliEarlyExit(cliArgs: ReturnType<typeof parseCliArgs>): Promise<boolean> {
   // --help/--version must bypass config loading and singleton lock — it's a pure
@@ -469,11 +467,7 @@ function wire(boot: BootstrapContext): WiredApp {
   };
 }
 
-/**
- * Auto-restore: resume the persisted sessionId if available.
- * 非关键启动优化：发送失败只告警（logger 已初始化），不允许经
- * main().catch → process.exit(1) 拖垮整个桥接。
- */
+/** Auto-restore: resume the persisted sessionId if available. */
 async function restoreLastSession(app: WiredApp): Promise<void> {
   const {
     config,
@@ -549,11 +543,7 @@ async function restoreLastSession(app: WiredApp): Promise<void> {
   }
 }
 
-/**
- * 启动时静默检查版本（由 checkUpdateOnStartup 控制，默认关闭）。
- * 抽成模块级 async 函数（原为 main 内的 fire-and-forget IIFE）；失败只告警，
- * 不允许经 main().catch → process.exit(1) 拖垮整个桥接。
- */
+/** 启动时静默检查版本（由 checkUpdateOnStartup 控制，默认关闭）。 */
 async function checkUpdateOnStartupNotify(app: WiredApp): Promise<void> {
   try {
     const cachePath = path.join(app.configDir, 'update-cache.json');
@@ -573,9 +563,8 @@ async function checkUpdateOnStartupNotify(app: WiredApp): Promise<void> {
 }
 
 /**
- * 上次进程可能死在 DSH turn 中途：清掉残留的待执行 prompt，并对仍在跑的
- * turn 提示 owner（不自动 cancel——它可能是 Web UI 的 turn）。清理不依赖是否
- * 已绑定；没有收件人时只是不发提示。
+ * 上次进程可能死在 DSH turn 中途：清掉残留的待执行 prompt，并对仍在跑的 turn 提示 owner（不自动
+ * cancel——它可能是 Web UI 的 turn）。
  */
 function reconcileDshInflightOnStartup(app: WiredApp): void {
   const dshConf = getAgentConfig(app.config, 'dsh');

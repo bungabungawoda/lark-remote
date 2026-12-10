@@ -1,30 +1,6 @@
 /**
- * 单实例锁（configDir 粒度）。
- *
- * 锁文件固定两行：`pid\n<进程名>`。进程名用于 pid 复用防护——锁定进程崩溃后
- * pid 可能被系统回收给无关进程，纯 `kill(pid, 0)` 存活探测分不出来。
- *
- * 校验单源 = `platform/identity`（与 killOrphan 同一套判定、同一套名字口径）：
- *   - posix `ps -o command=`（**不用 comm**：bash/垫片包装的进程 comm 只会给
- *     解释器名，拿它比对会假阴性）；
- *   - win32 CIM `Get-CimInstance Win32_Process`（Windows 没有 ps）。
- * 名字两侧都必须过 `binaryName`：记录值与比较口径各写一份就会永远判「名字
- * 不符 → 陈旧」，等于自造一次半迁移。
- *
- * 与 killOrphan 的差异：killOrphan 是 fail-closed（身份不明就不杀进程），
- * 这里是 fail-open（身份不明就认定锁还活着，绝不 clobber 无法证伪的锁）。
- * 两者方向相反，因此身份判定取三态而不是布尔。
- *
- * 陈旧锁接管是「原子改名 + 复核」两步：
- * 旧实现 read→isHeldByLive→unlink→create 四个动作不是原子的，两个进程可以
- * 先后 unlink 掉对方刚创建的锁，双双认为自己持锁。现在改成：
- *   1. `rename(lock → quarantine.<pid>.<rand>)`：rename 是原子的，同一时刻
- *      只有一个进程能把当前锁文件「夺走」；
- *   2. 复核夺到的 quarantine 内容——它可能已经不是刚才读到的陈旧锁（原持有者
- *      恰好释放、其它进程刚创建），活的就原地 link 回去并拒绝；
- *   3. 确认陈旧后才 `open(..., 'wx')` 建新锁；拿到 EEXIST 说明别的进程抢先，
- *      重新读取并按「活锁 → 拒绝 / 陈旧 → 下一轮」处理（有限重试 + 退避）。
- * 任何一步失败都不会直接 unlink 当前锁，避免把别人刚建好的锁删掉。
+ * 单实例锁（configDir 粒度）。 — 名字两侧都必须过 `binaryName`：记录值与比较口径各写一份就会永远判「名字不符 →
+ * 陈旧」，等于自造一次半迁移。
  */
 import fs from 'node:fs';
 import { randomBytes } from 'node:crypto';
@@ -60,11 +36,7 @@ export type LockIdentityVerifier = (
 ) => Promise<IdentityVerdict>;
 
 interface InstanceLockOptions {
-  /**
-   * 注入身份判定（测试用）。缺省走真实查询；win32 上一次查询要拉起
-   * PowerShell（冷启动约 1s），但只在「锁文件已存在」（陈旧锁/取锁竞态）
-   * 这条路径上发生，不在正常启动路径上。
-   */
+  /** 注入身份判定（测试用）。 */
   verifyIdentity?: LockIdentityVerifier;
 }
 
@@ -81,9 +53,8 @@ export class InstanceLock {
   }
 
   /**
-   * 取锁。**异步**是接口的一部分：身份校验走 platform/identity（win32 侧是
-   * 异步 CIM 查询），调用方必须 await——漏 await 会在校验完成前就放行第二条
-   * 实例（这正是锁要防的事）。
+   * 取锁。 — **异步**是接口的一部分：身份校验走 platform/identity（win32 侧是异步 CIM 查询），调用方必须
+   * await——漏 await 会在校验完成前就放行第二条实例（这正是锁要防的事）。
    */
   async acquire(): Promise<void> {
     fs.mkdirSync(path.dirname(this.lockPath), { recursive: true });
@@ -172,25 +143,12 @@ export class InstanceLock {
     }
   }
 
-  /**
-   * Lock file stores `pid\nbinaryName`, the owning process's executable name
-   * captured at acquire time. `binaryName(process.execPath)` 是唯一在
-   * posix/win32 都稳定可比的口径：win32 没有 ps，而 execPath（`C:\...\node.exe`）
-   * 与 CIM CommandLine 首 token 归一后必然一致（bun/node 垫片场景亦然）。
-   */
+  /** Lock file stores `pid\nbinaryName`, the owning process's executable name captured at acquire time. */
   private lockContents(pid: number): string {
     return `${pid}\n${binaryName(process.execPath)}`;
   }
 
-  /**
-   * 原子创建锁文件；已存在返回 false，其它 IO 错误向上抛。
-   *
-   * 先写完整临时文件再 `link()`：`open(wx)` 与 `write` 之间存在微秒级「空文件」
-   * 窗口，并发进程在该窗口读到的锁是「空 → 损坏 → 陈旧」，rename 夺走后双方
-   * 各持一份（A 的 fd 写进已被删掉的 inode、B 建了自己的锁 → 双实例）。
-   * link() 创建即含全部内容，窗口不存在；文件系统不支持 hardlink 时退回 wx
-   * 直建（该类 FS 上保留既有行为，竞态面收窄到该类文件系统）。
-   */
+  /** 原子创建锁文件；已存在返回 false，其它 IO 错误向上抛。 */
   private tryCreate(): boolean {
     const tmp = `${this.lockPath}.new-${process.pid}-${randomBytes(6).toString('hex')}`;
     try {
@@ -229,11 +187,7 @@ export class InstanceLock {
     }
   }
 
-  /**
-   * 把夺来的活锁放回原位。优先 `link`（目标已存在会失败，不会覆盖更新的锁），
-   * 再删 quarantine。目标已被更新锁占据时放弃恢复——此时当前锁文件属于一个
-   * 活实例，拒绝取锁仍然是对的。
-   */
+  /** 把夺来的活锁放回原位。 */
   private restoreQuarantine(quarantine: string): void {
     try {
       fs.linkSync(quarantine, this.lockPath);
@@ -280,12 +234,8 @@ export class InstanceLock {
   }
 
   /**
-   * 锁是否仍由「我们的」实例持有（fail-open 三态）：
-   *   - 进程不存在             → false（陈旧）
-   *   - 无记录名（老/损坏文件）→ false（无法验证，与迁移前同口径按陈旧处理）
-   *   - 身份 match             → true（锁定实例还在跑，拒绝取锁）
-   *   - 身份 mismatch          → false（pid 已复用给无关进程，陈旧可接管）
-   *   - 身份 unknown           → true（查不到身份，宁可拒绝也不 clobber）
+   * 锁是否仍由「我们的」实例持有（fail-open 三态）：- 进程不存在 → false（陈旧）- 无记录名（老/损坏文件）→
+   * false（无法验证，与迁移前同口径按陈旧处理）- 身份 match → true（锁定实例还在跑，拒绝取锁）…
    */
   private async isHeldByLiveInstance(pid: number, name: string | undefined): Promise<boolean> {
     if (!isPidAlive(pid)) return false;

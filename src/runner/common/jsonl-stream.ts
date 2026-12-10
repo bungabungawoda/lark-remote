@@ -9,15 +9,9 @@ export const DEFAULT_JSONL_LINE_BYTES = 10 * 1024 * 1024;
 /** Options for {@link createJSONLStream}. */
 interface JSONLStreamOptions {
   onParseError?: (line: string) => void;
-  /**
-   * Pause stdout once `lineQueue` exceeds this depth (backpressure).
-   * Default 100 (matches production; tests may pass a smaller value).
-   */
+  /** Pause stdout once `lineQueue` exceeds this depth (backpressure). */
   pauseThreshold?: number;
-  /**
-   * Resume stdout once `lineQueue` drains to or below this depth. Must be
-   * <= `pauseThreshold`. Only meaningful when `pauseThreshold > 0`.
-   */
+  /** Resume stdout once `lineQueue` drains to or below this depth. — Must be <= `pauseThreshold`. */
   resumeThreshold?: number;
 }
 
@@ -169,25 +163,9 @@ async function* jsonlGenerator(state: JSONLStreamState): AsyncGenerator<AgentEve
 }
 
 /**
- * Parse JSONL (newline-delimited JSON) from a readable stream.
- *
- * Handles:
- * - Partial lines at buffer boundaries
- * - Trailing incomplete lines (flush on stream end/close)
- * - JSON parse errors: when `options.onParseError` is provided, bad lines are
- *   forwarded to the callback; otherwise a warning is logged via getLogger().warn
- *   and the line is skipped.
- * - Optional backpressure: when `pauseThreshold` is set, stdout is
- *   paused once the parsed-line queue exceeds the threshold and resumed once
- *   the consumer drains it back below `resumeThreshold`, bounding memory in
- *   long runs where the producer (agent stdout) outpaces the consumer (card
- *   rendering + SDK patch).
- *
- * This is the core stream parsing logic shared by Claude, Pi, and other
- * agents that emit JSONL output.
- *
- * Note: timestamp generation is delegated to each runner's translate method
- * (统一方案：所有 runner 自己生成 timestamp).
+ * Parse JSONL (newline-delimited JSON) from a readable stream. — Handles: - Partial lines at buffer boundaries
+ * - Trailing incomplete lines (flush on stream end/close) - JSON parse errors: when `options.onParseError` is
+ * provided, bad lines are f…
  */
 export function createJSONLStream(
   stdout: Readable,

@@ -1,13 +1,4 @@
-/**
- * ApprovalCoordinator: tracks and manages approval requests for a single run.
- *
- * Handles the lifecycle of command/file/permissions approval requests:
- * - onRequested: add to tracking, arm timeout timer
- * - onResolved: update state, clear timer
- * - submit: validate → atomic state transition → async respond
- * - togglePerm: flip permission item selection
- * - onTurnEnded: mark all as expired
- */
+/** ApprovalCoordinator: tracks and manages approval requests for a single run. */
 
 import type {
   ApprovalRequestedEvent,
@@ -58,14 +49,7 @@ export class ApprovalCoordinator {
   private approvals = new Map<number | string, TrackedApproval>();
   /** 已提交过的 nonce（按 requestId）：同一按钮连点/飞书重投递只生效一次。 */
   private submittedNonces = new Map<number | string, Set<string>>();
-  /**
-   * 用户是否在审批卡上主动点了「取消」。
-   *
-   * run 的终态归因需要它：cancel 在真实协议里是「停止等待」，agent 可能继续
-   * 跑，turn 结束时只剩一个泛化的 interrupted。桥据此把终态写成
-   * approval_cancelled，与 /stop（user_stop）、审批超时（approval_timeout）
-   * 区分开。仅在 responder 成功后置位——提交失败仍可重试。
-   */
+  /** 用户是否在审批卡上主动点了「取消」。 */
   private userCancelled = false;
   private readonly approvalTimeoutMs: number;
   private readonly responder: ApprovalResponder;
@@ -84,9 +68,7 @@ export class ApprovalCoordinator {
     this.pushToCard = opts.pushToCard;
   }
 
-  /**
-   * Handle an approval_requested event.
-   */
+  /** Handle an approval_requested event. */
   onRequested(event: ApprovalRequestedEvent): void {
     // 事件级 timeoutMs 优先（Codex autoResolutionMs / Pi extension timeout），
     // 缺省回落 run 级默认超时。放在事件上而非桥按 agentKind 分支，公共层
@@ -118,9 +100,7 @@ export class ApprovalCoordinator {
     this.armTimeout(tracked, timeoutMs);
   }
 
-  /**
-   * Handle an approval_resolved event.
-   */
+  /** Handle an approval_resolved event. */
   onResolved(requestId: number | string): void {
     const tracked = this.approvals.get(requestId);
     if (!tracked) return;
@@ -129,9 +109,7 @@ export class ApprovalCoordinator {
     this.clearTimer(tracked);
   }
 
-  /**
-   * Handle turn ended — mark all pending approvals as expired.
-   */
+  /** Handle turn ended — mark all pending approvals as expired. */
   onTurnEnded(): void {
     for (const [, tracked] of this.approvals) {
       if (tracked.state === 'pending') {
@@ -141,9 +119,7 @@ export class ApprovalCoordinator {
     }
   }
 
-  /**
-   * Submit an approval decision.
-   */
+  /** Submit an approval decision. */
   async submit(
     action: ApprovalAction,
     ctx: { requestId: number | string; nonce?: string },
@@ -222,9 +198,7 @@ export class ApprovalCoordinator {
     }
   }
 
-  /**
-   * Toggle a permission item's selected state.
-   */
+  /** Toggle a permission item's selected state. */
   async togglePerm(
     action: ApprovalToggleAction,
     ctx: { requestId: number | string },
@@ -256,13 +230,7 @@ export class ApprovalCoordinator {
     this.pushApprovalViewUpdate(ctx.requestId, tracked);
   }
 
-  /**
-   * Claude AskUserQuestion 选项点击。
-   *
-   * - 单选：点击即选中该选项；全部问题答完时自动通过 responder 提交答案。
-   * - 多选：切换 selected 并推 approval_view_updated 重渲染，等待
-   *   submitAnswers() 显式提交。
-   */
+  /** Claude AskUserQuestion 选项点击。 */
   async toggleAnswer(
     action: { questionIndex: number; option: string },
     ctx: { requestId: number | string; nonce?: string },
@@ -298,10 +266,7 @@ export class ApprovalCoordinator {
     this.pushQuestionViewUpdate(ctx.requestId, tracked);
   }
 
-  /**
-   * Claude AskUserQuestion 多选问题的「提交答案」按钮。
-   * 提交该问题当前勾选的选项；全部问题答完时通过 responder 提交。
-   */
+  /** Claude AskUserQuestion 多选问题的「提交答案」按钮。 */
   async submitAnswers(
     action: { questionIndex: number },
     ctx: { requestId: number | string; nonce?: string },
@@ -321,10 +286,7 @@ export class ApprovalCoordinator {
     this.pushQuestionViewUpdate(ctx.requestId, tracked);
   }
 
-  /**
-   * AskUserQuestion 自定义答案（Other）：自由文本直接作为该
-   * 单选问题的答案。与单选 toggle 同语义：全部问题答完自动提交。
-   */
+  /** AskUserQuestion 自定义答案（Other）：自由文本直接作为该单选问题的答案。 */
   async answerCustom(
     action: { questionIndex: number; text: string },
     ctx: { requestId: number | string; nonce?: string },
@@ -346,9 +308,8 @@ export class ApprovalCoordinator {
   }
 
   /**
-   * AskUserQuestion 补充说明（Codex user_note）：选项之外的可选文本，随答案
-   * 提交；不单独构成答案（仍需选项/自定义答案才能完成该问题）。note 更新
-   * 后回流视图（卡片回显），同一请求可多次修改（新 nonce 来自新渲染）。
+   * AskUserQuestion 补充说明（Codex
+   * user_note）：选项之外的可选文本，随答案提交；不单独构成答案（仍需选项/自定义答案才能完成该问题）。
    */
   async answerNote(
     action: { questionIndex: number; text: string },
@@ -367,12 +328,8 @@ export class ApprovalCoordinator {
   }
 
   /**
-   * 计划审批修改意见（ExitPlanMode）：输入框提交 → coordinator 记录并回流
-   * 卡片回显，随后「拒绝并附意见」/「批准并采纳修改」按钮复用该文本。
-   * 同一请求可多次修改（新 nonce 来自新渲染）。
-   * 仅 kind === 'tool' 且 toolName === 'ExitPlanMode' 的计划审批接受反馈；
-   * 其余审批类型（command/file/permissions/question）没有反馈类决策，
-   * 存意见无意义（卡片侧也不渲染该输入框，此处兜底防异常卡片 payload）。
+   * 计划审批修改意见（ExitPlanMode）：输入框提交 → coordinator
+   * 记录并回流卡片回显，随后「拒绝并附意见」/「批准并采纳修改」按钮复用该文本。
    */
   async planFeedback(
     action: { text: string },
@@ -399,9 +356,8 @@ export class ApprovalCoordinator {
   }
 
   /**
-   * Update a pending approval's view (out-of-order item/started arrives late).
-   * Only applies while the approval is still pending — resolved/expired
-   * approvals must not be resurrected or rewritten.
+   * Update a pending approval's view (out-of-order item/started arrives late). — Only applies while the
+   * approval is still pending — resolved/expired approvals must not be resurrected or rewritten.
    */
   updateView(requestId: number | string, view: ApprovalView): void {
     const tracked = this.approvals.get(requestId);
@@ -409,16 +365,12 @@ export class ApprovalCoordinator {
     tracked.view = view;
   }
 
-  /**
-   * 用户是否在审批卡上主动点了「取消」（终态归因用；提交失败不置位）。
-   */
+  /** 用户是否在审批卡上主动点了「取消」（终态归因用；提交失败不置位）。 */
   get cancelledByUser(): boolean {
     return this.userCancelled;
   }
 
-  /**
-   * Get the number of pending approvals.
-   */
+  /** Get the number of pending approvals. */
   pendingCount(): number {
     let count = 0;
     for (const [, tracked] of this.approvals) {
@@ -446,10 +398,7 @@ export class ApprovalCoordinator {
     }, timeoutMs);
   }
 
-  /**
-   * nonce 去重（只校验不消费）：同一 nonce 已生效过则拒绝。
-   * 提交类操作在 responder 成功后才 `consumeNonce`，失败可原样重试。
-   */
+  /** nonce 去重（只校验不消费）：同一 nonce 已生效过则拒绝。 */
   private assertFreshNonce(requestId: number | string, nonce?: string): void {
     if (nonce === undefined) return;
     const seen = this.submittedNonces.get(requestId);
@@ -479,11 +428,7 @@ export class ApprovalCoordinator {
     tracked.view = view;
   }
 
-  /**
-   * 响应发送失败：状态回滚 pending、卡片写失败原因并重新计时，允许用户重试。
-   * 不回滚成 failed——failed 会让后续点击永远报 "no longer pending"，
-   * 用户看到失败却没有任何重试入口。
-   */
+  /** 响应发送失败：状态回滚 pending、卡片写失败原因并重新计时，允许用户重试。 */
   private failSubmission(tracked: TrackedApproval, err: unknown): void {
     const message = err instanceof Error ? err.message : String(err);
     tracked.state = 'pending';
@@ -492,18 +437,7 @@ export class ApprovalCoordinator {
     this.pushApprovalViewUpdate(tracked.requestId, tracked);
   }
 
-  /**
-   * Re-apply the answers already recorded for a question batch onto a
-   * re-delivered view.
-   *
-   * A re-delivered waterfall (DSH replays pending waterfalls to a reconnected
-   * `$events` client) rebuilds the view from the agent payload, which carries no
-   * card-local state: a plain replace would drop the checkmarks of questions the
-   * user already answered while `answers` still counts them, so the card would
-   * contradict what a submit sends. Only recorded answers (`answers` / `notes`)
-   * are restored; unsubmitted multi-select toggles are card-local by design.
-   * Alignment is by index: the same requestId means the same batch.
-   */
+  /** Re-apply the answers already recorded for a question batch onto a re-delivered view. */
   private reapplyRecordedAnswers(tracked: TrackedApproval, view: ApprovalView): ApprovalView {
     if (view.kind !== 'question' || tracked.kind !== 'question') return view;
     const questions = view.questions ?? [];

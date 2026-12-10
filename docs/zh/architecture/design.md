@@ -9,6 +9,9 @@ CodeBuddy / Qoder）。
 I/O 由程序完成，不修改 agent 的 system prompt，只支持 p2p 私聊，单用户。
 本文以 Claude Code 为主要例子展开；其余 agent 走同一套骨架，差异在各 runner 的协议适配层。
 
+源码里的长注释已压成首行摘要 + 后果/红线句；完整原文按文件与原始行号归档在
+[inline-notes.md](inline-notes.md)（生成文件，勿手工编辑）。
+
 ---
 
 ## 1. 先决条件

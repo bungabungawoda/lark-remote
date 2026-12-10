@@ -13,10 +13,9 @@ interface ContentBlock {
 }
 
 /**
- * Truncate a serialized tool-input string to 200 chars, collapsing newlines.
- * Shared by content-block extraction and standalone wire-event readers (kimi
- * tool.call) so the resume card never exceeds its 28KB budget on pathological
- * args (e.g. whole-file writes / long prompts).
+ * Truncate a serialized tool-input string to 200 chars, collapsing newlines. — Shared by content-block
+ * extraction and standalone wire-event readers (kimi tool.call) so the resume card never exceeds its 28KB
+ * budget on pathological args (e.g. whole-file writes…
  */
 export function truncateToolInput(inputStr: string): string {
   if (inputStr.length <= 200) return inputStr;

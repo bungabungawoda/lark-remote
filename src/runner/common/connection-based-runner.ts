@@ -1,18 +1,6 @@
 /**
- * ConnectionBasedRunner: abstract base class for workspace-lifetime JSON-RPC
- * agent runners (codex app-server / kimi acp / opencode acp).
- *
- * Encapsulates the shared connection-based turn machinery the three runners
- * were duplicating (and had drifted apart on):
- *   - notification queue + waitResolve pump (consumeTurn / waitForEvents)
- *   - forceFinish / stopRequested / deferred-stop semantics
- *   - connection-lost respawn-and-retry-once in run()
- *   - turn idle watchdog (nextTurnIdleDeadline)
- *   - dispose / killOrphan / registerExitHandlers / getUsageAuthority no-ops
- *
- * Subclasses keep the protocol-specific parts (setupTurn, runCompact,
- * handleNotification/handleServerRequest, respondApproval, pendingApprovals,
- * updateApprovalMode, getStatusInfo) and provide the small abstract hooks below.
+ * ConnectionBasedRunner: abstract base class for workspace-lifetime JSON-RPC agent runners (codex app-server /
+ * kimi acp /…
  */
 import type { AgentKind } from '../../agent-kinds.js';
 import type { AgentSessionReader } from '../../session-contract.js';
@@ -54,13 +42,7 @@ export abstract class ConnectionBasedRunner<TClient, TEvent = AgentEvent> implem
   protected _isRunning = false;
   protected readonly turnIdleTimeoutMs: number;
 
-  /**
-   * 单调递增的轮次代际。每轮 executeTurn 开始
-   * 自增；该轮安装的所有回调（prompt settle / notification / server request）
-   * 捕获当轮代际 + client，事件落地前校验归属。`_isRunning` / `stopRequested`
-   * 是可变跨轮字段，重置于下一轮开始——旧轮迟到的回调会在新轮看到
-   * `stopRequested === false` 并通过唯一检查，把旧 session 的 result 灌进新轮。
-   */
+  /** 单调递增的轮次代际。 */
   protected turnGeneration = 0;
   /** Notification queue consumed by the active run generator. */
   protected notificationQueue: TEvent[] = [];
@@ -70,9 +52,7 @@ export abstract class ConnectionBasedRunner<TClient, TEvent = AgentEvent> implem
   protected forceFinish = false;
   /** stop() 在 turn/start 或 prompt 响应前到达时置位，完成后再补发 cancel/interrupt。 */
   protected stopRequested = false;
-  /** 缓存层除名标记（evictRunnerSlot → markOrphaned）。置位后 run 结束时主动
-   *  dispose 全部连接而不是挂 idle timer：被除名实例上创建的连接无人托管，
-   *  不主动收会残留进程至 idle TTL（30 分钟），期间持有 agent 侧会话写锁。 */
+  /** 缓存层除名标记（evictRunnerSlot → markOrphaned）。 */
   private orphaned = false;
 
   protected constructor(
@@ -109,22 +89,7 @@ export abstract class ConnectionBasedRunner<TClient, TEvent = AgentEvent> implem
   /** Set up the turn: acquire + thread|session new/resume + prompt. */
   protected abstract setupTurn(message: string, opts: SpawnOptions): Promise<void>;
 
-  /**
-   * 本连接的协议停止通道。
-   *
-   * win32 上「优雅停止」没有可拦截的跨进程 SIGTERM，只能经 agent 自有协议通道
-   * 请求对方收摊。子类把这个方法的结果交给 ConnectionManager.stopper，由后者按
-   * `agent + pid` 登记到 AgentStopperRegistry，Terminator 停进程时按 pid 取回。
-   *
-   * 两件事，顺序不能反：
-   *   1. 若本连接就是当前在途 turn 的连接，先发协议取消（codex turn/interrupt /
-   *      ACP session/cancel / pi abort）。**归属判定不能省**：runner 实例按 agent
-   *      维度共享（一个实例管多条 cwd 连接），无条件调用
-   *      `cancelCurrentTurn()` 会用它自己的 currentClient/activeSessionId 去打断
-   *      **另一个 cwd** 正在跑的 turn；
-   *   2. 关 stdin。stdio 型 agent server 在 stdin EOF 后自行退出——只发协议取消
-   *      不会让进程退出，优雅段会空转到 grace 超时后照样树杀，等于通道白注册。
-   */
+  /** 本连接的协议停止通道。 — 两件事，顺序不能反： 1. */
   protected buildCooperativeStop(client: TClient): AgentStopper {
     return async (proc: ChildProcess): Promise<void> => {
       if (this.currentClient === client) {
@@ -149,21 +114,14 @@ export abstract class ConnectionBasedRunner<TClient, TEvent = AgentEvent> implem
   /** Agent self-describing status info for /status display. */
   abstract getStatusInfo(): AgentStatusInfo;
 
-  /**
-   * Run a message. Delegates to executeTurn() with the standard setup.
-   */
+  /** Run a message. */
   async *run(message: string, opts: SpawnOptions): AsyncGenerator<AgentEvent> {
     yield* this.executeTurn(opts, () => this.setupTurn(message, opts));
   }
 
   /**
-   * Shared turn lifecycle used by run() and runCompact(): isRunning guard →
-   * resetRunState → setupFn (with connection-lost respawn-and-retry-once) →
-   * deferred stop → synthetic init → consumeTurn; catch yields synthetic init
-   * + error result; finally resets flags + notifyIdle.
-   *
-   * `setupFn` performs the turn-specific setup (acquire, session new/resume,
-   * prompt, etc.) and may push events into the notification queue.
+   * Shared turn lifecycle used by run() and runCompact(): isRunning guard → resetRunState → setupFn (with
+   * connection-lost r…
    */
   protected async *executeTurn(
     opts: SpawnOptions,
@@ -239,9 +197,8 @@ export abstract class ConnectionBasedRunner<TClient, TEvent = AgentEvent> implem
   }
 
   /**
-   * Stop the current turn by cancelling it. Shared skeleton: if the turn/start
-   * or prompt has not yet resolved (shouldDeferStop), mark stopRequested and
-   * unblock; otherwise cancel now via cancelCurrentTurn().
+   * Stop the current turn by cancelling it. — Shared skeleton: if the turn/start or prompt has not yet
+   * resolved (shouldDeferStop), mark stopRequested and unblock; otherwise cancel now via cancelCurrentTurn().
    */
   async stop(_opts?: { immediate?: boolean }): Promise<void> {
     if (!this._isRunning) return;
@@ -273,9 +230,7 @@ export abstract class ConnectionBasedRunner<TClient, TEvent = AgentEvent> implem
     this.wakeWaiters();
   }
 
-  /**
-   * Dispose the runner: release the connection.
-   */
+  /** Dispose the runner: release the connection. */
   async dispose(): Promise<void> {
     try {
       await this.disposeConnections();
@@ -285,13 +240,8 @@ export abstract class ConnectionBasedRunner<TClient, TEvent = AgentEvent> implem
   }
 
   /**
-   * Mark this runner as evicted from the bridge's runner cache while a run may
-   * still be holding/creating connections on it (queue-advance race during
-   * interruptCurrentRun's await window). The active run's finally
-   * disposes connections eagerly instead of arming the idle TTL timer —
-   * otherwise the agent server process lingers for up to 30 minutes holding
-   * its session write lock (codex: "thread already has an active writer").
-   * One-way by design: an evicted instance never returns to the cache.
+   * Mark this runner as evicted from the bridge's runner cache while a run may still be holding/creating
+   * connections on it……
    */
   markOrphaned(): void {
     this.orphaned = true;
@@ -322,12 +272,7 @@ export abstract class ConnectionBasedRunner<TClient, TEvent = AgentEvent> implem
   // Shared turn machinery
   // =========================================================================
 
-  /**
-   * Consume the notification queue until a result event arrives or the turn
-   * times out / is interrupted. forceFinish drains the queue first (the
-   * deferred cancel's own events may still be in it) before yielding the
-   * interrupted result.
-   */
+  /** Consume the notification queue until a result event arrives or the turn times out / is interrupted. */
   protected async *consumeTurn(): AsyncGenerator<AgentEvent> {
     while (true) {
       const timedOut = await this.waitForEvents(this.nextTurnIdleDeadline());
@@ -413,10 +358,7 @@ export abstract class ConnectionBasedRunner<TClient, TEvent = AgentEvent> implem
     }
   }
 
-  /**
-   * 归属校验：事件/回调是否仍属于当前轮次。旧轮迟到的 prompt 结果、通知、
-   * server request 一律只记 debug，不得进入共享 notificationQueue。
-   */
+  /** 归属校验：事件/回调是否仍属于当前轮次。 */
   protected isCurrentTurn(generation: number, client: TClient | null): boolean {
     return this._isRunning && generation === this.turnGeneration && client === this.currentClient;
   }
@@ -444,10 +386,8 @@ export abstract class ConnectionBasedRunner<TClient, TEvent = AgentEvent> implem
   protected abstract notifyConnectionActivity(cwd: string): void;
 
   /**
-   * Wrap a per-turn callback with the isCurrentTurn guard: events from a
-   * finished turn are dropped with a debug log and never reach the turn
-   * dispatcher. 6 处守卫原有的日志粒度不一（ACP setupTurn 记 debug，其余静默），
-   * 统一为最详细版本：dropped 一律 debug，便于事后追溯。
+   * Wrap a per-turn callback with the isCurrentTurn guard: events from a finished turn are dropped with a
+   * debug log and nev…
    */
   protected forCurrentTurn<A extends unknown[]>(
     anchor: TurnAnchor<TClient>,

@@ -4,39 +4,22 @@ import { markdownDiv } from './collapsible.js';
 import { CARD_BUDGET_BYTES } from './text-truncate.js';
 import { truncateUtf8, truncate } from '../common/truncate.js';
 
-/**
- * 飞书卡片大小限制（安全阈值，与 run-renderer 一致）。
- * 从共享的 text-truncate.ts 导入，避免三处各自定义后数值漂移。
- */
+/** 飞书卡片大小限制（安全阈值，与 run-renderer 一致）。 */
 
-/**
- * 单个输出字段的默认最大字节数（保守值，用于正常路径）。
- * 飞书卡片限制约 28KB，留余量给卡片其他部分（header、status row、footer）
- * output + stderr 各自截断，组合后不超过限制（约 28KB - 2KB = 26KB）
- * 每个字段上限 12KB 可确保组合不超限。
- */
+/** 单个输出字段的默认最大字节数（保守值，用于正常路径）。 */
 const OUTPUT_MAX_BYTES = 12_000;
 
-/**
- * Degraded 路径：output/stderr 各自更保守的上限。
- * 高转义字符 JSON.stringify 膨胀约 1.8x，4KB 原始 → ~7.2KB JSON，
- * 两字段合计 ~14.4KB，加 header/status/footer 余量充足。
- */
+/** Degraded 路径：output/stderr 各自更保守的上限。 */
 const DEGRADED_OUTPUT_BYTES = 4_000;
 
-/**
- * Truncate long commands for display. 按码点截断（裸 slice 切在 emoji 中间会
- * 留下孤立代理项进卡片），项目已有 truncate() 实现同语义。
- */
+/** Truncate long commands for display. */
 function truncateCommand(cmd: string, maxLen = 40): string {
   return truncate(cmd, maxLen);
 }
 
 export interface BashRenderOptions extends RunCardRenderOptions {}
 
-/**
- * Minimal card state for bash command output.
- */
+/** Minimal card state for bash command output. */
 export interface BashState {
   runId: string;
   terminal: 'running' | 'done' | 'error' | 'interrupted';
@@ -46,23 +29,14 @@ export interface BashState {
   command: string;
 }
 
-/**
- * Build the status row element.
- *
- * 单 div + ` · ` 分隔（窄屏硬闸，与 run-renderer 的 statusRow 同款）：旧版把
- * 状态标签（2 字短文本）放 `column_set` 的 auto 列、命令放 grow 列——手机
- * 窄屏下 auto 列会被挤成竖排（run 卡踩过同型坑，bash 卡漏改）。
- * 单行文本的换行点只落在 " · " 处，各分段自身不折行。
- */
+/** Build the status row element. */
 function buildStatusRow(state: BashState): object {
   const { terminal, exitCode, command } = state;
   const statusLabel = bashStatusTagLabel(terminal, exitCode);
   return markdownDiv(`${statusLabel} · ⏱ ${truncateCommand(command, 40)}`, 'notation');
 }
 
-/**
- * Build the exit code footer elements (terminal states only).
- */
+/** Build the exit code footer elements (terminal states only). */
 function buildExitFooter(state: BashState): object[] {
   if (state.terminal === 'running') return [];
   const statusText =
@@ -74,9 +48,7 @@ function buildExitFooter(state: BashState): object[] {
   return [{ tag: 'hr' }, markdownDiv(statusText)];
 }
 
-/**
- * Assemble the card JSON from elements.
- */
+/** Assemble the card JSON from elements. */
 function assembleCard(state: BashState, elements: object[]): object {
   return {
     schema: '2.0',
@@ -116,25 +88,19 @@ function buildOutputElements(state: BashState, maxBytes: number): object[] {
   return elements;
 }
 
-/**
- * Build elements for the normal path: full output/stderr (each ≤ OUTPUT_MAX_BYTES).
- */
+/** Build elements for the normal path: full output/stderr (each ≤ OUTPUT_MAX_BYTES). */
 function buildNormalElements(state: BashState): object[] {
   return buildOutputElements(state, OUTPUT_MAX_BYTES);
 }
 
-/**
- * Build elements for the degraded path: output/stderr truncated to a smaller
- * budget. Preserves command (status row) and exitCode (footer).
- */
+/** Build elements for the degraded path: output/stderr truncated to a smaller budget. */
 function buildDegradedElements(state: BashState): object[] {
   return buildOutputElements(state, DEGRADED_OUTPUT_BYTES);
 }
 
 /**
- * Build elements for the extreme fallback: no output/stderr body, only
- * status row (command) + exit footer + "output too large" hint.
- * Guarantees a minimal card that still preserves command and exitCode.
+ * Build elements for the extreme fallback: no output/stderr body, only status row (command) + exit footer +
+ * "output too l…
  */
 function buildExtremeFallbackElements(state: BashState): object[] {
   const { terminal, runId } = state;
@@ -150,15 +116,7 @@ function buildExtremeFallbackElements(state: BashState): object[] {
   return elements;
 }
 
-/**
- * Render a bash command output card (CardKit 2.0).
- *
- * 自带 stringify 级预算保护（与 renderRunCard 对称）：
- * - 正常路径：output/stderr 各 ≤ OUTPUT_MAX_BYTES，组装后检查总卡字节
- * - 超限 → degraded：output/stderr 各截到 DEGRADED_OUTPUT_BYTES 重新组装
- * - 仍超限 → extreme：省略 output/stderr，保留 command + exitCode + 提示
- * 所有返回路径保证 ≤ CARD_BUDGET_BYTES 且保留 command 与 exitCode（终态）。
- */
+/** Render a bash command output card (CardKit 2.0). */
 export function renderBashCard(state: BashState, _options: BashRenderOptions = {}): object {
   // Normal path
   const card = assembleCard(state, buildNormalElements(state));

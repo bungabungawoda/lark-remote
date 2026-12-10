@@ -1,12 +1,6 @@
 /**
- * 启动时交互选择配置目录（`lark-remote -c`）。
- *
- * 由来：同机多实例时 --config-dir 的路径记不住。裸 `-c` 列出本机候选目录，
- * 并显示目录里飞书应用的名字（见 bot-info.ts），上下键选中后按原流程启动。
- *
- * 候选范围（明确写死，避免“全盘扫描”）：
- *   ~/.lark-remote  以及 $HOME 下所有 .lark-remote* 且含 config.yaml 的目录。
- * 选择器只做选择：不抢单例锁、不写 config、不启动任何进程。
+ * 启动时交互选择配置目录（`lark-remote -c`）：列出 ~/.lark-remote 与$HOME 下所有含 config.yaml 的
+ * .lark-remote* 目录（写死范围，不全盘扫描），显示目录内飞书应用名（bot-i…
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -139,10 +133,7 @@ function readRunningPid(dir: string): number | undefined {
   }
 }
 
-/**
- * 扫描候选目录。默认目录固定排第一，其余按路径字典序；按 realpath 去重
- * （clone 的目录可能是软链）。
- */
+/** 扫描候选目录。 */
 function addConfigDir(byRealpath: Map<string, string>, dir: string): void {
   if (!hasConfigFile(dir)) return;
   const real = realpathOrSelf(dir);
@@ -223,10 +214,7 @@ export async function listConfigDirCandidates(
   });
 }
 
-/**
- * 名字的展示口径：真实应用名 → appId 尾号 → 未配置。
- * 选择器行、选中回执、非 TTY 表格共用，避免三处各写一份。
- */
+/** 名字的展示口径：真实应用名 → appId 尾号 → 未配置。 */
 export function candidateAppLabel(item: ConfigDirCandidate): string {
   if (item.appName) return `飞书：${item.appName}`;
   if (item.appId) return `飞书：appId …${item.appId.slice(-6)}`;
@@ -299,10 +287,7 @@ function pickerDigitResult(
   return { index, action: 'confirm' };
 }
 
-/**
- * 纯按键归约：↑/↓ 首尾循环，Enter 确认，Esc/q 取消，Ctrl+C 中断，1-9 直选。
- * 非法/未识别按键返回 continue，选择不变。
- */
+/** 纯按键归约：↑/↓ 首尾循环，Enter 确认，Esc/q 取消，Ctrl+C 中断，1-9 直选。 */
 export function applyPickerKey(state: PickerState, key: PickerKey, count: number): PickerKeyResult {
   if (count <= 0) return { index: 0, action: 'continue' };
   const { intent, digit } = pickerIntent(key);
@@ -421,10 +406,7 @@ interface PickerIO {
   output?: NodeJS.WriteStream;
 }
 
-/**
- * 终端交互选择。调用方保证 stdin/stdout 都是 TTY；非 TTY 分支由
- * applyConfigDirPick 负责（打印候选表 + exit 2，不在这里静默降级）。
- */
+/** 终端交互选择。 */
 export function pickConfigDir(
   items: ConfigDirCandidate[],
   io: PickerIO = {},
@@ -575,11 +557,7 @@ function hasFollowingValue(argv: string[], index: number): boolean {
   return next !== undefined && next.trim().length > 0 && !next.startsWith('-');
 }
 
-/**
- * 把命令行里所有 `-c` / `--config-dir` 形式替换成唯一的
- * `--config-dir <dir>`。重启（spawnReplacementBridge）复用 process.argv，
- * 不钉住的话子进程会在没有 TTY 的环境里再弹一次选择器。
- */
+/** 把命令行里所有 `-c` / `--config-dir` 形式替换成唯一的 `--config-dir <dir>`。 */
 export function pinConfigDirArgv(argv: string[], configDir: string): string[] {
   const out: string[] = [];
   let inserted = false;
@@ -703,10 +681,7 @@ async function runPicker(
   return pick(items);
 }
 
-/**
- * 启动接线：仅当 `-c` 未带值且没有显式路径时执行。
- * 成功后写回 cliArgs.configDir 并钉住 process.argv。
- */
+/** 启动接线：仅当 `-c` 未带值且没有显式路径时执行。 */
 export async function applyConfigDirPick(
   cliArgs: ConfigDirPickCliArgs,
   deps: ApplyConfigDirPickDeps = {},

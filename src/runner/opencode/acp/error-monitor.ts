@@ -1,28 +1,6 @@
 /**
- * OpencodeLogErrorMonitor: watches opencode's own log file for LLM stream
- * errors of the active ACP session and reports them immediately.
- *
- * Why this exists: opencode ACP (v1.18.x and v2.0.x) does NOT forward retry/error state
- * to the client over the ACP protocol. Its session/update notifications are
- * limited to content deltas (agent_message_chunk / agent_thought_chunk /
- * tool_call / tool_call_update), usage and available-commands updates — there
- * is no error/retry/status event type, and session/list carries no status.
- * When a retryable provider error hits (e.g. opencode-go "Weekly usage limit
- * reached"), the session enters a retry backoff (often the full reset time,
- * ~1h) and session/prompt stays pending with zero events, so the client would
- * hang until its own idle watchdog.
- *
- * The only channel that carries the real error is opencode's own log file
- * (`$XDG_DATA_HOME/opencode/log/opencode.log`), where every LLM stream
- * failure is written as `message="stream error" ... session.id=<id>
- * small=false ... error.error="<reason>"`.
- *
- * This monitor tails the log (delta from the turn-start offset), scoped to
- * the active sessionId + `small=false` (main turn; the `small=true` title
- * stream must not kill the turn). Only limit/quota-class errors trigger the
- * callback — they are the ones opencode backs off for a long time; transient
- * 5xx/network errors retry in seconds and must be left to opencode's own
- * retry loop (the idle watchdog remains the fallback for silent hangs).
+ * OpencodeLogErrorMonitor: watches opencode's own log file for LLM stream errors of the active ACP session and
+ * reports th…
  */
 
 import fs from 'node:fs';
@@ -48,10 +26,8 @@ const MAIN_TURN_RE = /small=false/;
 const ERROR_MESSAGE_RE = /error\.error="((?:[^"\\]|\\.)*)"/;
 
 /**
- * Resolve opencode's log file path from the XDG data dir
- * (`$XDG_DATA_HOME/opencode/log/opencode.log`, default
- * `~/.local/share/opencode/log/opencode.log`). Matches opencode's own
- * data-dir layout (verified against v1.18.x and v2.0.32 `debug paths`).
+ * Resolve opencode's log file path from the XDG data dir (`$XDG_DATA_HOME/opencode/log/opencode.log`, default
+ * `~/.local/s…
  */
 export function resolveOpencodeLogPath(): string {
   const dataHome = process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share');
@@ -112,10 +88,7 @@ export class OpencodeLogErrorMonitor {
     }
   }
 
-  /**
-   * 监视器自身读不到日志时留痕（同一条最多每分钟一次）。ENOENT 通常是日志
-   * 还没生成，属正常空态，不记。
-   */
+  /** 监视器自身读不到日志时留痕（同一条最多每分钟一次）。 */
   private noteIoError(err: unknown): void {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return;
     const message = (err as Error)?.message ?? String(err);

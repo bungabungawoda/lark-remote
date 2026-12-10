@@ -294,12 +294,7 @@ export function cmdRestart(host: CommandRouter): CommandResult {
   }
 }
 
-/**
- * /update: check for newer version and upgrade if available.
- * /update check: only check, don't upgrade.
- *
- * Flow: check version → if newer, install → report success (no auto-restart).
- */
+/** /update: check for newer version and upgrade if available. */
 export async function cmdUpdate(
   host: CommandRouter,
   args: string[],
@@ -346,10 +341,7 @@ export async function cmdUpdate(
   return { text: `✅ 升级成功 (${current} → ${latest})，发送 /restart 重启后生效` };
 }
 
-/**
- * /clone [name] — 复制分身：进入 clone 状态机（发二维码、等扫码、自动绑定）。
- * 全程由 CloneSession 自己经 connector 发消息（含二维码图片），故返回 null。
- */
+/** /clone [name] — 复制分身：进入 clone 状态机（发二维码、等扫码、自动绑定）。 */
 export async function cmdClone(
   host: CommandRouter,
   args: string[],
@@ -423,10 +415,8 @@ export function cmdLs(
 }
 
 /**
- * `/download <path>`（别名 `/d`）：把本地文件直接发送到飞书。
- *
- * 路径解析与 `/ls` 一致：`~` 展开到 home；相对路径基于当前 cwd（无 cwd 时
- * 必须给绝对路径）。成功时文件本身即回复，返回 null（不额外发文本）。
+ * `/download <path>`（别名 `/d`）：把本地文件直接发送到飞书。 — 路径解析与 `/ls` 一致：`~` 展开到
+ * home；相对路径基于当前 cwd（无 cwd 时必须给绝对路径）。
  */
 export async function cmdDownload(
   host: CommandRouter,
@@ -561,17 +551,14 @@ export function readSessionDisplayState(
   usage?: SessionDisplayUsage;
   isActive: boolean;
   /**
-   * 会话在宿主侧仍有在途 turn（仅 DSH 的 isSessionActive 是服务端 running
-   * 事实）。与 isActive（本进程 activeRun）分开：宿主 turn 没有本地 runId，
-   * 不能渲染 stop，但压缩同样会被拒，必须据此隐藏 Compact。
+   * 会话在宿主侧仍有在途 turn（仅 DSH 的 isSessionActive 是服务端 running 事实）。 — 与 isActive（本进程
+   * activeRun）分开：宿主 turn 没有本地 runId，不能渲染 stop，但压缩同样会被拒，必须据此隐藏 Compact。
    */
   hostRunning: boolean;
   aiTitle?: string;
   recap?: string;
   displayTitle?: string;
-  /** runId of the in-process activeRun, when activeRunning is true.
-   * Used to bind the stop button to the real UUID runId (not sessionId),
-   * since bridge.interruptCurrentRun matches on active.runId. */
+  /** runId of the in-process activeRun, when activeRunning is true. */
   activeRunRunId?: string;
   /** 读取失败原因；有值时卡片显示错误而不是「暂无消息」。 */
   error?: string;
@@ -633,13 +620,7 @@ export function readSessionDisplayState(
   };
 }
 
-/**
- * Shared logic for switching cwd with user feedback.
- * Used by cmdCd, cmdWs use, and handleLsSwitch to ensure consistent behavior:
- * 1. Set cwd (and clear sessionId per §9.1)
- * 2. Auto-resume newest session if available
- * 3. Return appropriate CommandResult (auto-resume card or plain text)
- */
+/** Shared logic for switching cwd with user feedback. — Set cwd (and clear sessionId per §9.1) 2. */
 export function switchCwdAndNotify(
   host: CommandRouter,
   userId: string,
@@ -690,12 +671,8 @@ export function buildAutoResumeCard(
 }
 
 /**
- * Shared body of the two "resume-like" cards（cwd 切换后的 auto-resume 与
- * config.save 换 agent）：两者都是同一序列 readSessionDisplayState →
- * buildResumeActionButtons → buildSessionHistoryCard，差异仅 4 处——
- * Compact 按钮（仅 auto-resume，canCompactSession 门控）、标题文案、
- * headerText 的「已恢复…会话」行与可选尾部行、空会话占位——全部参数化，
- * 共享序列只留一份（Clean Code DRY）。
+ * Shared body of the two "resume-like" cards（cwd 切换后的 auto-resume 与 config.save 换
+ * agent）：两者都是同一序列 readSessionDisplayState…
  */
 export function buildResumeLikeCard(
   host: CommandRouter,
@@ -779,29 +756,13 @@ export function buildResumeLikeCard(
   return { card };
 }
 
-/**
- * Whether a session of the given agent kind can be compacted from a resume
- * card. duck-typing — check if the runner has `runCompact`
- * (codex app-server, kimi acp), instead of hardcoding agentKind === 'codex'.
- */
+/** Whether a session of the given agent kind can be compacted from a resume card. */
 function canCompactSession(host: CommandRouter, agentKind: string, cwd?: string): boolean {
   if (!cwd) return false;
   return host.bridge.hasRunCompact(agentKind as AgentKind);
 }
 
-/**
- * Assemble the action buttons for a resume / session-history card.
- * Shared by buildAutoResumeCard, buildConfigSwitchCard, and cmdResume so the
- * button set (stop / compact / new-session) follows one contract instead of
- * drifting per call site.
- *
- * - stop: only when the session has an in-memory active run (isActive), bound
- *   to the real activeRun.runId so bridge.interruptCurrentRun can match.
- * - compact: only when a compact-capable runner applies and the session is
- *   not running (a live run would occupy the runner, so compaction would
- *   fail). The caller passes `compact` only when canCompactSession holds.
- * - new-session: when requested (always shown on resume cards).
- */
+/** Assemble the action buttons for a resume / session-history card. */
 function buildResumeActionButtons(opts: {
   isActive: boolean;
   activeRunRunId?: string;
@@ -847,11 +808,8 @@ function buildResumeActionButtons(opts: {
 }
 
 /**
- * DSH /resume preset 一致性校验：返回 mismatch 详情，或 undefined（一致/不可判定）。
- *
- * session 的 preset 在创建时固定（§2.1）。通过 listSessions 拿到目标 session 的
- * agentPreset 与当前配置比对：不一致时不静默复用（返回提示），一致或查询失败
- * （无法判定）时不阻断，避免 DSH 离线导致 /resume 完全不可用。
+ * DSH /resume preset 一致性校验：返回 mismatch 详情，或 undefined（一致/不可判定）。 — session 的 preset
+ * 在创建时固定（§2.1）。
  */
 export function dshPresetMismatch(
   host: CommandRouter,
@@ -876,11 +834,7 @@ export function dshPresetMismatch(
   return { sessionPreset, currentPreset };
 }
 
-/**
- * Build CardKit 2.0 /active card from bridge memory (not file system).
- * Shows only runs that were started by THIS bridge process.
- * Paginates with ACTIVE_PAGE_SIZE (default 20) items per page.
- */
+/** Build CardKit 2.0 /active card from bridge memory (not file system). */
 export function buildActiveCardFromMemory(
   activeRuns: Array<{
     runId: string;
@@ -983,16 +937,8 @@ export function buildActiveCardFromMemory(
 }
 
 /**
- * Render one section of the /active（/ps）card — the agent-runs and
- * bash-runs sections are the same loop (title line → per-entry rows →
- * stop button → trailing hr) and differ only in the title and the two
- * per-entry content rows, which the caller supplies via `renderRows`.
- *
- * Cross-section offset accounting (caller threads `remaining`/`skipped`
- * through the returned value): entries rendered decrement `remaining` and
- * consume the offset (`skipped` → 0, so the next section renders from its
- * own head); a section the offset/page has moved past deducts its full size
- * from `skipped` instead, so agent runs eat the offset before bash runs do.
+ * Render one section of the /active（/ps）card — the agent-runs and bash-runs sections are the same loop
+ * (title line → per-…
  */
 function appendActiveCardSection<T extends { runId: string; cwd: string; terminal: string }>(
   elements: object[],

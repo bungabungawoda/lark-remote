@@ -37,14 +37,7 @@ function isAlive(proc: ChildProcess): boolean {
   return proc.exitCode === null && proc.signalCode === null;
 }
 
-/**
- * 向进程组发一个信号；返回失败原因，null 表示已送达或无需送达。
- *
- * ESRCH 有两种完全不同的语义：① 进程组随子进程退出而消失（真成功）；
- * ② 子进程压根没建独立进程组（未 detached，pgid ≠ pid），组信号从没命中过。
- * 把两者都当成功会让「非组长」的子进程静默残留，因此 ESRCH 时退回单 pid
- * 信号：能送达就杀掉，仍 ESRCH 才说明进程确实没了。正常路径零额外 kill 调用。
- */
+/** 向进程组发一个信号；返回失败原因，null 表示已送达或无需送达。 */
 function signalGroup(pgid: number, signal: NodeJS.Signals): string | null {
   try {
     process.kill(pgid, signal);

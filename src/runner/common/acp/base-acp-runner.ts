@@ -1,26 +1,9 @@
 /**
- * BaseAcpRunner: shared turn machinery for the kimi / opencode ACP runners.
- *
- * Both runners extend ConnectionBasedRunner; session/resume→set_config→
- * turn_started→prompt orchestration, compact orchestration, approval response
- * dispatch, cancel/clear/release plumbing and the pendingApprovals registry
- * live here. What stays in subclasses:
- *   - applyTurnSettings: mode/model下发 semantics differ (kimi unconditional,
- *     opencode conditional on cached values)
- *   - onCompactPromptFired: default is synchronous settlement (opencode /
- *     codebuddy); kimi overrides to poll wire.jsonl compaction records (§5.2,
- *     background compaction)
- *   - shouldDeferStop: kimi defers while prompt unsettled, opencode defers
- *     until the prompt has been SENT (deliberately narrower window)
- *   - handleNotification: agent-specific filtering (kimi: terminal-backed Bash)
- *   - handleServerRequest: default is translator dispatch + METHOD_NOT_FOUND
- *     fallback; kimi overrides to serve terminal/* reverse RPC and question
- *     elicitation
- *   - buildApprovalOutcome: default parameterised by `approvalKinds`; kimi
- *     overrides for its question bridge
- *   - getStatusInfo / updateApprovalMode: agent-specific extras & mode vocab
+ * BaseAcpRunner: shared turn machinery for the kimi / opencode ACP runners. — What stays in subclasses: -
+ * applyTurnSettings: mode/model下发 semantics differ (kimi unconditional, opencode conditional on cached
+ * values) - onCompactPromptFired: default is synchro…
  */
-import type { AgentKind } from '../../../agent-kinds.js';
+import { AGENT_DISPLAY_NAMES, type AgentKind } from '../../../agent-kinds.js';
 import type { AgentSessionReader } from '../../../session-contract.js';
 import type { AgentEvent, SpawnOptions } from '../../types.js';
 import { ConnectionManager } from '../jsonrpc/connection-manager.js';
@@ -75,17 +58,80 @@ const IMAGE_MIME_BY_EXT: Record<string, string> = {
   bmp: 'image/bmp',
 };
 
+/** 消息文案里的 agent 名；opencode 故意用小写（既有日志/错误文案口径）。 */
+const ACP_AGENT_LABEL: Partial<Record<AgentKind, string>> = {
+  opencode: 'opencode',
+};
+
+/** BaseAcpRunner 的 super() 参数（四家 ACP runner 构造器共用）。 */
+export function acpRunnerBaseOptions(opts: {
+  kind: AgentKind;
+  sessionReader: AgentSessionReader;
+  turnIdleTimeoutMs?: number;
+  additionalDirectories?: string[];
+}): {
+  kind: AgentKind;
+  sessionReader: AgentSessionReader;
+  turnIdleTimeoutMs?: number;
+  additionalDirectories?: string[];
+} {
+  return {
+    kind: opts.kind,
+    sessionReader: opts.sessionReader,
+    turnIdleTimeoutMs: opts.turnIdleTimeoutMs,
+    additionalDirectories: opts.additionalDirectories,
+  };
+}
+
+/** ACP 连接装配参数：initialize 能力表 + 连接日志所需的最小差异。 */
+export interface AcpConnectionConfig {
+  kind: AgentKind;
+  binary: string;
+  args: string[];
+  env?: Record<string, string | undefined>;
+  requestTimeoutMs?: number;
+  idleTtlMs?: number;
+  clientCapabilities: object;
+  /** 「connected to <name> <version>」里的产品名。 */
+  displayName: string;
+  /** 每次（重）连接后额外重置的 runner 状态；能力捕获已由本函数完成。 */
+  onConnected?: (result: unknown) => void;
+}
+
+/** 建 ACP ConnectionManager：统一 initialize 握手、能力捕获与连接日志。 */
+export function createAcpConnectionManager(
+  cfg: AcpConnectionConfig,
+  capture: (result: unknown) => void,
+): ConnectionManager {
+  return new ConnectionManager({
+    binary: cfg.binary,
+    args: cfg.args,
+    env: cfg.env,
+    requestTimeoutMs: cfg.requestTimeoutMs,
+    idleTtlMs: cfg.idleTtlMs,
+    initializeParams: {
+      protocolVersion: 1,
+      clientCapabilities: cfg.clientCapabilities,
+    },
+    onConnected: (result) => {
+      capture(result);
+      cfg.onConnected?.(result);
+      const version = (result as { agentInfo?: { version?: string } } | undefined)?.agentInfo
+        ?.version;
+      if (version) {
+        getLogger().info(`[${cfg.kind}-acp-runner] connected to ${cfg.displayName} ${version}`);
+      }
+    },
+  });
+}
+
 export abstract class BaseAcpRunner<
   TTranslator extends BaseAcpTranslator,
 > extends ConnectionBasedRunner<JsonRpcClient, AcpTranslatorEvent> {
   protected readonly connectionManager: ConnectionManager;
   protected currentTranslator: TTranslator | null = null;
   protected activeSessionId: string | null = null;
-  /**
-   * 本轮 cwd。上游 401 时要按 cwd 丢掉 ConnectionManager 里的常驻连接：
-   * 长驻 ACP 子进程持有旧登录态，不释放的话后续 turn 复用同一条连接，
-   * 用户重新登录后仍会持续 401（/restart 也救不回来）。
-   */
+  /** 本轮 cwd。 */
   protected authFailureCwd: string | null = null;
   protected model?: string;
   /** Extra roots the agent may access (config; gated by server capability). */
@@ -128,10 +174,7 @@ export abstract class BaseAcpRunner<
   // Capability capture & gating
   // =========================================================================
 
-  /**
-   * Record the initialize result (call from each subclass's `onConnected`).
-   * Kept in the base so every gated operation reads the same snapshot.
-   */
+  /** Record the initialize result (call from each subclass's `onConnected`). */
   protected captureInitializeResult(result: unknown): void {
     this.agentCaps = parseAgentCapabilities(result);
     getLogger().info(
@@ -147,26 +190,38 @@ export abstract class BaseAcpRunner<
     return this.configOptions;
   }
 
+  protected get logTag(): string {
+    return `${this.kind}-acp-runner`;
+  }
+
+  private get acpLabel(): string {
+    return ACP_AGENT_LABEL[this.kind] ?? AGENT_DISPLAY_NAMES[this.kind];
+  }
+
+  protected get turnTimeoutErrorMessage(): string {
+    return `${this.acpLabel} ACP turn timed out`;
+  }
+
+  protected get turnInterruptedErrorMessage(): string {
+    return `${this.acpLabel} ACP turn interrupted`;
+  }
+
   /** failTurn message when the ACP connection drops mid-turn. */
-  protected abstract get connectionClosedMessage(): string;
+  protected get connectionClosedMessage(): string {
+    return `${this.acpLabel} ACP connection closed`;
+  }
+
+  protected shouldDeferStop(): boolean {
+    return !this.promptSent;
+  }
 
   /** Create the per-turn translator instance. */
   protected abstract createTranslator(): TTranslator;
 
-  /**
-   * Apply turn-scoped settings on a fresh session: configured model and
-   * permission/mode. kimi sends both unconditionally (fresh ACP sessions
-   * always start in 'default'), opencode skips when the cached value already
-   * matches. Failures are non-fatal (warn only).
-   */
+  /** Apply turn-scoped settings on a fresh session: configured model and permission/mode. */
   protected abstract applyTurnSettings(client: JsonRpcClient, sessionId: string): Promise<void>;
 
-  /**
-   * session/new|resume retry policy. Default: no retry. Agents whose ACP
-   * server sits behind a separately-starting service (opencode v2) override
-   * this to absorb a transient `ServiceUnavailableError` without failing the
-   * whole turn.
-   */
+  /** session/new|resume retry policy. */
   protected sessionSetupRetryDelaysMs(): number[] {
     return [];
   }
@@ -182,13 +237,8 @@ export abstract class BaseAcpRunner<
   }
 
   /**
-   * 本轮会话决策（setupTurn / runCompact 共用）。默认沿用既有语义：带
-   * sessionId → session/resume，否则 session/new。
-   *
-   * 'reuse' = 会话已在当前连接上 open（如 qoder 长驻连接上一轮的会话保持
-   * active，再发 session/resume 会被 CLI 拒绝 "already open (state=active)"
-   * ，2026-11-07 真机实测），跳过建会话 RPC 直接 prompt。子类按各自 CLI 的
-   * 语义覆写；默认恒不 reuse，kimi/opencode/codebuddy 行为不变。
+   * 本轮会话决策（setupTurn / runCompact 共用）。 — 默认沿用既有语义：带 sessionId → session/resume，否则
+   * session/new。
    */
   protected turnSessionPlan(
     opts: SpawnOptions,
@@ -198,10 +248,8 @@ export abstract class BaseAcpRunner<
   }
 
   /**
-   * Dispatch the compact prompt result once fired. Default = 同步结算
-   * （opencode / codebuddy 的 /compact 都在 prompt 结算前完成，无后台观察通道）：
-   * 标准 prompt-settle 翻译 + 代际捕获。kimi 的压缩是后台任务，覆写本方法
-   * 轮询 wire.jsonl 的新终态记录（§5.2）。
+   * Dispatch the compact prompt result once fired. — kimi 的压缩是后台任务，覆写本方法轮询 wire.jsonl
+   * 的新终态记录（§5.2）。
    */
   protected onCompactPromptFired(
     promptPromise: Promise<SessionPromptResult>,
@@ -252,19 +300,7 @@ export abstract class BaseAcpRunner<
     }
   }
 
-  /**
-   * 建立会话（session/new|resume），重试耗尽后丢弃该 cwd 缓存的连接。
-   *
-   * 「服务端未就绪」类错误（isRetryableSessionSetupError）说明这个 agent server
-   * 自身半死：opencode v2 的 location 在每轮拉起的 `opencode acp` 子进程里 boot，
-   * boot 期间后台服务不可用会让它长期停在未激活，后续轮次复用同一连接只会重复
-   * 失败——用户重启 opencode service 也治不好，因为连接缓存在本进程里
-   * （4 次重试全失败，重启服务与 lark-remote 都无效）。丢掉连接
-   * 后下一轮重新 spawn，拿到的是新进程的新状态。
-   *
-   * 只对声明为可重试的错误生效：kimi 等沿用默认 `isRetryableSessionSetupError`
-   * = false，行为不变（session id 不存在之类的确定性失败不踢连接）。
-   */
+  /** 建立会话（session/new|resume），重试耗尽后丢弃该 cwd 缓存的连接。 */
   private async setupSessionWithRetry<T>(cwd: string, fn: () => Promise<T>): Promise<T> {
     try {
       return await this.withSessionSetupRetry(fn);
@@ -290,12 +326,7 @@ export abstract class BaseAcpRunner<
     }
   }
 
-  /**
-   * Attach configured extra roots to session/new|resume. Only agents that
-   * advertise `sessionCapabilities.additionalDirectories` get the field —
-   * sending it to a server that did not advertise it can fail the whole
-   * session setup (strict zod schemas reject unknown keys in some versions).
-   */
+  /** Attach configured extra roots to session/new|resume. */
   private applySessionRootParams(params: {
     additionalDirectories?: string[];
     mcpServers?: unknown[];
@@ -378,10 +409,7 @@ export abstract class BaseAcpRunner<
     await this.connectionManager.disposeAll();
   }
 
-  /**
-   * Respond to an approval server request. `response` is the bridge
-   * ApprovalAction (`{ action: 'accept' | 'decline' | 'cancel' }`).
-   */
+  /** Respond to an approval server request. */
   async respondApproval(requestId: number | string, response: unknown): Promise<void> {
     respondAcpApproval({
       client: this.currentClient,
@@ -396,10 +424,7 @@ export abstract class BaseAcpRunner<
   /** 各 ACP 服务端的 option kind 候选表；默认 buildApprovalOutcome 用它映射。 */
   protected abstract get approvalKinds(): AcpApprovalKinds;
 
-  /**
-   * Agent-specific outcome encoding. 默认实现按 approvalKinds 把 bridge 动作
-   * 映射为 permission optionId；kimi 的 question 桥另有形态，覆写本方法。
-   */
+  /** Agent-specific outcome encoding. */
   protected buildApprovalOutcome(
     action: string,
     pending: AcpPendingApproval,
@@ -448,9 +473,8 @@ export abstract class BaseAcpRunner<
   }
 
   /**
-   * Standard prompt-settle translation: on resolve → result event (unless
-   * stopRequested); on reject → error result (or warn when already stopped).
-   * `context` only decorates the stopRequested warn line.
+   * Standard prompt-settle translation: on resolve → result event (unless stopRequested); on reject → error
+   * result (or warn…
    */
   protected handlePromptRejected(
     err: unknown,
@@ -483,9 +507,8 @@ export abstract class BaseAcpRunner<
   }
 
   /**
-   * translator 打标的 401 是身份失效信号：先丢掉本 cwd 的长驻连接，让下一轮
-   * acquire 用磁盘上的新登录态重新 spawn。目录缓存 / 持久会话 / runner 槽位
-   * 由 bridge 在消费这个 result 事件时一并清理（它同时持有这三份状态）。
+   * translator 打标的 401 是身份失效信号：先丢掉本 cwd 的长驻连接，让下一轮 acquire 用磁盘上的新登录态重新
+   * spawn。
    */
   private maybeHandleAuthenticationFailure(resultEvent: AgentEvent): void {
     if (resultEvent.type !== 'result' || !resultEvent.authFailure) return;
@@ -545,13 +568,9 @@ export abstract class BaseAcpRunner<
   }
 
   /**
-   * User text plus native image blocks when the agent advertises
-   * `promptCapabilities.image`. The `<file path>` reference from the text
-   * prompt stays in place: it remains the stable handle for non-image files
-   * and for agents without the capability.
-   *
-   * Reading is best-effort: a missing/oversized/unreadable image logs a warn
-   * and is skipped, never failing the turn (the text path still works).
+   * User text plus native image blocks when the agent advertises `promptCapabilities.image`. — Reading is
+   * best-effort: a missing/oversized/unreadable image logs a warn and is skipped, never failing the turn (the
+   * text path still works).
    */
   private buildPromptBlocks(text: string, opts?: SpawnOptions): SessionPromptContentBlock[] {
     const blocks: SessionPromptContentBlock[] = [{ type: 'text', text }];
@@ -746,9 +765,8 @@ export abstract class BaseAcpRunner<
   protected onSessionEstablished(_result: SessionResumeResult | SessionNewResult): void {}
 
   /**
-   * Shared notification dispatch: translate, push, and refresh the
-   * control-plane snapshots (advertised commands, /status config). Subclasses with
-   * extra filtering call this after their own guard.
+   * Shared notification dispatch: translate, push, and refresh the control-plane snapshots (advertised
+   * commands, /status co…
    */
   protected dispatchNotification(method: string, params: unknown): void {
     const translator = this.currentTranslator;
@@ -772,9 +790,8 @@ export abstract class BaseAcpRunner<
   protected abstract handleNotification(method: string, params: unknown): void;
 
   /**
-   * 默认 server-request 编排：translator 产出事件 → 登记审批 + 推流；
-   * 无事件 → respondError(METHOD_NOT_FOUND)，否则服务端会一直挂着等回信。
-   * kimi 覆写（terminal/* 反向 RPC + question elicitation 特判）。
+   * 默认 server-request 编排：translator 产出事件 → 登记审批 + 推流；无事件 →
+   * respondError(METHOD_NOT_FOUND)，否则服务端会一直挂着等回信。
    */
   protected handleServerRequest(id: number | string, method: string, params: unknown): void {
     const events: AcpTranslatorEvent[] =
@@ -812,10 +829,7 @@ export abstract class BaseAcpRunner<
     this.pushEvents(events);
   }
 
-  /**
-   * 解析不出的 elicitation/create 的兜底响应；`undefined` 表示不支持表单的
-   * agent 走默认 METHOD_NOT_FOUND。opencode / qoder 覆写为 `{action:'cancel'}`。
-   */
+  /** 解析不出的 elicitation/create 的兜底响应；`undefined` 表示不支持表单的 agent 走默认 METHOD_NOT_FOUND。 */
   protected unparseableElicitationResponse(): unknown | undefined {
     return undefined;
   }

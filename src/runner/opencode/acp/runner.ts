@@ -1,48 +1,31 @@
 /**
- * OpencodeAcpRunner: workspace-lifetime runner using opencode's ACP mode
- * (`opencode acp`, JSON-RPC over stdio). Registered as the opencode agent's
- * runner.
- *
- * Flow per run: acquire persistent connection → session/new or session/resume
- * → synthetic init → session/prompt → consume session/update notifications
- * until prompt settles → result event.
- *
- * Turn/connection/compact/approval orchestration lives in BaseAcpRunner;
- * opencode-specific parts:
- * - session/set_mode applies the configured mode (build/plan; default 'build'
- *   keeps manual approvals flowing); opencode sends no set_mode notification,
- *   so the client refreshes the local mode view itself
- * - no wire.jsonl compaction polling (opencode /compact is synchronous:
- *   service.ts:555-571 summarize completes before the prompt response)
- * - text/thinking go to the assistant incremental channel (opencode wire
- *   deltas), not turn_diff snapshots
- * - OpencodeLogErrorMonitor tails opencode's own log for LLM stream errors
- *   the ACP protocol never forwards
+ * OpencodeAcpRunner: workspace-lifetime runner using opencode's ACP mode (`opencode acp`, JSON-RPC over
+ * stdio). — Turn/connection/compact/approval orchestration lives in BaseAcpRunner; opencode-specific parts: -
+ * session/set_mode applies the configured mode (build/plan; default 'build' keeps m…
  */
 
 import type { AgentKind } from '../../../agent-kinds.js';
 import type { AgentSessionReader } from '../../../session-contract.js';
 import type { AgentStatusInfo } from '../../types.js';
 import {
-  ConnectionManager,
-  type ConnectionManagerOptions,
-} from '../../common/jsonrpc/connection-manager.js';
+  acpRunnerBaseOptions,
+  BaseAcpRunner,
+  createAcpConnectionManager,
+} from '../../common/acp/base-acp-runner.js';
 import { JsonRpcClient } from '../../common/jsonrpc/client.js';
 import { OpencodeAcpTranslator } from './translator.js';
 import {
   type SessionNewResult,
   type SessionResumeResult,
   type SessionSetModeParams,
-  type ElicitationCreateResponse,
 } from '../../common/acp/protocol-types.js';
 import {
   OPENCODE_APPROVAL_KINDS,
   type AcpApprovalKinds,
   type AcpPendingApproval,
 } from '../../common/acp/acp-approval.js';
-import { encodeAnswersByIndex } from '../../question-common.js';
+import { encodeQuestionAnswerOutcome } from '../../common/acp/base-translator.js';
 import { getLogger } from '../../../logger/index.js';
-import { BaseAcpRunner } from '../../common/acp/base-acp-runner.js';
 import { OpencodeLogErrorMonitor, resolveOpencodeLogPath } from './error-monitor.js';
 
 // =============================================================================
@@ -56,9 +39,7 @@ export interface OpencodeAcpRunnerOptions {
   binary?: string;
   /** Environment variables. */
   env?: Record<string, string | undefined>;
-  /** Args to spawn the ACP server with. Defaults to `['acp']`. Note: no
-   *  explicit `--cwd` — opencode acp defaults --cwd to the process cwd, which
-   *  the transport already sets to the cwd (cli/cmd/acp.ts:13-17). */
+  /** Args to spawn the ACP server with. */
   acpArgs?: string[];
   /** Request timeout in milliseconds. */
   requestTimeoutMs?: number;
@@ -79,6 +60,19 @@ export interface OpencodeAcpRunnerOptions {
 
 /** opencode extension notification for subagent (child session) updates. */
 const OPENCODE_CHILD_UPDATE_METHOD = 'opencode/session/child_update';
+
+/**
+ * ACP handshake: declare no fs/terminal capabilities — opencode only reads _meta['terminal-auth']
+ * (service.ts:102) and ga…
+ */
+const OPENCODE_CLIENT_CAPABILITIES = {
+  fs: { readTextFile: false, writeTextFile: false },
+  terminal: false,
+  elicitation: { form: {} },
+  // opencode emits compaction_update only when the client declares it.
+  session: { compaction: {} },
+  _meta: { 'opencode/child-session-updates': true },
+};
 
 /** Minimal configOption shape we read back for the current session mode. */
 interface SessionConfigOptionLike {
@@ -109,45 +103,21 @@ export class OpencodeAcpRunner extends BaseAcpRunner<OpencodeAcpTranslator> {
   private readonly announcedChildSessions = new Set<string>();
 
   constructor(opts: OpencodeAcpRunnerOptions) {
-    const managerOpts: ConnectionManagerOptions = {
-      binary: opts.binary ?? 'opencode',
-      args: opts.acpArgs ?? ['acp'],
-      env: opts.env,
-      requestTimeoutMs: opts.requestTimeoutMs,
-      idleTtlMs: opts.idleTtlMs,
-      // ACP handshake: declare no fs/terminal capabilities — opencode only
-      // reads _meta['terminal-auth'] (service.ts:102) and gates edit-apply on
-      // the client's fs capability (permission.ts:99-115), which we refuse.
-      // elicitation.form opens AskUserQuestion (form === null/absent disables
-      // the tool and the server cancels the question).
-      initializeParams: {
-        protocolVersion: 1,
-        clientCapabilities: {
-          fs: { readTextFile: false, writeTextFile: false },
-          terminal: false,
-          elicitation: { form: {} },
-          // opencode emits compaction_update only when the client declares it.
-          session: { compaction: {} },
-          _meta: { 'opencode/child-session-updates': true },
-        },
-      },
-      onConnected: (result) => {
-        this.captureInitializeResult(result);
-        const version = (result as { agentInfo?: { version?: string } } | undefined)?.agentInfo
-          ?.version;
-        if (version) {
-          getLogger().info(`[opencode-acp-runner] connected to OpenCode ${version}`);
-        }
-      },
-    };
     super(
-      {
-        kind: opts.kind,
-        sessionReader: opts.sessionReader,
-        turnIdleTimeoutMs: opts.turnIdleTimeoutMs,
-        additionalDirectories: opts.additionalDirectories,
-      },
-      new ConnectionManager(managerOpts),
+      acpRunnerBaseOptions(opts),
+      createAcpConnectionManager(
+        {
+          kind: opts.kind,
+          binary: opts.binary ?? 'opencode',
+          args: opts.acpArgs ?? ['acp'],
+          env: opts.env,
+          requestTimeoutMs: opts.requestTimeoutMs,
+          idleTtlMs: opts.idleTtlMs,
+          clientCapabilities: OPENCODE_CLIENT_CAPABILITIES,
+          displayName: 'OpenCode',
+        },
+        (result) => this.captureInitializeResult(result),
+      ),
     );
     this.model = opts.model;
     this.configuredMode = opts.mode ?? 'build';
@@ -157,35 +127,7 @@ export class OpencodeAcpRunner extends BaseAcpRunner<OpencodeAcpTranslator> {
     });
   }
 
-  protected get logTag(): string {
-    return 'opencode-acp-runner';
-  }
-
-  protected get turnTimeoutErrorMessage(): string {
-    return 'opencode ACP turn timed out';
-  }
-
-  protected get turnInterruptedErrorMessage(): string {
-    return 'opencode ACP turn interrupted';
-  }
-
-  protected get connectionClosedMessage(): string {
-    return 'opencode ACP connection closed';
-  }
-
-  protected shouldDeferStop(): boolean {
-    return !this.promptSent;
-  }
-
-  /**
-   * Start watching opencode's own log for LLM stream errors of the active
-   * session. opencode ACP does not surface retry/error state to the client
-   * (no error/status notification type, session/list has no status field), so
-   * the log is the only channel that carries the real provider error. Without
-   * this, a quota error (e.g. opencode-go weekly limit) leaves session/prompt
-   * pending for the full retry-after backoff (~1h) and the Feishu card hangs
-   * until the idle watchdog.
-   */
+  /** Start watching opencode's own log for LLM stream errors of the active session. */
   private startErrorMonitor(sessionId: string): void {
     this.errorMonitor.start(sessionId, (message) => {
       getLogger().warn(
@@ -246,9 +188,8 @@ export class OpencodeAcpRunner extends BaseAcpRunner<OpencodeAcpTranslator> {
   }
 
   /**
-   * AskUserQuestion replies: the form channel expects
-   * `{action:'accept', content:{q0..qn}}`; decline/cancel/超时 map to the
-   * corresponding action. Non-question approvals keep the optionId mapping.
+   * AskUserQuestion replies: the form channel expects `{action:'accept', content:{q0..qn}}`;
+   * decline/cancel/超时 map to the c…
    */
   protected override buildApprovalOutcome(
     action: string,
@@ -258,17 +199,7 @@ export class OpencodeAcpRunner extends BaseAcpRunner<OpencodeAcpTranslator> {
     if (pending.kind !== 'question') {
       return super.buildApprovalOutcome(action, pending, response);
     }
-    if (action === 'answer') {
-      const answers =
-        (response as { answers?: Record<string, string | string[]> } | null)?.answers ?? {};
-      return {
-        action: 'accept',
-        content: encodeAnswersByIndex(pending.view.questions ?? [], answers, (i) => `q${i}`),
-      } satisfies ElicitationCreateResponse;
-    }
-    return {
-      action: action === 'decline' ? 'decline' : 'cancel',
-    } satisfies ElicitationCreateResponse;
+    return encodeQuestionAnswerOutcome(action, pending, response);
   }
 
   /** 解析不出的 elicitation form 回 cancel，让模型跳过提问继续 turn。 */
@@ -276,18 +207,7 @@ export class OpencodeAcpRunner extends BaseAcpRunner<OpencodeAcpTranslator> {
     return { action: 'cancel' };
   }
 
-  /**
-   * opencode 2 is ACP client → shared background daemon. The daemon can be
-   * starting or still activating location plugins when the first session is
-   * created; both surface as a JSON-RPC internal error. Retry a few times
-   * before failing the turn.
-   *
-   * 单次 attempt 自身还要等 opencode 侧超时（~10s），所以真实窗口 ≈ Σdelay +
-   * 每次的等待。daemon 刚重启时 `/api/model` 会因模型目录拉取
-   * 超时连续 503 约 7 分钟，旧退避 0.5/1.5/3s（合计 ~45s）全落在这段里，4 次
-   * 重试无一成功。现在铺到 ~75s + 每次超时 ≈ 2 分钟，覆盖一次冷启动窗口，
-   * 又不至于让真故障的用户干等太久。
-   */
+  /** opencode 2 is ACP client → shared background daemon. */
   protected override sessionSetupRetryDelaysMs(): number[] {
     return [500, 2000, 8000, 20000, 45000];
   }
@@ -299,11 +219,7 @@ export class OpencodeAcpRunner extends BaseAcpRunner<OpencodeAcpTranslator> {
     );
   }
 
-  /**
-   * 用户可见文案。这里刻意**不**建议 `opencode service restart`：卡住的是
-   * opencode 的模型目录/位置服务冷启动，重启只会清掉刚热好的状态、重新回到
-   * 同一个窗口（照提示重启两次仍然失败，等几分钟自己好了）。
-   */
+  /** 用户可见文案。 */
   protected override enrichSessionSetupError(err: unknown): Error {
     if (!this.isRetryableSessionSetupError(err)) {
       return super.enrichSessionSetupError(err);
@@ -326,18 +242,7 @@ export class OpencodeAcpRunner extends BaseAcpRunner<OpencodeAcpTranslator> {
     };
   }
 
-  /**
-   * Hot-apply a mode change to the live ACP session.
-   *
-   * opencode's session/set_mode sends no notification — the client refreshes
-   * the local mode view itself. The local mode is always updated so
-   * `getStatusInfo()` (and therefore `/s`) reflects the new value
-   * immediately; when a session is connected, also re-sends session/set_mode
-   * so the running session picks up the new mode without waiting for the
-   * runner to be evicted/recreated. Failure is non-fatal: the next setupTurn
-   * re-applies the cached mode when it differs from the session's current
-   * mode.
-   */
+  /** Hot-apply a mode change to the live ACP session. */
   async updateApprovalMode(settings: { mode?: 'build' | 'plan' }): Promise<void> {
     if (settings.mode !== undefined) {
       this.configuredMode = settings.mode;
@@ -351,9 +256,8 @@ export class OpencodeAcpRunner extends BaseAcpRunner<OpencodeAcpTranslator> {
   // =========================================================================
 
   /**
-   * Track the current session mode and model from a session/new|resume
-   * result's configOptions (opencode buildModeSelectOption/buildModelSelectOption:
-   * {id, category, currentValue}).
+   * Track the current session mode and model from a session/new|resume result's configOptions (opencode
+   * buildModeSelectOpti…
    */
   private trackConfigOptions(result: { configOptions?: unknown }): void {
     const options = result.configOptions;
@@ -399,14 +303,7 @@ export class OpencodeAcpRunner extends BaseAcpRunner<OpencodeAcpTranslator> {
     }
   }
 
-  /**
-   * opencode subagent activity (declared via
-   * `_meta['opencode/child-session-updates']`). Child tool calls are forwarded
-   * into the parent card with the child id prefixed, so a subagent's work is
-   * visible without polluting the parent transcript; text deltas are ignored
-   * (they belong to the child transcript). The first frame of each child adds
-   * one notice line so the panel has a title.
-   */
+  /** opencode subagent activity (declared via `_meta['opencode/child-session-updates']`). */
   private handleChildSessionUpdate(params: unknown): void {
     if (typeof params !== 'object' || params === null) return;
     const envelope = params as {

@@ -78,24 +78,10 @@ function createStreamPump(
   };
 }
 
-/**
- * Lightweight bash executor for `!` commands.
- * Spawns `bash -c "<command>"` and yields stdout/stderr/exit as events.
- *
- * Output streaming is event-driven: the run loop races the next stdout/stderr
- * `data` event against process `exit`/`error`, so it wakes instantly on either
- * (no `setTimeout` busy-wait polling). This drops exit latency from ~100ms
- * (the previous poll granularity) to ~0 and avoids periodic CPU wakeups while
- * a long command produces no output. Each stream has a single `data` handler
- * that logs, enqueues, and wakes the loop.
- */
+/** Lightweight bash executor for `!` commands. */
 export class BashProcessRunner implements BashRunner {
   private currentProcess: ChildProcess | null = null;
-  /**
-   * 背压高水位/低水位（层④，参照 jsonl-stream.ts 的 pauseThreshold/
-   * resumeThreshold）。stdout/stderr 队列超过高水位时 pause 流（内存有界），
-   * 消费者 drain 到低水位后 resume。构造可注入以便测试用小水位。
-   */
+  /** 背压高水位/低水位（层④，参照 jsonl-stream.ts 的 pauseThreshold/ resumeThreshold）。 */
   private readonly queueHighWater: number;
   private readonly queueLowWater: number;
   private readonly terminator: Terminator;
@@ -257,11 +243,7 @@ export class BashProcessRunner implements BashRunner {
     }
   }
 
-  /**
-   * called by the process-level exit dispatcher on SIGINT/SIGTERM/exit.
-   * Kills the whole process group (leader + background children) via
-   * Terminator, matching agent-runner cleanupOnExit semantics.
-   */
+  /** called by the process-level exit dispatcher on SIGINT/SIGTERM/exit. */
   cleanupOnExit(): void {
     const proc = this.currentProcess;
     if (!proc || proc.exitCode !== null || proc.signalCode !== null) return;

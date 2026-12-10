@@ -1,10 +1,4 @@
-/**
- * Shared field-change patch helpers for agent config cards.
- *
- * `resetModelPatch` captures the "provider changed → reset model to the new
- * provider's first model" behavior that opencode/pi/codex config builders were
- * duplicating.
- */
+/** Shared field-change patch helpers for agent config cards. */
 
 /**
  * Build a model-reset patch when the provider field changes: if the current
@@ -28,13 +22,7 @@ export function resetModelPatch(
   return null;
 }
 
-/**
- * 取档位列表的中位值（切换模型后当前档位不受支持时的兜底）。
- *
- * 偶数长度的中位口径由调用方显式选择，避免各 builder 各写一套公式后漂移：
- * - `lower`：`(len-1)/2`，kimi/codex 既有口径；
- * - `upper`：`len/2`，DSH 需要偏高的一档（off/low → low）。
- */
+/** 取档位列表的中位值（切换模型后当前档位不受支持时的兜底）。 */
 export function pickMiddleValue<T>(
   values: readonly T[],
   bias: 'lower' | 'upper' = 'lower',
@@ -43,4 +31,19 @@ export function pickMiddleValue<T>(
   const index =
     bias === 'upper' ? Math.floor(values.length / 2) : Math.floor((values.length - 1) / 2);
   return values[index];
+}
+
+/**
+ * 切模型后的档位补丁：当前档位仍受支持 → null；否则取新清单中位，只有
+ * 清单为空才用 `fallback`（codex/kimi/DSH 共用的 with_model 语义）。
+ */
+export function effortResetPatch(
+  key: string,
+  current: string | undefined,
+  supported: readonly string[],
+  fallback?: string,
+  bias: 'lower' | 'upper' = 'lower',
+): { key: string; value: string | undefined } | null {
+  if (current && supported.includes(current)) return null;
+  return { key, value: pickMiddleValue(supported, bias) ?? fallback };
 }

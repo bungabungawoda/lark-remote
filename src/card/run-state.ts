@@ -41,11 +41,9 @@ export type RunTerminal =
   | 'goal_continuing';
 
 /**
- * 已收尾的 run 终态集合（卡片不再更新）。
- *
- * 单一来源：事件消费守卫、可压缩记账白名单、Compact 按钮可见性三处共用，
- * 禁止各自再抄一份字面量——三处漂移过一次（goal_continuing 只进白名单不进
- * 按钮判据），新增终态时必漏一处的风险是结构性的。
+ * 已收尾的 run 终态集合（卡片不再更新）。 — 单一来源：事件消费守卫、可压缩记账白名单、Compact
+ * 按钮可见性三处共用，禁止各自再抄一份字面量——三处漂移过一次（goal_continuing
+ * 只进白名单不进按钮判据），新增终态时必漏一处的风险是结构性的。
  */
 const RUN_TERMINAL_STATES = [
   'done',
@@ -65,13 +63,7 @@ export function isRunTerminal(terminal: RunTerminal): terminal is RunFinalTermin
 /** 仍在推进的两个状态（`RunTerminal` 的非终态部分）。 */
 type RunActiveTerminal = 'running' | 'finalizing';
 
-/**
- * 该状态是否仍在推进（running 或 finalizing）。
- *
- * `finalizing` 是「result 已到、进程还在收尾」的非终态：卡片仍要处理事件、
- * 仍要显示停止按钮。这个判据此前在 card/bridge 里逐字抄了四处，与
- * `isRunTerminal` 互为反义却各写各的——收在这儿与终态判据并排。
- */
+/** 该状态是否仍在推进（running 或 finalizing）。 */
 export function isRunActive(terminal: RunTerminal): terminal is RunActiveTerminal {
   return terminal === 'running' || terminal === 'finalizing';
 }
@@ -86,13 +78,8 @@ export interface ToolEntry {
   name: string;
   input: unknown;
   /**
-   * cached parse of `input` (the truncated string) into a record, so
-   * `tool-render.ts`'s `asRecord` does not re-`JSON.parse` on every render.
-   * Computed once at store time in `reduceAssistantEvent` from the SAME
-   * truncated string that the old per-render `asRecord` parsed — so a
-   * truncation-broken JSON still yields `null` here (preserving the "over-cap
-   * input renders no summary" behavior). `undefined` means "not computed"
-   * (ToolEntries built outside the reduce path fall back to parsing `input`).
+   * cached parse of `input` (the truncated string) into a record, so `tool-render.ts`'s `asRecord` does not
+   * re-`JSON.parse`…
    */
   parsedInput?: Record<string, unknown> | null;
   output?: string;
@@ -172,10 +159,7 @@ export interface RunState extends UsageSnapshot {
   /** 本 run 结束时间（epoch ms）：终态后耗时定格，不再随渲染时刻增长。 */
   finishedAt?: number;
   blocks: RunBlock[];
-  /**
-   * The answer the user is waiting for. Kept outside `blocks` so progress
-   * traffic cannot evict or consume its display budget.
-   */
+  /** The answer the user is waiting for. */
   finalAnswer?: FinalAnswerState;
   sessionId?: string;
   resultSubtype?: 'success' | 'error' | 'interrupted';
@@ -208,12 +192,7 @@ export interface RunState extends UsageSnapshot {
    * 终态渲染（否则标记被消费后卡片误报「已被用户终止」）。
    */
   approvalExpired?: boolean;
-  /**
-   * 运行期状态投影（DSH `session/control` 的 contextPressure / sessionStats）。
-   *
-   * 只在 running/finalizing 渲染成状态行的一条（终态卡有权威 summary，不再
-   * 重复）。字段缺省 = 该维度暂无数据。
-   */
+  /** 运行期状态投影（DSH `session/control` 的 contextPressure / sessionStats）。 */
   liveStatus?: {
     contextUsed?: number;
     contextLimit?: number;
@@ -221,11 +200,8 @@ export interface RunState extends UsageSnapshot {
     toolMs?: number;
   };
   /**
-   * run 结束时仍在后台运行的任务。跨 turn 生命周期：卡片必须说清楚"这一轮
-   * 结束了，但还有东西在跑"，并给出逐个停止的入口。
-   *
-   * 收尾之后这份名单仍会被 `syncBackgroundJobs` 更新（宿主会继续推送任务
-   * 生命周期），所以它是"最后一次观测到的名单"，不是"收尾那一刻的名单"。
+   * run 结束时仍在后台运行的任务。 — 跨 turn
+   * 生命周期：卡片必须说清楚"这一轮结束了，但还有东西在跑"，并给出逐个停止的入口。
    */
   backgroundJobs?: BackgroundJobRoster[];
   /**
@@ -233,10 +209,7 @@ export interface RunState extends UsageSnapshot {
    * 只是"一轮结束"，宿主会自动续跑，卡片必须显示目标是什么、跑到第几轮。
    */
   goal?: GoalView;
-  /**
-   * goal 是否被成功观测过。`false` = 探测失败，渲染层不得据此断言"没有目标/
-   * 已完成"（把读不到当成没有，就退回了"任务在跑、卡片写完成"的旧缺陷）。
-   */
+  /** goal 是否被成功观测过。 */
   goalKnown?: boolean;
 }
 
@@ -332,14 +305,7 @@ function reduceApprovalExpiredEvent(state: RunState, event: AgentEvent): RunStat
 
 type RunStateReducer = (state: RunState, event: AgentEvent) => RunState;
 
-/**
- * event.type → 归约器。用 Map 而非对象字面量：`constructor`/`toString` 这类
- * 事件名会命中 Object.prototype。
- *
- * 表里的归约器各自持有窄事件参数（如 `ResultEvent`），而查表调用处按
- * `event.type` 精确路由后传入的运行时值一定是该窄类型；这里用一次整体类型
- * 断言把「窄参数函数」装进统一签名的表，运行时零影响（不改变任何行为）。
- */
+/** event.type → 归约器。 */
 const EVENT_REDUCERS = new Map<string, RunStateReducer>([
   ['system', reduceSystemEvent],
   ['run_status', reduceRunStatusEvent],
@@ -411,14 +377,7 @@ function reduceTurnStartedEvent(state: RunState, event: TurnStartedEvent): RunSt
   };
 }
 
-/**
- * Handle app-server turn_diff events. The translator emits FULL per-item
- * snapshots (accumulated text/reasoning/tool output/plan, current file-change
- * set). Each snapshot is scoped to a thread item (event.itemId); the block is
- * replaced in place to avoid duplication, and a NEW block is appended on the
- * item's first sight — so interleaved items keep their real chronology and
- * the active streaming content sits at the bottom, like the exec path.
- */
+/** Handle app-server turn_diff events. */
 // ── turn_diff 字段归约器（模块顶层命名函数）────────────────────────────────
 // 原来五个 `if (event.X !== undefined)` 分支连同传给 upsertSnapshotBlock 的
 // predicate/fallback/update 箭头闭包一起把 CC 顶到 33。现在每个字段一个命名
@@ -470,21 +429,6 @@ function updateTextDiffBlock(
     ...(event.refreshTimestamp ? { timestamp: ts } : {}),
     ...(complete ? { completedAt: ts } : {}),
   };
-}
-
-function applyTextDiff(next: RunState, event: TurnDiffEvent): RunState {
-  if (event.text === undefined) return next;
-  const ts = event.timestamp;
-  const complete = event.complete === true;
-  const blocks = markThinkingInactive(next.blocks);
-  const capped = upsertSnapshotBlock(
-    blocks,
-    textDiffMatches.bind(null, event),
-    makeTextDiffBlock.bind(null, event, ts, complete),
-    updateTextDiffBlock.bind(null, event, ts, complete),
-    !complete,
-  );
-  return withCappedBlocks(next, capped, 'streaming');
 }
 
 // -- reasoning --
@@ -611,21 +555,6 @@ function updatePlanDiffBlock(
   };
 }
 
-function applyPlanDiff(next: RunState, event: TurnDiffEvent): RunState {
-  if (event.plan === undefined) return next;
-  const ts = event.timestamp;
-  const complete = event.complete === true;
-  const newPlan = keepTailMarked(event.plan, MAX_REASONING_CHARS * 2);
-  const capped = upsertSnapshotBlock(
-    next.blocks,
-    planDiffMatches.bind(null, event),
-    makePlanDiffBlock.bind(null, newPlan, event, ts, complete),
-    updatePlanDiffBlock.bind(null, newPlan, complete, ts),
-    !complete,
-  );
-  return withCappedBlocks({ ...next, plan: newPlan }, capped);
-}
-
 // -- fileChanges --
 function makeFileChangeBlock(
   fc: FileChangeDiff,
@@ -681,9 +610,21 @@ interface SnapshotDiffSpec {
     complete: boolean,
     existing: RunBlock,
   ) => RunBlock;
-  footer: RunFooter;
+  footer?: RunFooter;
+  /** upsert 前的状态调整（text 需要先让 thinking 失活）。 */
+  before?: (state: RunState, event: TurnDiffEvent) => RunState;
+  /** 应用后的额外状态（plan 需要同步 state.plan）。 */
+  after?: (state: RunState, event: TurnDiffEvent) => RunState;
 }
 
+const TEXT_DIFF_SPEC: SnapshotDiffSpec = {
+  hasPayload: (e) => e.text !== undefined,
+  matches: textDiffMatches,
+  make: makeTextDiffBlock,
+  update: updateTextDiffBlock,
+  footer: 'streaming',
+  before: (state) => ({ ...state, blocks: markThinkingInactive(state.blocks) }),
+};
 const REASONING_DIFF_SPEC: SnapshotDiffSpec = {
   hasPayload: (e) => e.reasoning !== undefined,
   matches: reasoningDiffMatches,
@@ -698,38 +639,42 @@ const TOOL_DIFF_SPEC: SnapshotDiffSpec = {
   update: updateToolDiffBlock,
   footer: 'tool_running',
 };
+const PLAN_DIFF_SPEC: SnapshotDiffSpec = {
+  hasPayload: (e) => e.plan !== undefined,
+  matches: planDiffMatches,
+  make: (e, ts, complete) =>
+    makePlanDiffBlock(keepTailMarked(e.plan!, MAX_REASONING_CHARS * 2), e, ts, complete),
+  update: (e, ts, complete, existing) =>
+    updatePlanDiffBlock(keepTailMarked(e.plan!, MAX_REASONING_CHARS * 2), complete, ts, existing),
+  after: (state, e) => ({ ...state, plan: keepTailMarked(e.plan!, MAX_REASONING_CHARS * 2) }),
+};
 
 function applySnapshotDiff(spec: SnapshotDiffSpec, next: RunState, event: TurnDiffEvent): RunState {
   if (!spec.hasPayload(event)) return next;
+  const prepared = spec.before ? spec.before(next, event) : next;
+  const base = spec.after ? spec.after(prepared, event) : prepared;
   const ts = event.timestamp;
   const complete = event.complete === true;
   const capped = upsertSnapshotBlock(
-    next.blocks,
+    base.blocks,
     spec.matches.bind(null, event),
     spec.make.bind(null, event, ts, complete),
     spec.update.bind(null, event, ts, complete),
     !complete,
   );
-  return withCappedBlocks(next, capped, spec.footer);
+  return withCappedBlocks(base, capped, spec.footer);
 }
 
 /** 五个字段按固定顺序依次应用；顺序即卡片块的渲染顺序。 */
 const TURN_DIFF_APPLIERS: ReadonlyArray<TurnDiffApplier> = [
-  applyTextDiff,
+  applySnapshotDiff.bind(null, TEXT_DIFF_SPEC),
   applySnapshotDiff.bind(null, REASONING_DIFF_SPEC),
   applySnapshotDiff.bind(null, TOOL_DIFF_SPEC),
-  applyPlanDiff,
+  applySnapshotDiff.bind(null, PLAN_DIFF_SPEC),
   applyFileChangesDiff,
 ];
 
-/**
- * Handle app-server turn_diff events. The translator emits FULL per-item
- * snapshots (accumulated text/reasoning/tool output/plan, current file-change
- * set). Each snapshot is scoped to a thread item (event.itemId); the block is
- * replaced in place to avoid duplication, and a NEW block is appended on the
- * item's first sight — so interleaved items keep their real chronology and the
- * active streaming content sits at the bottom, like the exec path.
- */
+/** Handle app-server turn_diff events. */
 function reduceTurnDiffEvent(state: RunState, event: TurnDiffEvent): RunState {
   let next = state;
   for (const applier of TURN_DIFF_APPLIERS) {
@@ -739,14 +684,7 @@ function reduceTurnDiffEvent(state: RunState, event: TurnDiffEvent): RunState {
 }
 
 /**
- * Replace the last block matching `predicate` with `make`; if none matches,
- * append a block built by `fallback`. Snapshot semantics for app-server
- * turn_diff streams.
- *
- * `moveToEndWhenNotLast`: 当命中块不在数组末尾且为流式更新（complete=false）
- * 时，把更新后的块移到末尾。正常协议下 item 串行、流式块总是最后一个，
- * 此分支不触发；若真实 server 在同一个 item 上跨其他 item 续流 delta（违反
- * item 生命周期），流式内容仍会出现在卡片底部，而不是钉在旧位置。
+ * Replace the last block matching `predicate` with `make`; if none matches, append a block built by `fallback`.
  */
 function upsertSnapshotBlock(
   blocks: RunBlock[],
@@ -787,14 +725,7 @@ function reduceSystemEvent(
   return state;
 }
 
-/** Handle result event - transition to finalizing (non-terminal).
- *
- *  进程退出是唯一终态触发源。result 事件只暂存 resultSubtype +
- *  errorMsg（终态判定必需），不暂存 usage（由 bridge 局部变量捕获）。
- *  合并语义：多个 result 事件（agent 自身 + SpawningRunner.buildResultEvent 合成）
- *  - resultSubtype: error 优先（任一为 error 即 error）
- *  - errorMsg: 首个非 undefined 胜出（agent 的更具体）
- */
+/** Handle result event - transition to finalizing (non-terminal). */
 function reduceResultEvent(state: RunState, event: ResultEvent): RunState {
   // Pre-init result guard: Claude CLI --resume emits a historical result (from
   // the previous turn) before sending system.init for the new run. Without this
@@ -852,17 +783,7 @@ function reduceFinalAnswerEvent(state: RunState, event: FinalAnswerEvent): RunSt
   };
 }
 
-/**
- * Agents without an explicit final-answer marker use their last non-empty
- * assistant text block. Moving it out of `blocks` protects it from
- * MAX_BLOCKS and lets the renderer assign it first claim on card space.
- *
- * `authoritativeText` 是 runner 在 result 上带来的完整回答（见
- * `ResultEvent.finalAnswerText`）。blocks 里那条**通常**是完整的最新正文
- * （见 capStaleTextBlocks），但它可能已被更晚的正文顶替而降级成窗口副本，
- * 也可能在重连丢帧时缺内容；runner 给的全文优先级更高，是「输出永不截断」
- * 的主数据源。
- */
+/** Agents without an explicit final-answer marker use their last non-empty assistant text block. */
 function promoteFinalAnswer(
   state: RunState,
   source: 'protocol' | 'inferred',
@@ -897,24 +818,12 @@ function promoteFinalAnswer(
   return state;
 }
 
-/**
- * 后台任务名单 → RunState.backgroundJobs。
- *
- * 整份替换而非合并：事件本身就是"收尾那一刻仍在跑的完整名单"，合并会把上一
- * 轮已结束的任务留下来。用户点「停止」成功后由 bridge 直接从 state 里摘掉，
- * 不再走事件（那时已经没有 run 在消费流了）。
- */
+/** 后台任务名单 → RunState.backgroundJobs。 */
 function reduceBackgroundJobsEvent(state: RunState, event: BackgroundJobsEvent): RunState {
   return { ...state, backgroundJobs: event.jobs };
 }
 
-/**
- * 用户停止某个后台任务成功后，从卡片状态里摘掉它。
- *
- * run 此时已经收尾（没有流再消费事件），所以这条不走 reducer 的事件入口；但
- * RunState 的形状只允许在本模块内拼装——bridge 直接展开 state 曾把「摘一条」
- * 写成「整体重建」，字段一多就会漏带。
- */
+/** 用户停止某个后台任务成功后，从卡片状态里摘掉它。 */
 export function removeBackgroundJob(state: RunState, jobId: string): RunState {
   return {
     ...state,
@@ -936,10 +845,8 @@ const ENDED_JOB_STATUSES = new Set([
 ]);
 
 /**
- * 该任务是否仍在跑（`ended` / `unknown` 都不算）。
- *
- * 卡片据此决定要不要渲染「⏹ 停止」：给已经结束的任务留一个点了必然失败的
- * 按钮，等于逼用户拿「停止」当查询用。
+ * 该任务是否仍在跑（`ended` / `unknown` 都不算）。 — 卡片据此决定要不要渲染「⏹
+ * 停止」：给已经结束的任务留一个点了必然失败的按钮，等于逼用户拿「停止」当查询用。
  */
 export function isLiveBackgroundJob(job: BackgroundJobRoster): boolean {
   return job.status === undefined || RUNNING_JOB_STATUSES.has(job.status);
@@ -954,20 +861,7 @@ function bridgeJobStatus(status: string): string {
   return ENDED_JOB_STATUSES.has(status) ? 'ended' : status;
 }
 
-/**
- * 收尾后把宿主推来的整份任务名单同步进终态卡状态。
- *
- * 与 reducer 的分工：reducer 处理的是"收尾那一刻的名单"，只在 run 还在消费
- * 事件时有效；终态之后 `reduceRunState` 直接早退（终态幂等），名单只能由
- * 这里更新。
- *
- * 三条规则：
- * - 名单里消失 = 宿主已结算（`job/list` 是整份替换，摘掉即结束）→ `ended`；
- * - 名单里还在、宿主却给了终态词 → `ended`（有些宿主会把已结束的行留在名单里）；
- * - `ended` 是终态，不回退成 running —— 同一个 job id 不会重新开始跑。
- *
- * 无变化时返回**同一个 state 引用**：bridge 靠它跳过无谓的卡片 patch。
- */
+/** 收尾后把宿主推来的整份任务名单同步进终态卡状态。 */
 /** 单个已跟踪 job 与 roster 行的对账（原 tracked.map 回调）。 */
 function syncTrackedJob(
   job: BackgroundJobRoster,
@@ -1043,12 +937,7 @@ export function syncBackgroundJobs(
   return { ...state, backgroundJobs: next };
 }
 
-/**
- * 订阅断了但任务仍未结算：把在跑的任务标成「状态未知」。
- *
- * 监控中断不等于任务结束——不标出来，卡片又会退化成"最后一次观测当现状"，
- * 正是这次要修的那个缺陷。未知态仍保留停止按钮（用户还能尝试停掉）。
- */
+/** 订阅断了但任务仍未结算：把在跑的任务标成「状态未知」。 */
 export function markBackgroundJobsUnknown(state: RunState): RunState {
   const jobs = state.backgroundJobs;
   if (!jobs || jobs.length === 0) return state;
@@ -1061,12 +950,7 @@ export function markBackgroundJobsUnknown(state: RunState): RunState {
   return changed ? { ...state, backgroundJobs: next } : state;
 }
 
-/**
- * 运行期状态投影 → 状态行。
- *
- * 每帧只带一个投影 key，所以只合并"有值"的字段：用 undefined 覆盖会把另一
- * 维度（上一步算出的上下文水位）擦掉。
- */
+/** 运行期状态投影 → 状态行。 */
 function reduceRunStatusEvent(state: RunState, event: RunStatusEvent): RunState {
   const prev = state.liveStatus ?? {};
   const live = {
@@ -1180,15 +1064,9 @@ function reduceAssistantEvent(state: RunState, event: AssistantEvent): RunState 
 }
 
 /**
- * Merge a same-id tool_use patch into the existing tool block. Only fields the
- * patch can legitimately enrich are overwritten:
- *   - `input`/`parsedInput` — replaced only when the patch carries a non-empty
- *     object (an empty `{}` patch must not erase a command already rendered);
- *   - `summary` — replaced only when the patch supplies one;
- *   - `name` — kept from first sight (a completed opencode update has no kind,
- *     so its patch cannot know the mapped name).
- * Everything else (`status`, `output`, `completedAt`, `toolHint`) is preserved,
- * so an out-of-order patch after the tool_result cannot reset status to running.
+ * Merge a same-id tool_use patch into the existing tool block. — Only fields the patch can legitimately enrich
+ * are overwritten: - `input`/`parsedInput` — replaced only when the patch carries a non-empty object (an empty
+ * `{}` patch must not eras…
  */
 function mergeToolUse(existing: ToolEntry, incoming: ToolEntry): ToolEntry {
   const incomingHasInput =
@@ -1205,12 +1083,7 @@ function mergeToolUse(existing: ToolEntry, incoming: ToolEntry): ToolEntry {
   };
 }
 
-/** Handle tool_result content blocks (user message with tool results).
- *  rebuild ONLY the block matching `tool_use_id`, copying every other
- *  block by reference. The old `.map()` recreated all block objects per
- *  tool_result (O(N) allocations on the run-card hot path). Footer still
- *  advances to 'streaming' on every content block (parity with old behavior);
- *  only the blocks array is preserved by reference when nothing matches. */
+/** Handle tool_result content blocks (user message with tool results). */
 function reduceToolResultEvent(state: RunState, event: UserEvent): RunState {
   let next = state;
   for (const content of event.message.content) {
@@ -1264,13 +1137,7 @@ function reduceSessionInfoEvent(state: RunState, event: SessionInfoEvent): RunSt
   };
 }
 
-/**
- * Handle plan event — replace the plan document with the latest snapshot.
- * Every producer (ACP entries[] / Codex PlanStep[]) sends the whole current
- * plan, not an incremental delta. Appending snapshots reproduces the entire
- * list once per status change; a plan is a single stateful document, so the
- * reducer upserts one block with the newest content.
- */
+/** Handle plan event — replace the plan document with the latest snapshot. */
 function reducePlanEvent(state: RunState, event: PlanEvent): RunState {
   const newPlan = keepTailMarked(event.plan, MAX_REASONING_CHARS * 2);
   const withoutOldPlan = state.blocks.filter((b) => b.kind !== 'plan');
@@ -1363,10 +1230,9 @@ function stringifyUnknown(value: unknown): string {
 }
 
 /**
- * 尾块统一收口：keepLatestBlocks 截断 + omittedBlocks 计数 + footer 更新一步
- * 完成。所有「追加/更新块后只保留最新 MAX_BLOCKS 块」的事件归约共用（此前
- * 多处逐字重复）；`blocks` 必须传截断前的数组，被丢出的最旧块才会计入
- * omittedBlocks。`footer` 不传时保持原值（plan/file_change 归约不改 footer）。
+ * 尾块统一收口：keepLatestBlocks 截断 + omittedBlocks 计数 + footer 更新一步完成。 —
+ * 所有「追加/更新块后只保留最新 MAX_BLOCKS 块」的事件归约共用（此前多处逐字重复）；`blocks`
+ * 必须传截断前的数组，被丢出的最旧块才会计入 omittedBlocks。
  */
 function withCappedBlocks(next: RunState, blocks: RunBlock[], footer?: RunFooter): RunState {
   return {
@@ -1382,17 +1248,9 @@ function keepLatestBlocks(blocks: RunBlock[]): RunBlock[] {
 }
 
 /**
- * 给「已经不再是最新」的 text 块补上 `MAX_TEXT_CHARS` 存储窗口。
- *
- * 为什么最新一条不截：它就是卡片上的**输出**，终态还会被 `promoteFinalAnswer`
- * 提成最终回答。提前按窗口切掉头部，渲染层再怎么回答优先也补不回来
- * （16074 字符的回答只进到渲染层 12000 字符，且是从中间开始的）。
- *
- * 为什么其余 text 块仍然截：它们只是进度信息，卡片本来就只会展示最新几步；
- * 存储层必须保持有界（`MAX_BLOCKS` × 窗口），否则长 run 的内存随历史线性增长。
- *
- * 判定用「最后一次出现的 text 块」而不是「最后一个块」：工具/思考出现在正文之后
- * 时（例如回答写完再补一次思考），回答仍然是那张卡要展示的输出，不能因此被切。
+ * 给「已经不再是最新」的 text 块补上 `MAX_TEXT_CHARS` 存储窗口。 — 为什么其余 text
+ * 块仍然截：它们只是进度信息，卡片本来就只会展示最新几步；存储层必须保持有界（`MAX_BLOCKS` × 窗口），否则长
+ * run 的内存随历史线性增长。
  */
 function capStaleTextBlocks(blocks: RunBlock[]): RunBlock[] {
   let newestText = -1;
@@ -1417,14 +1275,8 @@ function capStaleTextBlocks(blocks: RunBlock[]): RunBlock[] {
 }
 
 /**
- * keepTail + 截断标记：被去头的存储内容以前缀如实标注（信息保真红线：禁止静默丢弃）。
- * 标记计入 maxChars 预算（存储总量仍 ≤ maxChars，保持既有长度不变量）。
- *
- * 计数口径：只统计**真实丢弃的正文**，不含标记自身开销。
- * 关键点是增量流下 `value` 往往已带上一次的标记（`marker + kept`）；若直接
- * 用 `value.length - kept.length` 计费，会把上一帧的标记文本也算进「已省略」，
- * 造成每帧显示十几字符的虚高。这里先剥离旧标记，把 N 定义为**从该块起始累计
- * 丢弃的正文数**（单调不减），再按「marker 计入预算」的不动点求最小 N。
+ * keepTail + 截断标记：被去头的存储内容以前缀如实标注（信息保真红线：禁止静默丢弃）。 — 标记计入 maxChars
+ * 预算（存储总量仍 ≤ maxChars，保持既有长度不变量）。
  */
 function keepTailMarked(value: string, maxChars: number): string {
   const prior = FRONT_OMISSION_MARKER_RE.exec(value);

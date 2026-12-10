@@ -9,9 +9,8 @@ import {
 } from './sessions.js';
 
 /**
- * Adapter that exposes CodeBuddy's session-reading functions through the
- * unified `AgentSessionReader` interface. Same shape as ClaudeSessionReader —
- * path config（configDir）住在 reader 构造器，router/bridge 只见契约接口。
+ * Adapter that exposes CodeBuddy's session-reading functions through the unified `AgentSessionReader`
+ * interface.
  */
 export class CodebuddySessionReader implements AgentSessionReader {
   private readonly configDir?: string;
@@ -20,11 +19,7 @@ export class CodebuddySessionReader implements AgentSessionReader {
     this.configDir = opts.configDir;
   }
 
-  /**
-   * cwd → 会话全集（mtime 倒序）缓存。listCodebuddySessions 每次全量
-   * readdir + stat + 逐文件 cwd 早停扫描，无 claude 式索引；TTL 窗口内的
-   * /resume 翻页与 getNewest 复用同一份快照（opencode reader 同款口径）。
-   */
+  /** cwd → 会话全集（mtime 倒序）缓存。 */
   private readonly listCache = new TtlCache<string, AgentSession[]>(10_000);
 
   listSessions(

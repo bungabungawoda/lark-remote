@@ -7,14 +7,7 @@ import type { CommandContext } from './index.js';
 import { getLogger } from '../logger/index.js';
 import { hasSessionContent } from '../session/session-content.js';
 
-/**
- * Stop 的宿主轮次入口（DSH）。
- *
- * 普通 run 的 stop 走 bridge.activeRuns：那是「本进程提交的 prompt」的登记表。
- * 恢复会话 / 上一个 bridge 实例 / DSH Web UI 起的 turn 没有本地 activeRun，
- * 但宿主仍然认 sessionId。这里把「按 sessionId 取消宿主 turn」收成一个入口，
- * /stop 的 fallback 与恢复卡按钮共用，避免两处各自拼 stop 语义。
- */
+/** Stop 的宿主轮次入口（DSH）。 */
 interface HostTurnStopDeps {
   sessionStore: SessionStore;
   sessionReaderRegistry: SessionReaderRegistry;

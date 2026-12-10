@@ -21,15 +21,8 @@ interface QrCodeInfo {
 const QR_IMAGE_NAME = 'qr-code.gif';
 
 /**
- * Print the scan-to-create QR code.
- *
- * The terminal symbol uses full blocks on Windows (half blocks there often
- * render wrong and cannot be scanned); the image file is offered whenever the
- * terminal cannot show a trustworthy symbol — Windows, or a window too narrow
- * for the symbol to fit without wrapping.
- *
- * Returns true when the fallback image was written, so the caller only cleans
- * up a file that actually exists.
+ * Print the scan-to-create QR code. — The terminal symbol uses full blocks on Windows (half blocks there often
+ * render wrong and cannot be scanned); the image file is offered whenever the terminal cannot show a trustwo…
  */
 function printRegistrationQr(info: QrCodeInfo, imagePath: string): boolean {
   console.log('请用飞书 App 扫描以下二维码完成应用创建：\n');
@@ -56,11 +49,7 @@ function printRegistrationQr(info: QrCodeInfo, imagePath: string): boolean {
   return wroteImage;
 }
 
-/**
- * Run the QR-code registration wizard. The user scans the QR with their
- * Feishu/Lark app to create a new application; the SDK polls until the
- * creation completes and returns the credentials.
- */
+/** Run the QR-code registration wizard. */
 async function runRegistrationWizard(configPath: string): Promise<WizardResult> {
   console.log('\n[lark-remote] 未检测到飞书应用配置，进入扫码创建向导。\n');
 
@@ -111,28 +100,13 @@ function hasFeishuCredentials(configPath: string): boolean {
   return Boolean(feishu && feishu.appId && feishu.appSecret);
 }
 
-/**
- * Persist a full config file seeded with the given feishu credentials.
- *
- * 走 atomicWrite（tmp+rename）而不是裸 writeFileSync：这份文件里有 appSecret，
- * 半截落盘 = 下次启动读不出凭据 + 盘上留着残密钥。目录创建由 atomicWrite 负责。
- */
+/** Persist a full config file seeded with the given feishu credentials. */
 function writeConfigWithCredentials(configPath: string, appId: string, appSecret: string): void {
   const config = AppConfigSchema.parse({ feishu: { appId, appSecret } });
   atomicWrite(configPath, YAML.stringify(config));
 }
 
-/**
- * Ensure a usable config exists before `loadConfig` is called.
- *
- * - If credentials are already present, do nothing.
- * - In an interactive terminal with missing credentials, run the QR-code
- *   registration wizard and write the resulting credentials back to the
- *   config file so startup can proceed.
- * - In a non-interactive context, do nothing here; `loadConfig` will then
- *   generate its template and exit with instructions (preserving the
- *   original behavior for tests and headless setups).
- */
+/** Ensure a usable config exists before `loadConfig` is called. */
 export async function ensureConfig(configPath: string): Promise<void> {
   if (hasFeishuCredentials(configPath)) return;
 

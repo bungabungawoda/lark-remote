@@ -1,24 +1,4 @@
-/**
- * DshClient — HTTP/WebSocket client for the DSH Web Host.
- *
- * DSH 0.2.x guardrails:
- *  1. `/api/*` and `/api/remote.mux` require a signed `dsh-auth-*` cookie.
- *     We mint the v1 cookie from DSH's durable browser-session secret; the
- *     launch token remains a fallback via `GET /?token=<launch token>`.
- *  2. Unary calls are POST `/api/<namespace>/<method>` envelopes whose
- *     `payload` is `{args:<request>}`.
- *  3. Live session data is a logical stream over `/api/remote.mux`:
- *     `{type:'open',streamId,endpoint:'session/follow',payload}` →
- *     `{type:'item',streamId,value}` / `{type:'end',streamId}`.
- *     The Gateway-owned `$events` stream carries answerable waterfalls:
- *     `approval/request` (tool permissions) and `user-questions/request`
- *     (`ask_user_question`); answers go back through `$events/result`.
- *
- * The client is stateless apart from the base URL and auth cookie: each
- * `run()` opens its own remote mux subscription and closes it on terminal.
- * `sessionEvents()` adds per-session filtering, reconnect + follow-snapshot
- * replay, and seq-based dedup.
- */
+/** DshClient — HTTP/WebSocket client for the DSH Web Host. */
 
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
@@ -185,12 +165,8 @@ async function readUnaryBody(method: string, res: Response): Promise<unknown> {
 }
 
 /**
- * session 服务就绪探测的默认预算。
- *
- * 0.2.2 的 HTTP/gateway 先于 `sessionController` 的异步 Service.init 就绪；
- * daemon 的端口探针看到的是「HTTP 已响应」，不是「session RPC 可用」。
- * 这段等待发生在 run 启动、任何 prompt 入队之前，宁可多等几秒也不能把
- * 启动竞态误报成 provider 配置错误。
+ * session 服务就绪探测的默认预算。 — 这段等待发生在 run 启动、任何 prompt
+ * 入队之前，宁可多等几秒也不能把启动竞态误报成 provider 配置错误。
  */
 const DEFAULT_SERVICE_READY_TIMEOUT_MS = 30_000;
 /** 单次就绪探测的 unary 预算：启动期的请求应该秒回或直接拒连。 */
@@ -198,12 +174,7 @@ const SERVICE_READY_PROBE_TIMEOUT_MS = 5_000;
 const SERVICE_READY_BACKOFF_MS = 200;
 const SERVICE_READY_BACKOFF_MAX_MS = 2_000;
 
-/**
- * run 期间 session/follow 连续断开的上限。超过后以明确错误终止本轮，
- * 而不是像 0.2.2 升级那次一样挂 39 分钟等 idle 看门狗。
- *
- * 只统计「已断开且重连失败」的时间；连接正常但模型长时间不出帧不算。
- */
+/** run 期间 session/follow 连续断开的上限。 */
 const DEFAULT_STREAM_DISCONNECT_TIMEOUT_MS = 90_000;
 
 /** Backoff between mux reconnects to avoid a hot loop on a dropping server. */
@@ -215,20 +186,16 @@ const RECONNECT_BACKOFF_MS = 200;
  */
 const RECONNECT_BACKOFF_MAX_MS = 5_000;
 
-/**
- * 第 `attempt` 次重连（0 起）前的等待时长：200ms 起指数翻倍，封顶 5s。
- * attempt 在收到任何一帧数据后归零（连接恢复即恢复正常节奏）。
- */
+/** 第 `attempt` 次重连（0 起）前的等待时长：200ms 起指数翻倍，封顶 5s。 */
 export function reconnectBackoffMs(attempt: number): number {
   const backoff = RECONNECT_BACKOFF_MS * 2 ** Math.max(0, attempt);
   return Math.min(RECONNECT_BACKOFF_MAX_MS, backoff);
 }
 
 /**
- * `goals/get` 的探测预算。
- *
- * 它只是给 goal 状态补一维进程内 activation：宿主侧是一次内存读，正常毫秒级；
- * 慢或不可用时留空（渲染层按"可能续跑"保守处理），不能拖住 run 的启动/收尾。
+ * `goals/get` 的探测预算。 — 它只是给 goal 状态补一维进程内
+ * activation：宿主侧是一次内存读，正常毫秒级；慢或不可用时留空（渲染层按"可能续跑"保守处理），不能拖住 run
+ * 的启动/收尾。
  */
 const GOAL_ACTIVATION_PROBE_TIMEOUT_MS = 1_500;
 
@@ -247,12 +214,7 @@ const FOLLOW_GAP_BACKFILL_PAGE_MESSAGES = 200;
 /** 快照缺口回填的页数上限（×PAGE_MESSAGES = 单次重连最多回补 4000 条消息）。 */
 const FOLLOW_GAP_BACKFILL_MAX_PAGES = 20;
 
-/**
- * 只在 turn 内部落盘的会话事件类型：看到它们说明 turn 还没结束。
- * 名单刻意保守——`user/message`（压缩 checkpoint 会以 turn:null 落盘）、
- * `job/*`（后台任务可在 turn 外结算）、`turn/end`、`command/*` 等都不算，
- * 判不出来时宁可放行，让 DSH 自己拒绝。
- */
+/** 只在 turn 内部落盘的会话事件类型：看到它们说明 turn 还没结束。 */
 const IN_TURN_EVENT_TYPES = new Set([
   'step/start',
   'step/end',
@@ -265,10 +227,8 @@ const IN_TURN_EVENT_TYPES = new Set([
 ]);
 
 /**
- * Parse the `inbox` projection into the pending items this repo consumes.
- *
- * The projection's items are wire data (typed `{}` by the server schema); keep
- * this defensive: one malformed row must not hide the others.
+ * Parse the `inbox` projection into the pending items this repo consumes. — The projection's items are wire
+ * data (typed `{}` by the server schema); keep this defensive: one malformed row must not hide the others.
  */
 function inboxItemsOf(values: Record<string, unknown>): DshInboxItem[] {
   const inbox = values.inbox;
@@ -299,15 +259,7 @@ function inboxItemsOf(values: Record<string, unknown>): DshInboxItem[] {
   return out;
 }
 
-/**
- * 一帧 `session/control` projection 展开成逐 key 变更。
- *
- * 0.2.2 起宿主把同一次提交里变更的多个 key 合成一帧
- * `{type:'projection', sessionId, seq, changes:[{key,val}]}`；0.2.1 及更早是
- * 一帧一个 key（`{sessionId, key, value, seq}`）。两种形态都收：只认旧形态时
- * 所有增量帧都被静默丢掉，卡片停在订阅瞬间的 baseline（新会话就是「0 步」，
- * 首个 usage 采样之前也没有上下文百分比）。
- */
+/** 一帧 `session/control` projection 展开成逐 key 变更。 */
 function projectionChangesOf(frame: {
   key?: unknown;
   value?: unknown;
@@ -613,17 +565,9 @@ function classifySessionStreamError(
 interface DshClientOptions {
   /** Configured DSH home; selects `.credentials.yaml` when no explicit file is given. */
   dshHome?: string;
-  /**
-   * Optional DSH Web launch token. Accepts either the bare token or the full
-   * URL printed by `dsh web` (the `token` query parameter is extracted).
-   */
+  /** Optional DSH Web launch token. */
   token?: string;
-  /**
-   * DSH credentials file containing the durable browser-session signing
-   * secret. Defaults to `$DSH_HOME/.credentials.yaml` or
-   * `~/.dsh/.credentials.yaml`. When readable, this is preferred over the
-   * per-process launch token and survives `dsh web` restarts.
-   */
+  /** DSH credentials file containing the durable browser-session signing secret. */
   credentialsFile?: string;
   /** Injectable credentials reader (tests). */
   readCredentials?: (file: string) => Promise<Buffer>;
@@ -634,16 +578,14 @@ interface DshClientOptions {
   fetchImpl?: typeof fetch;
   webSocketImpl?: WebSocketFactory;
   /**
-   * Unary request timeout. DSH accepts the HTTP connection but may never answer
-   * (e.g. a stuck `session/prompt`); without a timeout the run generator stays
-   * parked in `await unary()` forever, so /stop and the idle watchdog cannot
-   * release the bridge's workspace queue.
+   * Unary request timeout. — DSH accepts the HTTP connection but may never answer (e.g. a stuck
+   * `session/prompt`); without a timeout the run generator stays parked in `await unary()` forever, so /stop
+   * and the…
    */
   requestTimeoutMs?: number;
   /**
-   * Live `sessionEvents` streams fail after this long of continuous disconnect
-   * (measured from the first failed reconnect, reset by any received frame).
-   * 0 disables. A connected-but-silent model turn is not affected.
+   * Live `sessionEvents` streams fail after this long of continuous disconnect (measured from the first failed
+   * reconnect, r…
    */
   streamDisconnectTimeoutMs?: number;
 }
@@ -678,16 +620,7 @@ export class DshClient {
       options.streamDisconnectTimeoutMs ?? DEFAULT_STREAM_DISCONNECT_TIMEOUT_MS;
   }
 
-  /**
-   * Resolve a DSH browser cookie. The durable credentials file is re-read only
-   * when its (mtime, size) fingerprint changes — an unchanged file reuses the
-   * cached secret, so a rotated signing secret is still picked up without
-   * restarting lark-remote while steady-state requests cost a single `stat`
-   * instead of stat+read+YAML.parse. Token bootstrap remains a fallback for
-   * hosts without that file; unlike `/connect`, the index handshake mints a v1
-   * cookie that DSH accepts for API and WebSocket requests across its own
-   * restarts.
-   */
+  /** Resolve a DSH browser cookie. */
   private async authCookie(force = false, signal?: AbortSignal): Promise<string | undefined> {
     const fromCredentials = await this.cookieFromCredentials();
     if (fromCredentials) return fromCredentials;
@@ -736,13 +669,7 @@ export class DshClient {
     return this.cookiePromise;
   }
 
-  /**
-   * Mint a v1 browser cookie from DSH's durable signing secret.
-   *
-   * secret 走 (mtime, size) 指纹缓存：凭据文件由 DSH 独占写入（轮换 = 重写文件
-   * → mtime 必变 → 下次调用自动重读），命中时省掉 read + YAML.parse。一次 run
-   * 的几十上百个 unary + mux（重）连原本每次都要完整读盘解析，现在各付一次 stat。
-   */
+  /** Mint a v1 browser cookie from DSH's durable signing secret. */
   private async cookieFromCredentials(): Promise<string | undefined> {
     try {
       const secret = await this.resolveCredentialsSecret();
@@ -782,11 +709,9 @@ export class DshClient {
   }
 
   /**
-   * Perform a unary POST and return the ok value; throws DshError on failure.
-   *
-   * `signal` aborts the request when the run is stopped; a timeout (default
-   * `requestTimeoutMs`) guards against a server that accepted the connection
-   * but never answers. Both are composed into the request's AbortSignal.
+   * Perform a unary POST and return the ok value; throws DshError on failure. — `signal` aborts the request
+   * when the run is stopped; a timeout (default `requestTimeoutMs`) guards against a server that accepted the
+   * connection but never answers.
    */
   async unary(
     method: string,
@@ -933,17 +858,7 @@ export class DshClient {
   }
 
   /**
-   * Wait until the Host accepts session RPCs.
-   *
-   * 0.2.2 mounts the HTTP gateway before `sessionController` finishes its
-   * asynchronous `Service.init`: `/api/` is already authenticated while
-   * `session/*` calls still answer `gateway/service-unavailable`. The daemon
-   * probe only proves HTTP liveness, so the first session RPC must be gated on
-   * this business-level probe instead.
-   *
-   * Compatibility: retry only errors that prove the endpoint exists but its
-   * service/context is still starting (or a boot-time transport/timeout/5xx
-   * failure). Any other failure is inconclusive — log and proceed — so an
+   * Wait until the Host accepts session RPCs. — Any other failure is inconclusive — log and proceed — so an
    * older Host is never blocked by a probe it does not implement.
    */
   async waitForSessionService(
@@ -1020,16 +935,9 @@ export class DshClient {
   }
 
   /**
-   * Execute one slash command against a session (commands/execute).
-   *
-   * This is the only way to run a DSH command: `session/prompt` turns the text
-   * into an ordinary user message and never routes it through the command
-   * registry, so `/compact` sent as a prompt would just be model input.
-   *
-   * The RPC settles when the handler settles, not when it is accepted: DSH's
-   * `/compact` waits for the compaction to finish. Callers therefore must pass
-   * an explicit `timeoutMs` (0 = no unary budget) and rely on their own
-   * cancellation/watchdog instead of the 60s default.
+   * Execute one slash command against a session (commands/execute). — This is the only way to run a DSH
+   * command: `session/prompt` turns the text into an ordinary user message and never routes it through the
+   * command registry, so `/compact` sent as a…
    */
   async executeCommand(
     sessionId: string,
@@ -1081,13 +989,7 @@ export class DshClient {
     await this.unary('$events/result', { clientId, eventId, outcome }, opts);
   }
 
-  /**
-   * Return the highest event `seq` currently persisted for the session.
-   *
-   * `session/projections` is the unary watermark (the old `session.history`
-   * high-water scan is gone in 0.2.x). The caller snapshots this before
-   * `session/prompt` so a follow snapshot can skip already-completed turns.
-   */
+  /** Return the highest event `seq` currently persisted for the session. */
   async latestEventSeq(
     sessionId: string,
     opts?: { signal?: AbortSignal; timeoutMs?: number },
@@ -1115,13 +1017,7 @@ export class DshClient {
     )) as DshSessionPageValue;
   }
 
-  /**
-   * Read the session's exact projection values.
-   *
-   * Returns `null` when the host has no projections for the session (e.g. it was
-   * deleted). A failed unary still throws — callers that only need a
-   * best-effort probe catch it themselves.
-   */
+  /** Read the session's exact projection values. */
   async projectionSnapshot(
     sessionId: string,
     opts?: { signal?: AbortSignal; timeoutMs?: number },
@@ -1141,17 +1037,8 @@ export class DshClient {
   }
 
   /**
-   * Read the session's current goal (authoritative at call time).
-   *
-   * 收尾判定必须用宿主状态：本轮 turn 结束不代表任务结束——goal 仍 active 且
-   * armed 时 driver 会在 quiescence 立刻起下一轮。`known:false` 表示读不到，
-   * 调用方不得据此断言"已完成"（探测失败降级为收尾，正是"任务还在跑却写完成"
-   * 的来源）。
-   *
-   * `phase` 来自 durable 投影，`activation` 来自 `goals/get`（进程内状态，投影
-   * 故意不持久化）：宿主重启、`/stop`、agent error 之后 goal 仍是 active 但
-   * disarmed，driver 不再起轮——这种卡片的会话是空闲的，Compact 必须可用。
-   * activation 读不到时留空（调用方按"可能续跑"保守处理），不影响 known。
+   * Read the session's current goal (authoritative at call time). — 收尾判定必须用宿主状态：本轮 turn
+   * 结束不代表任务结束——goal 仍 active 且 armed 时 driver 会在 quiescence 立刻起下一轮。
    */
   async goalState(
     sessionId: string,
@@ -1180,13 +1067,7 @@ export class DshClient {
     return { known: true, goal: activation ? { ...parsed, activation } : parsed };
   }
 
-  /**
-   * Best-effort read of the process-local goal activation.
-   *
-   * `goals/get` 是 agent 维度的实时视图；agent 不在线（run 已收尾、宿主刚
-   * 重启）时会失败。这里返回 undefined 表示"读不到"，绝不让它把整个 goal
-   * 探测降级成 unknown——phase 仍是权威的。
-   */
+  /** Best-effort read of the process-local goal activation. */
   private async goalActivation(
     sessionId: string,
     goalId: string,
@@ -1214,13 +1095,7 @@ export class DshClient {
     }
   }
 
-  /**
-   * Find this run's prompt if it is still sitting in the host's inbox.
-   *
-   * DSH 的 prompt 受理后先进入 inbox，被 turn 取走（claim）就不再出现；停止
-   * 时用它区分“还没开始 → 可以从队列里撤掉”和“已经在跑 → 只能 cancel”。
-   * `source.rpcId` 是 `session/prompt` 的 requestId，归属不会认错。
-   */
+  /** Find this run's prompt if it is still sitting in the host's inbox. */
   async findPendingPrompt(
     sessionId: string,
     requestId: string,
@@ -1295,25 +1170,7 @@ export class DshClient {
     return this.probeOpenTurnByEvents(sessionId, opts);
   }
 
-  /**
-   * Fallback probe: the newest durable event's type tells whether a turn is open.
-   *
-   * 只在拿不到 `running` 时用。名单刻意保守——`job/*`（后台任务可在 turn 外
-   * 结算）、`turn/end` 都不算，判不出来就报告 `unknown`。
-   *
-   * 落盘顺序已从 DSH 源码验证（packages/core/agent-loop：agent.ts 的 turn()/
-   * step() + inbox.ts 的 mutate()）：prompt 提交只落 `agent/inbox/spliced`，
-   * `turn/start` 由 turn() 在认领前 append，`user/message` 在 step() 认领时才
-   * append——顺序是 spliced → turn/start → user/message。两个边界：
-   *
-   * - 尾部 `agent/inbox/spliced` → closed 是**对的**：turn 尚未打开，cancel
-   *   空闲 session 无害，随后 withdraw 探测会撤走排队 prompt；
-   * - 尾部 `user/message` → **unknown**：step() 里 user/message append 后要等
-   *   一整个 LLM 往返才有下一条 durable 事件（assistant 流帧是 process-local
-   *   的），这个秒级窗口内 turn 已打开；且压缩 checkpoint 也以 turn:null 落
-   *   user/message——两种解释并存时只能报 unknown（stop 按 unconfirmed 处理，
-   *   不假报已停止）。此前报 closed 会让一个 LLM 往返宽的窗口假报干净停止。
-   */
+  /** Fallback probe: the newest durable event's type tells whether a turn is open. */
   private async probeOpenTurnByEvents(
     sessionId: string,
     opts?: { signal?: AbortSignal; timeoutMs?: number },
@@ -1340,9 +1197,7 @@ export class DshClient {
   }
 
   /**
-   * One logical stream over `/api/remote.mux`. The WebSocket must carry the
-   * same auth cookie as unary calls. Ends on the server's `end` frame, socket
-   * close, error, or `signal` abort.
+   * One logical stream over `/api/remote.mux`. — The WebSocket must carry the same auth cookie as unary calls.
    */
   private async *muxStream(
     endpoint: string,
@@ -1377,11 +1232,7 @@ export class DshClient {
     }
   }
 
-  /**
-   * Consume the Gateway-owned `$events` stream. The stream is owner-only and
-   * answer-capable; each waterfall for another session is delegated with
-   * `next` so a different lark-remote workspace cannot park it.
-   */
+  /** Consume the Gateway-owned `$events` stream. */
   async *approvalEvents(
     sessionId: string,
     signal: AbortSignal,
@@ -1448,17 +1299,8 @@ export class DshClient {
   }
 
   /**
-   * Per-session subscription: yields session events, assistant stream chunks
-   * and approval notices for `sessionId`, auto-reconnecting on stream
-   * drop/error and replaying the follow snapshot (dedup by seq). Terminates on
-   * the run's own turn/end or `signal` abort.
-   *
-   * `promptRequestId` binds the stream to this run's prompt. `mode:'queue'`
-   * prompts are accepted while the agent is mid-turn and start a turn only
-   * later, so the first `turn/end` after `initialSeq` can belong to that OTHER
-   * turn. Everything recorded before the prompt's own durable `user/message`
-   * (whose source echoes the request id as `rpcId`) is foreign: dropping it
-   * keeps the card "running" until this run's turn actually finishes.
+   * Per-session subscription: yields session events, assistant stream chunks and approval notices for
+   * `sessionId`, auto-rec…
    */
   async *sessionEvents(
     sessionId: string,
@@ -1539,22 +1381,7 @@ export class DshClient {
     }
   }
 
-  /**
-   * 快照缺口回填（经 DSH 源码验证后实现）。
-   *
-   * follow 开场快照按**消息**截取：host 的 paginate 只数 user/assistant
-   * message（工具事件随所在消息组搭车进快照，不占预算），`maxMessages` 内
-   * 装不下的更早前缀被截掉并以 `hasMore: true` 标记。断连期间积压超过
-   * FOLLOW_MAX_MESSAGES 条消息时，`lastSeq` 与快照起点之间的缺口若不补，
-   * 这些事件对本次 follow 永久缺失（卡片丢中段工具行；seq 去重只防重放
-   * 不补缺）。`session/page` 的 `throughSeq` 游标正是服务端为此设计的回填
-   * 通道——从缺口尾部向前翻页直到盖住 lastSeq、翻到日志头或达到页数上限。
-   *
-   * best-effort：翻页失败保留已取回的部分（缺口剩余与旧行为一致地丢失，
-   * 但只发生在超出 BACKFILL_MAX_PAGES×PAGE_MESSAGES 条消息的极端断连）。
-   * 返回 seq 升序的完整回放序列（回填 + 快照记录；与 lastSeq 重叠的条目
-   * 由回放循环的 seq 去重兜住）。
-   */
+  /** 快照缺口回填（经 DSH 源码验证后实现）。 */
   async replaySnapshotGap(
     sessionId: string,
     signal: AbortSignal,
@@ -1602,14 +1429,8 @@ export class DshClient {
   }
 
   /**
-   * Host-wide live projection stream (`session/control`).
-   *
-   * 一份 baseline（当前所有活跃 session 的完整投影值）+ 之后每个投影的变化帧。
-   * 调用方按 sessionId 过滤：这是 DSH 上唯一"服务端变一次推一次"的通道，
-   * 不需要轮询 `session/projections`。
-   *
-   * 失败必须降级为"没有状态条"，不能影响 run：控制流是增强通道，断了运行
-   * 照常（异常在此吞掉并记日志，不向 merge 抛）。
+   * Host-wide live projection stream (`session/control`). — 失败必须降级为"没有状态条"，不能影响
+   * run：控制流是增强通道，断了运行照常（异常在此吞掉并记日志，不向 merge 抛）。
    */
   async *controlFrames(signal: AbortSignal): AsyncGenerator<DshProjectionItem> {
     try {
@@ -1675,13 +1496,7 @@ export class DshClient {
     }
   }
 
-  /**
-   * One session's current background-job roster (snapshot).
-   *
-   * "此刻有哪些任务在跑"只需要第一帧：文档明确首帧就是当前真相，取到即断开，
-   * 不长期持有连接。失败返回 undefined（与"没有任务"区分）：拿不到就别在卡片
-   * 上写"0 个后台任务"。
-   */
+  /** One session's current background-job roster (snapshot). */
   async jobRows(
     sessionId: string,
     opts: { signal?: AbortSignal; timeoutMs?: number } = {},
@@ -1722,14 +1537,7 @@ export function newPromptRequestId(): string {
   return `lark-remote-${randomUUID()}`;
 }
 
-/**
- * Read the questions of one `user-questions/request` waterfall.
- *
- * Returns undefined when the batch cannot be answered through the Feishu card:
- * malformed fields, or duplicate question texts — the approval coordinator
- * keys answers by question text, so duplicates would answer the wrong one.
- * The caller delegates such a batch back to the DSH Web UI.
- */
+/** Read the questions of one `user-questions/request` waterfall. */
 export function dshQuestionsOf(request: Record<string, unknown>): DshQuestion[] | undefined {
   const raw = request.questions;
   if (!Array.isArray(raw) || raw.length === 0) return undefined;
@@ -1790,13 +1598,8 @@ function parseDshQuestionOptions(raw: unknown): DshQuestionOption[] | null {
 }
 
 /**
- * True for a timed (`askTimed`) request — `wait.timed` in the projected payload.
- *
- * Timed asks settle at their own foreground deadline and then close the
- * waterfall, so an answer sent outside that window can never land. Such a
- * request belongs to the client that claims the wait (`attachWait`) and renders
- * its countdown, i.e. the DSH Web UI; the card must not offer answers that expire
- * silently on the server side.
+ * True for a timed (`askTimed`) request — `wait.timed` in the projected payload. — Timed asks settle at their
+ * own foreground deadline and then close the waterfall, so an answer sent outside that window can never land.
  */
 export function isTimedQuestionRequest(request: Record<string, unknown>): boolean {
   const wait = request.wait;

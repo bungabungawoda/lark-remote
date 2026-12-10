@@ -17,24 +17,8 @@ import * as lsActions from './ls-actions.js';
 import { mintQueueTaskKey } from './queue-actions.js';
 
 /**
- * Resolve an order's text at the enqueue boundary so order.exec can enter
- * the serial queue as an equivalent user message (Plan A) — the same path a
- * hand-typed message takes. message-handlers.ts calls this before bridge.enqueue and
- * uses the returned `orderText` as the queue messagePreview / edit
- * default_value, and `internalKey` as the queue dedup key.
- *
- * Why an internal key instead of the Feishu card messageId: one order card
- * can be clicked many times, so the card messageId is 1:N with enqueue
- * actions. Reusing it collides queuedTasks / queueCardMessages lookups.
- * Each call therefore mints a unique key (the Feishu messageId still flows
- * through ctx for replies/reactions — the two concerns are separate).
- *
- * `updateUsedAt` runs here, at resolve time, so the usage timestamp
- * survives even an immediate crash before the queued task ever runs
- * (preserves the H3 crash-safe property previously held by handleOrderExec,
- * which recorded it right before forwardToClaude).
- *
- * Returns null when the order no longer exists; message-handlers.ts surfaces the error.
+ * Resolve an order's text at the enqueue boundary so order.exec can enter the serial queue as an equivalent
+ * user message…
  */
 export function resolveOrderExecForQueue(
   host: CommandRouter,
@@ -49,10 +33,7 @@ export function resolveOrderExecForQueue(
   };
 }
 
-/**
- * 单源：重建 order/ws 列表卡（不投递，card 进 callback 响应体用）。
- * `q` 只服务 ws 卡的关键词筛选；order 卡无此功能，不透传。
- */
+/** 单源：重建 order/ws 列表卡（不投递，card 进 callback 响应体用）。 */
 function rebuildListCard(
   host: CommandRouter,
   kind: 'order' | 'ws',
@@ -64,10 +45,7 @@ function rebuildListCard(
   return commandActions.cmdWs(host, [], ctx, offset, q).card;
 }
 
-/**
- * 单源：「重建列表卡 → updateCardInPlace」原地刷新骨架（列表卡删除/
- * 翻页/移除/排序/筛选动作共用）。返回重建后的卡片；无卡时返回 undefined 且跳过更新。
- */
+/** 单源：「重建列表卡 → updateCardInPlace」原地刷新骨架（列表卡删除/翻页/移除/排序/筛选动作共用）。 */
 async function refreshListCard(
   host: CommandRouter,
   kind: 'order' | 'ws',
@@ -81,11 +59,8 @@ async function refreshListCard(
 }
 
 /**
- * 单源：order 三个 input handler（aliasInput/aliasRemove/textInput）
- * 的公共骨架——校验 orderId → reload+find → mutate → 成功后 toast + raw 卡。
- * mutate 返回 error 时仅回 error toast，不重渲染。
- * 注意：本 helper 只服务「toast + card 进响应体」语义（飞书需用响应体原地
- * 替换 pre-click 编辑卡）；updateCardInPlace 原地刷新走 refreshListCard。
+ * 单源：order 三个 input handler（aliasInput/aliasRemove/textInput）的公共骨架——校验 orderId → reload+find →
+ * mutate → 成功后 toast + raw 卡。
  */
 async function mutateOrderAndRefreshCard(
   host: CommandRouter,
@@ -113,9 +88,7 @@ async function mutateOrderAndRefreshCard(
   };
 }
 
-/**
- * Handle order.delete: remove the order and update card in place.
- */
+/** Handle order.delete: remove the order and update card in place. */
 export async function handleOrderDelete(
   host: CommandRouter,
   value: { orderId?: string; offset?: number },
@@ -159,10 +132,7 @@ export async function handleOrderPage(
   return responseWithCard(card, { type: 'success', content: '' });
 }
 
-/**
- * order 编辑卡公共骨架：payload 校验 → 查指令 → 构造 input 编辑卡 → 原地更新。
- * handleOrderAliasEdit / handleOrderTextEdit 原先各持一份 ~90% 相同的 4 段结构。
- */
+/** order 编辑卡公共骨架：payload 校验 → 查指令 → 构造 input 编辑卡 → 原地更新。 */
 async function showOrderEditCard(
   host: CommandRouter,
   value: { orderId?: string; offset?: number },
@@ -172,7 +142,7 @@ async function showOrderEditCard(
     hint: string;
     inputName: string;
     placeholder: string;
-    defaultValue: string;
+    defaultValue: (order: OrderEntry | undefined) => string;
     inputCmd: 'order.aliasInput' | 'order.textInput';
     maxLength?: number;
   },
@@ -221,7 +191,7 @@ async function showOrderEditCard(
                   tag: 'input',
                   name: opts.inputName,
                   placeholder: { tag: 'plain_text', content: opts.placeholder },
-                  default_value: opts.defaultValue,
+                  default_value: opts.defaultValue(order),
                   ...(opts.maxLength !== undefined ? { max_length: opts.maxLength } : {}),
                   behaviors: [
                     {
@@ -241,31 +211,22 @@ async function showOrderEditCard(
   return responseWithCard(editCard);
 }
 
-function findOrderForEdit(host: CommandRouter, orderId?: string) {
-  host.orderStore.reload();
-  return host.orderStore.get().find((o) => o.id === orderId);
-}
-
 export async function handleOrderAliasEdit(
   host: CommandRouter,
   value: { orderId?: string; offset?: number },
   ctx: CommandContext,
 ): Promise<CardActionResponse | void> {
-  const order = findOrderForEdit(host, value.orderId);
   return showOrderEditCard(host, value, ctx, {
     title: '✏️ 给指令起别名',
     hint: '💡 输入别名名后按回车提交；删除别名请点列表卡别名旁的 ✕',
     inputName: 'aliasName',
     placeholder: '输入 $别名名（如 all）...',
-    defaultValue: order?.alias ?? '',
+    defaultValue: (order) => order?.alias ?? '',
     inputCmd: 'order.aliasInput',
   });
 }
 
-/**
- * Handle order.aliasInput: 提交别名（绑/改/解绑），随后重渲染 /order 列表卡。
- * 留空 = 解绑；非空按命名规则 + 全局唯一校验，失败仅 toast 不重渲染。
- */
+/** Handle order.aliasInput: 提交别名（绑/改/解绑），随后重渲染 /order 列表卡。 */
 export async function handleOrderAliasInput(
   host: CommandRouter,
   value: {
@@ -323,26 +284,19 @@ export async function handleOrderAliasRemove(
   );
 }
 
-/**
- * Handle order.textEdit: 展示指令文本编辑卡（input，回车/完成键提交）。
- * 预填当前 text（完整内容，不截断——input 组件有自有滚动条）；
- * 提交 `order.textInput` 处理（trim + 长度校验 + OrderStore.updateText）。
- * 完全镜像 handleOrderAliasEdit 的 4 段结构（reload → find → 构造 editCard →
- * updateCardInPlace）。
- */
+/** Handle order.textEdit: 展示指令文本编辑卡（input，回车/完成键提交）。 */
 export async function handleOrderTextEdit(
   host: CommandRouter,
   value: { orderId?: string; offset?: number },
   ctx: CommandContext,
 ): Promise<CardActionResponse | void> {
-  const order = findOrderForEdit(host, value.orderId);
   // input 组件 default_value 预填完整 text（不受截断影响），提交后生效完整文本
   return showOrderEditCard(host, value, ctx, {
     title: '✏️ 编辑指令',
     hint: '💡 修改后按回车提交；空白提交 = 报错；最多 200 字符',
     inputName: 'text',
     placeholder: '输入新的指令文本...',
-    defaultValue: order?.text ?? '',
+    defaultValue: (order) => order?.text ?? '',
     inputCmd: 'order.textInput',
     // 与 MAX_TEXT_LENGTH=200 对齐：超长在输入侧直接截断，避免提交后才报错
     // （后端 updateText 仍会二次校验，双保险）
@@ -351,11 +305,9 @@ export async function handleOrderTextEdit(
 }
 
 /**
- * Handle order.textInput: 提交指令文本编辑。校验 orderId → OrderStore.updateText
- * （store 内部统一 trim + 空/超长校验）。成功 toast + 原地重渲染列表卡（同
- * handleOrderAliasInput 语义：toast-only 响应会让飞书停留在 pre-click 编辑卡，
- * 必须把 card 放进 callback 响应体）；失败仅 error toast。
- * 保留 usedAt / alias / createdAt（OrderStore.updateText 只动 text 字段）。
+ * Handle order.textInput: 提交指令文本编辑。 — 成功 toast + 原地重渲染列表卡（同 handleOrderAliasInput
+ * 语义：toast-only 响应会让飞书停留在 pre-click 编辑卡，必须把 card 放进 callback 响应体）；失败仅 error
+ * toast。
  */
 export async function handleOrderTextInput(
   host: CommandRouter,
@@ -391,12 +343,8 @@ export async function handleOrderTextInput(
 }
 
 /**
- * Handle ws.use card action: switch to the cwd, then refresh the /ws
- * list card in place so "recent" sort order is immediately visible.
- *
- * Unlike the command-line `/ws use` (which returns text), the card action
- * uses toast + inplace refresh for a cleaner UX (matching ws.remove/ws.sort).
- * If auto-resume produces a card, it is sent as a separate reply.
+ * Handle ws.use card action: switch to the cwd, then refresh the /ws list card in place so "recent" sort order
+ * is immedia…
  */
 export async function handleWsUse(
   host: CommandRouter,
@@ -439,9 +387,7 @@ export async function handleWsUse(
 }
 
 /**
- * Handle ws.remove: remove the cwd alias and refresh the /ws list card
- * in place (mirrors handleOrderDelete). Without this the stale alias would
- * remain visible on the card the user just clicked.
+ * Handle ws.remove: remove the cwd alias and refresh the /ws list card in place (mirrors handleOrderDelete).
  */
 export async function handleWsRemove(
   host: CommandRouter,
@@ -487,10 +433,7 @@ export async function handleWsPage(
   return responseWithCard(card, { type: 'success', content: '' });
 }
 
-/**
- * Handle ws.filter: 按搜索框提交的关键词重新渲染列表卡。
- * offset 恒重置为 0（新筛选从第 1 页开始）；提交空串 = 清除筛选。
- */
+/** Handle ws.filter: 按搜索框提交的关键词重新渲染列表卡。 */
 export async function handleWsFilter(
   host: CommandRouter,
   value: CardActionPayload,
@@ -504,10 +447,7 @@ export async function handleWsFilter(
   });
 }
 
-/**
- * Handle ws.sort: toggle sort preference and refresh the /ws list card.
- * Sort preference is memory-only (not persisted); restart resets to 'recent'.
- */
+/** Handle ws.sort: toggle sort preference and refresh the /ws list card. */
 export async function handleWsSort(
   host: CommandRouter,
   value: CardActionPayload,

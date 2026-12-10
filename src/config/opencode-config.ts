@@ -1,10 +1,7 @@
 /**
- * OpenCode 配置读取工具
- *
- * 从 opencode models 命令获取 provider 和 model 信息。
- *
- * 同步读走统一 SWR 快照（`SyncCatalog`）：TTL 过期返回旧清单 + 后台异步刷新，
- * 不再在卡片构建路径上同步 spawn（上限 10s，会卡住整个事件循环）。
+ * OpenCode 配置读取工具从 opencode models 命令获取 provider 和 model 信息。 — 同步读走统一 SWR
+ * 快照（`SyncCatalog`）：TTL 过期返回旧清单 + 后台异步刷新，不再在卡片构建路径上同步 spawn（上限
+ * 10s，会卡住整个事件循环）。
  */
 
 import { resolveExecutable } from '../platform/command.js';
@@ -20,9 +17,8 @@ interface OpencodeConfigResult {
 }
 
 /**
- * 内置的 fallback 列表
- * 当 opencode 命令失败时使用
- * 格式：provider/model（内部用，modelOptions 返回时会去掉 provider 前缀）
+ * 内置的 fallback 列表当 opencode 命令失败时使用格式：provider/model（内部用，modelOptions 返回时会去掉
+ * provider 前缀）
  */
 const FALLBACK_MODELS: Record<string, string[]> = {
   opencode: ['big-pickle'],
@@ -68,13 +64,7 @@ function buildFallbackResult(): OpencodeConfigResult {
   };
 }
 
-/**
- * 解析 `opencode models` 输出。
- *
- * 每个模型以 `provider/model` 格式开头，后面可能跟 JSON 块。只取模型头：
- * 按**第一个**斜杠切（部分 provider 的 model ID 自身含 `/`，如 openrouter/
- * anthropic/...）。
- */
+/** 解析 `opencode models` 输出。 */
 function parseOpencodeModelsOutput(output: string): OpencodeConfigResult {
   const providerModels = new Map<string, string[]>();
 
@@ -168,12 +158,7 @@ const opencodeCatalog = new SyncCatalog<OpencodeConfigResult, string>({
   negativeTtlMs: OPENCODE_NEGATIVE_CACHE_TTL_MS,
 });
 
-/**
- * 加载 opencode 配置（同步，卡片构建用）。
- *
- * 命中快照直接返回；TTL 过期返回旧清单并在后台刷新；冷启动才同步跑一次
- * `opencode models`（启动 `warmOpencodeConfigCache` 后生产路径不会走到这里）。
- */
+/** 加载 opencode 配置（同步，卡片构建用）。 */
 export function loadOpencodeConfig(binary = 'opencode'): OpencodeConfigResult {
   return opencodeCatalog.read(binary, binary);
 }

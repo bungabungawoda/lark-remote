@@ -1,10 +1,6 @@
 /**
- * JSONL-RPC transport shared by JSON-line-RPC agent servers
- * (codex app-server, kimi acp, and future ACP-style integrations).
- *
- * Wraps a child process with JSON-line-based bidirectional communication:
- * each line on stdout is a JSON message from the server; each `write()`
- * sends a JSON line to stdin.
+ * JSONL-RPC transport shared by JSON-line-RPC agent servers (codex app-server, kimi acp, and future ACP-style
+ * integration…
  */
 
 import type { ChildProcess } from 'node:child_process';
@@ -35,11 +31,7 @@ function describeErr(err: unknown): string {
 /** Max bytes retained from stderr for diagnostics (64KB). */
 const MAX_STDERR_BYTES = 64 * 1024;
 
-/**
- * spawn 前检查 cwd 可用性。posix 上「cwd 不存在/不可访问」与「二进制不存在」
- * 都表现为 spawn ENOENT/ENOTDIR；不先分辨就会把挂载盘掉线误报成 binary
- * missing。返回 null 表示可用，否则返回可直接展示/落日志的原因。
- */
+/** spawn 前检查 cwd 可用性。 — 返回 null 表示可用，否则返回可直接展示/落日志的原因。 */
 function inspectCwd(cwd: string): string | null {
   try {
     if (!statSync(cwd).isDirectory()) {
@@ -91,10 +83,7 @@ export class JsonlRpcTransport {
     agent?: string;
     /** 终止器注入（测试用）；默认按平台建实现 */
     terminator?: Terminator;
-    /**
-     * 协议停止通道工厂：spawn 成功后按 pid 建通道并登记到
-     * AgentStopperRegistry，进程退出/关闭时注销。返回 undefined = 无通道。
-     */
+    /** 协议停止通道工厂：spawn 成功后按 pid 建通道并登记到 AgentStopperRegistry，进程退出/关闭时注销。 */
     stopper?: (pid: number) => AgentStopper | undefined;
     /** 协议通道注册表注入（测试隔离）；默认进程级单例 */
     stoppers?: AgentStopperRegistry;
@@ -130,11 +119,7 @@ export class JsonlRpcTransport {
     return this._closeReason;
   }
 
-  /**
-   * Spawn the child process and start reading its stdout.
-   * Resolves once the process has spawned and listeners are wired — it does
-   * NOT wait for the process to close（关闭经 events.onClose 上报）。
-   */
+  /** Spawn the child process and start reading its stdout. */
   async start(events: TransportEvents): Promise<void> {
     this.events = events;
     this.commandNotFoundSeen = false;
@@ -317,10 +302,7 @@ export class JsonlRpcTransport {
     getLogger().info(`[jsonrpc-transport] process exited pid=${pid} code=${code} signal=${signal}`);
   }
 
-  /**
-   * Write a JSON message as a single line to the process's stdin.
-   * On EPIPE, triggers onClose('epipe') without throwing.
-   */
+  /** Write a JSON message as a single line to the process's stdin. */
   write(msg: object): void {
     if (this._closed || !this.proc?.stdin) {
       return;
@@ -370,10 +352,7 @@ export class JsonlRpcTransport {
     next();
   }
 
-  /**
-   * Gracefully stop the child process: SIGTERM → grace → SIGKILL.
-   * Idempotent — safe to call multiple times.
-   */
+  /** Gracefully stop the child process: SIGTERM → grace → SIGKILL. */
   async close(): Promise<void> {
     if (this._closed) return;
     this._closed = true;

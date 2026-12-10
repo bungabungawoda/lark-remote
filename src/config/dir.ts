@@ -81,20 +81,14 @@ function isVersionFlag(arg: string): boolean {
   return arg === '-v' || arg === '--version' || arg === 'version';
 }
 
-/**
- * 裸子命令等价形式：`lark-remote update` 与 `--update` 同义。
- * 不识别时它会落到守护进程路径去抢单例锁，被正在运行的实例挡下
- * （"already running"），而 update 根本不是守护类命令。
- */
+/** 裸子命令等价形式：`lark-remote update` 与 `--update` 同义。 */
 function isUpdateFlag(arg: string): boolean {
   return arg === '--update' || arg === 'update';
 }
 
 /**
- * `-c` / `--config-dir`：不带值 = 交互选择；带值 = 直接使用。
- * 只有「非空且不以 - 开头」的下一项才算路径，`-c --dev` / `-c -v` 必须把
- * flag 留给后续分支（旧实现把 `-v` 当成了目录名）。
- * 返回消费后的下标。
+ * `-c` / `--config-dir`：不带值 = 交互选择；带值 = 直接使用。 — 只有「非空且不以 - 开头」的下一项才算路径，`-c
+ * --dev` / `-c -v` 必须把 flag 留给后续分支（旧实现把 `-v` 当成了目录名）。
  */
 function applyConfigDirArg(result: CliArgs, args: string[], index: number): number {
   const nextArg = args[index + 1];
@@ -168,12 +162,7 @@ export function printHelp(): void {
   process.stdout.write(lines.join('\n') + '\n');
 }
 
-/**
- * Print advanced-config reference to stdout (CLI `--advanced-help`).
- *
- * 目标读者是 coding agent（用户让 agent 代改 config.yaml）：披露所有
- * /config 卡片未暴露的 YAML 字段——名称、默认值、语义、改法。
- */
+/** Print advanced-config reference to stdout (CLI `--advanced-help`). */
 export function printAdvancedHelp(): void {
   const configDir = resolveConfigDir(parseCliArgs().configDir);
   const configPath = path.join(configDir, 'config.yaml');

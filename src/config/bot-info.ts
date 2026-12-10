@@ -1,14 +1,6 @@
 /**
- * 飞书应用名解析（配置目录选择器用）。
- *
- * config.yaml 只存 appId/appSecret，应用名必须问飞书：
- *   GET /open-apis/bot/v3/info（Bearer tenant_access_token）→ bot.app_name。
- * 结果按目录缓存在 `bot-info.json`，选择器优先读缓存，缺失/过期才联网。
- *
- * 纪律：
- * - 这里只读 config.yaml，**不调用 loadConfig**（后者失败会 process.exit）。
- * - 缓存文件只写 appId/appName/fetchedAt，绝不落 appSecret。
- * - 全程 best-effort：任何失败都返回 undefined，选择器回退显示 appId 尾号。
+ * 飞书应用名解析（配置目录选择器用）。 — config.yaml 只存 appId/appSecret，应用名必须问飞书： GET
+ * /open-apis/bot/v3/info（Bearer tenant_access_token）→ bot.app_name。
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -106,10 +98,7 @@ interface ResolveBotNamesOptions {
   http?: BotInfoHttp;
   timeoutMs?: number;
   concurrency?: number;
-  /**
-   * false = 只读缓存、绝不联网。非交互场景（管道/无 TTY）用，避免启动错误信息
-   * 被一次 3 秒的网络请求拖住。
-   */
+  /** false = 只读缓存、绝不联网。 */
   remote?: boolean;
   /** 确实需要联网时回调一次（用于打印“正在读取…”提示）。 */
   onStart?: (pending: number) => void;
@@ -171,10 +160,7 @@ async function requestBotAppName(
   return appNameFrom(resp.data);
 }
 
-/**
- * 取单个应用名。token 与 bot info 共用同一个 AbortController 预算；
- * 超时/网络/业务错误一律返回 undefined。
- */
+/** 取单个应用名。 */
 export async function fetchBotInfo(
   target: Pick<BotInfoTarget, 'appId' | 'appSecret'>,
   opts: { http?: BotInfoHttp; timeoutMs?: number; now?: number } = {},
@@ -232,10 +218,7 @@ async function fetchOneName(
     : { source: 'none' };
 }
 
-/**
- * 为每个目录解析应用名：缓存命中直接用；未命中/过期并行补取（受并发上限约束）。
- * 返回 key = 目录绝对路径。
- */
+/** 为每个目录解析应用名：缓存命中直接用；未命中/过期并行补取（受并发上限约束）。 */
 interface CacheScan {
   result: Map<string, BotName>;
   pending: BotInfoTarget[];

@@ -1,25 +1,4 @@
-/**
- * DshRunner — workspace-lifetime runner bridging to the DSH Web Host
- * (DeepSeek Harness) over plain HTTP. No local subprocess is spawned.
- *
- * Flow per run: session/create(cwd) (when no sessionId) → model/permission
- * alignment → synthetic system/init (DSH has no init event) → session/prompt
- * (mode:'queue') → consume `session/follow` + `$events` until turn/end.
- * While the session goal is armed the run keeps following the host-driven
- * next rounds (same card); the terminal result is emitted only when the goal
- * stops or stops advancing.
- *
- * stop() → session/cancel + abort the mux subscription. killOrphan is a no-op
- * (no local process); registerExitHandlers cancels the in-flight turn
- * synchronously on process exit, because the turn lives in the shared host and
- * would otherwise keep running with no subscriber. DSH approvals are
- * two-channel: durable `approval/asked` / `approval/decided` drive the Feishu
- * card, while the answerable `$events` waterfall supplies eventId/clientId.
- * `ask_user_question` prompts arrive only as a `user-questions/request`
- * waterfall (no durable event); they are rendered as a `kind:'question'`
- * approval on the same card. If `$events` is unavailable, the runner falls
- * back to the Web UI prompt.
- */
+/** DshRunner — workspace-lifetime runner bridging to the DSH Web Host (DeepSeek Harness) over plain HTTP. */
 
 import type { AgentSessionReader } from '../../session-contract.js';
 import type {
@@ -61,43 +40,24 @@ import type {
   DshStreamItem,
 } from '../../dsh/types.js';
 
-/**
- * Legacy provider for configs written before `agents.dsh.provider` existed.
- * New configs pin the provider explicitly; the card reads the live catalog.
- */
+/** Legacy provider for configs written before `agents.dsh.provider` existed. */
 const DSH_MODEL_PROVIDER = 'deepseek-official';
 
 /** DSH 内建手动压缩命令（dsh-command-compact，无参数、仅空闲可执行）。 */
 const DSH_COMPACT_COMMAND = '/compact';
 
-/**
- * 飞书提问卡的有效窗口。
- *
- * DSH 的 legacy `ask_user_question` 会无限等待（`timed:false`），Web UI 那侧
- * 也一直在等。飞书卡超时后只把这一路的应答权交回（outcome `next`），不取消
- * turn，所以窗口比审批默认的 5 分钟给得宽：用户通常要先读完上一条长回答。
- * 超时后问题仍可在 DSH Web UI 回答；之后由 idle 看门狗兜底（默认 15 分钟
- * 静默，见 `config.idle.watchdogMinutes`，等待提问期间暂停计时）。
- */
+/** 飞书提问卡的有效窗口。 */
 const DSH_QUESTION_TIMEOUT_MS = 30 * 60 * 1000;
 
 /**
- * 卡片上实际生效的多选语义：无选项的 multiSelect 没有可勾内容，共享渲染层把它
- * 当自由文本题，coordinator 的 answerCustom 又拒绝 multiSelect——所以按单选处理，
- * 视图与答案编码必须用同一个判定，否则会编码出错答案。
+ * 卡片上实际生效的多选语义：无选项的 multiSelect 没有可勾内容，共享渲染层把它当自由文本题，coordinator 的
+ * answerCustom 又拒绝 multiSelect——所以按单选处理，视图与答案编码必须用同一个判定，…
  */
 function isCardMultiSelect(question: DshQuestion): boolean {
   return question.multiSelect === true && (question.options?.length ?? 0) > 0;
 }
 
-/**
- * 把 coordinator 回传的「问题文本 → 答案」映射成 DSH 的 `{id, selected,
- * custom}` 批次。
- *
- * 契约见 `UserQuestion`：答案按问题文本回传；本函数按 id 回编。单选且文本
- * 不等于任何选项 label 时，按 DSH Web UI 的语义记为自由答案（`selected: []`
- * + `custom`）。
- */
+/** 把 coordinator 回传的「问题文本 → 答案」映射成 DSH 的 `{id, selected, custom}` 批次。 */
 function buildQuestionAnswers(questions: DshQuestion[], response: unknown): DshQuestionAnswer[] {
   const answers = (response as { answers?: Record<string, string | string[]> } | undefined)
     ?.answers;
@@ -152,20 +112,11 @@ interface DshRunnerOptions {
    * 默认走同步 curl（`cancelSessionSync`）：`process.on('exit')` 里不能 await。
    */
   cancelOnExit?: (info: { baseUrl: string; sessionId: string }) => void;
-  /**
-   * 在途 prompt 的持久化记录文件（启动对账用）。省略 = 不记录（测试、临时实例）。
-   */
+  /** 在途 prompt 的持久化记录文件（启动对账用）。 */
   inflightPath?: string;
-  /**
-   * goal 轮次之间的静默窗口（ms）。turn/end 后 driver 正常在毫秒级起下一轮；
-   * 窗口内没有新的 turn/start 就收尾，避免 armed goal 卡住整个 run。
-   */
+  /** goal 轮次之间的静默窗口（ms）。 */
   goalQuiescenceMs?: number;
-  /**
-   * 等待 DSH session 服务激活的上限（ms）；0 关闭。生产取 `dsh.startTimeoutMs`。
-   * 只在注入了 daemon 时生效：daemon 是共享宿主的生产路径，测试里的 fake
-   * host 默认已就绪。
-   */
+  /** 等待 DSH session 服务激活的上限（ms）；0 关闭。 */
   serviceReadyTimeoutMs?: number;
   /** 模型/权限对齐遇到启动期瞬时不可用时的重试预算（ms）；0 = 不重试。 */
   alignmentRetryTimeoutMs?: number;
@@ -183,16 +134,11 @@ const ALIGN_RETRY_TIMEOUT_MS = 10_000;
 const ALIGN_RETRY_BACKOFF_MS = 250;
 const ALIGN_RETRY_BACKOFF_MAX_MS = 1_000;
 
-/**
- * goal 探测的预算。goal 是"增强信息"：读不到就按没有（known:false）继续跑，
- * 但绝不允许一次慢投影把整个 run 的启动/收尾拖住。
- */
+/** goal 探测的预算。 */
 const GOAL_PROBE_TIMEOUT_MS = 5_000;
 /**
- * 一轮结束后等待 goal 下一轮启动的静默窗口。
- *
- * DSH 的 goal-round-driver 在 turn/end 后毫秒级起下一轮；等不到就说明 driver
- * 没在续跑（disarmed 但读不到 activation、或宿主异常），必须收尾。
+ * 一轮结束后等待 goal 下一轮启动的静默窗口。 — DSH 的 goal-round-driver 在 turn/end
+ * 后毫秒级起下一轮；等不到就说明 driver 没在续跑（disarmed 但读不到 activation、或宿主异常），必须收尾。
  */
 const DEFAULT_GOAL_QUIESCENCE_MS = 10_000;
 /** Total stop budget: withdraw + cancel + verify must not hold the lane forever. */
@@ -267,13 +213,7 @@ function statusEventOf(live: LiveStatusAccumulator): AgentEvent {
   };
 }
 
-/**
- * Attach the context window to the result usage.
- *
- * DSH 的会话读取端只产出占用、不产出窗口上限，终态卡因此只能显示绝对量；
- * 控制流拿到的 `contextWindow` 是唯一的百分比来源。已有上限（未来 DSH 自带）
- * 时不覆盖。
- */
+/** Attach the context window to the result usage. */
 function attachContextLimit(ev: AgentEvent, limit: number | undefined): AgentEvent {
   if (ev.type !== 'result' || limit === undefined || !ev.usage) return ev;
   if (ev.usage.context_limit !== undefined) return ev;
@@ -294,10 +234,8 @@ function parseToolArguments(raw: string | undefined): Record<string, unknown> {
 }
 
 /**
- * 用户 stop 的终态结果（run() 的 5 个中止点各 yield 同一形状）。
- *
- * 必须 yield result 而不是裸 return：调用方靠 result 收尾 run 卡，否则卡片
- * 停留在「运行中」（见 run() 内 startup abort 注释）。
+ * 用户 stop 的终态结果（run() 的 5 个中止点各 yield 同一形状）。 — 必须 yield result 而不是裸 return：调用方靠
+ * result 收尾 run 卡，否则卡片停留在「运行中」（见 run() 内 startup abort 注释）。
  */
 function interruptedResult(sessionId: string): ResultEvent {
   return {
@@ -323,12 +261,7 @@ type PreparedTurn =
     }
   | { ok: false };
 
-/**
- * 一轮 goal follow 的收束方式（runGoalRound 各出口；见各分支注释）。
- * continue 之外的出口都结束 run：stream-error / quiescence-* / goal-complete
- * 已产出或不需要终态（terminalEmitted=true），abort / no-result 交给 run()
- * 的收尾兜底按 abort 语义产出终态（terminalEmitted=false）。
- */
+/** 一轮 goal follow 的收束方式（runGoalRound 各出口；见各分支注释）。 */
 type GoalRoundOutcome =
   | { kind: 'continue'; lastSeq: number }
   | { kind: 'abort' }
@@ -345,11 +278,9 @@ type GoalRoundOutcome =
 type GoalState = { last: GoalView | null | undefined; known: boolean };
 
 /**
- * 一轮结束后是否继续跟随 goal 的下一轮。
- *
- * `known=false`（读不到）不能当成"没有目标"，但也不能让所有普通 run 都多等
- * 一个静默窗口：只有已经观测到 active 目标时才继续等下一轮；从未观测到目标
- * 时按既有行为收尾（卡片写「目标未确认」，不冻结整个桥）。
+ * 一轮结束后是否继续跟随 goal 的下一轮。 — `known=false`（读不到）不能当成"没有目标"，但也不能让所有普通 run
+ * 都多等一个静默窗口：只有已经观测到 active
+ * 目标时才继续等下一轮；从未观测到目标时按既有行为收尾（卡片写「目标未确认」，不冻结整个桥）。
  */
 function goalCanContinue(goal: GoalState): boolean {
   if (!goal.known) return goal.last?.phase === 'active';
@@ -480,11 +411,8 @@ async function collectAgentEvents(
 export class DshRunner implements AgentRunner {
   readonly kind = 'dsh' as const;
   /**
-   * Session identity lives in the DSH Web Host (server-side), not in a local
-   * process, so a finished run is still addressable — the same property the
-   * bridge uses before recording a run as compactable. Without it the Compact
-   * button renders (capability is declared) but every click answers
-   * 「该任务已结束或不属于当前会话」.
+   * Session identity lives in the DSH Web Host (server-side), not in a local process, so a finished run is
+   * still addressabl…
    */
   readonly lifetime = 'workspace' as const;
   readonly sessionReader: AgentSessionReader;
@@ -507,33 +435,21 @@ export class DshRunner implements AgentRunner {
   private activePromptRequestId: string | null = null;
   /** Whether the current prompt request was accepted by the host. */
   private promptAdmitted = false;
-  /**
-   * Releases the next run's prompt only after this stop's withdraw/cancel has
-   * been applied. Aborting the local mux lets the queue advance immediately;
-   * without the gate the successor's prompt can reach the host before the
-   * cancel, and a session-scoped cancel would then hit the *new* turn.
-   */
+  /** Releases the next run's prompt only after this stop's withdraw/cancel has been applied. */
   private pendingStopGate: Promise<void> | null = null;
   private pendingStopSessionId: string | null = null;
   private readonly inflight: DshInflightStore | null;
   private readonly daemon: DshDaemon | undefined;
   /**
-   * 已对齐模型的 session 集合：同一 session 二次 run 不再重发 selectModel
-   * （session/selectModel 会写服务端全局默认，每次 run 都写是写放大）。
-   * configuredModel / configuredProvider 在实例生命周期内不变（/config 改动
-   * 会 clearRunners 重建实例），故「每 session 对齐一次」足以覆盖配置变化。
+   * 已对齐模型的 session 集合：同一 session 二次 run 不再重发 selectModel （session/selectModel
+   * 会写服务端全局默认，每次 run 都写是写放大）。
    */
   private readonly alignedSessions = new Set<string>();
   /** 已对齐权限预设的 session；同一 session 只执行一次 `/permission`。 */
   private readonly permissionAlignedSessions = new Set<string>();
   /** `$events` approval waterfall state for the current run. */
   readonly approvalTracker = new DshApprovalTracker();
-  /**
-   * eventId → 待回答的 DSH `ask_user_question` waterfall。
-   *
-   * 提问没有 durable 审计事件，eventId 本身就是卡片 requestId；这里保存应答
-   * 所需的 clientId 与题面（DSH 回编按题目 id）。每轮 run 清空。
-   */
+  /** eventId → 待回答的 DSH `ask_user_question` waterfall。 */
   private readonly pendingQuestions = new Map<
     string,
     { clientId: string; questions: DshQuestion[] }
@@ -600,13 +516,7 @@ export class DshRunner implements AgentRunner {
     };
   }
 
-  /**
-   * Resolve the configured provider/model pair.
-   *
-   * A model-only config keeps the legacy `deepseek-official` route, so
-   * existing configs behave exactly as before. A provider-only config asks
-   * the live catalog for that provider's default (or first) model.
-   */
+  /** Resolve the configured provider/model pair. */
   private async resolveModelSelection(signal: AbortSignal): Promise<DshModelSelection> {
     const provider = this.configuredProvider ?? DSH_MODEL_PROVIDER;
     if (this.configuredModel) {
@@ -646,11 +556,9 @@ export class DshRunner implements AgentRunner {
   }
 
   /**
-   * 新建 DSH session 并取回 sessionId；run 在挂起期间被 stop 时返回 undefined。
-   *
-   * 红线：不把 run 的 abort signal 直接交给 create —— abort 掉请求会丢掉刚创建的
-   * sessionId，服务端若已完成创建就留下一个无法 cancel 的孤儿 session。改为 abort
-   * 时立即放行 run（队列不被挂起），create 后台落定后再补 cancel。
+   * 新建 DSH session 并取回 sessionId；run 在挂起期间被 stop 时返回 undefined。 — 红线：不把 run 的 abort
+   * signal 直接交给 create —— abort 掉请求会丢掉刚创建的 sessionId，服务端若已完成创建就留下一个无法 cancel
+   * 的孤儿 session。
    */
   private async acquireSessionId(cwd: string, signal: AbortSignal): Promise<string | undefined> {
     const createPromise = this.client.createSession({
@@ -670,14 +578,9 @@ export class DshRunner implements AgentRunner {
   }
 
   /**
-   * 把本轮消息交给 DSH 的排队收件箱，返回本轮的身份与起始水位。
-   *
-   * 三条不变量（都关系到「迟到/抢先的 stop 能否被正确撤销」）：
-   * - 起始水位取 prompt **之前**的 latestEventSeq：session/page 返回整个会话，
-   *   从 0 开始会把首轮已完成 turn 在每次后续消息时重放一遍。
-   * - 身份（requestId）在请求发出**之前**就公布：stop 可能落在 session/prompt 的
-   *   在途窗口里，那时它必须知道宿主受理后该撤销哪个收件项。
-   * - `promptAdmitted` 只在宿主接受后置真：撤销路径据此区分「还没进去」与「已排队」。
+   * 把本轮消息交给 DSH 的排队收件箱，返回本轮的身份与起始水位。 — 三条不变量（都关系到「迟到/抢先的 stop
+   * 能否被正确撤销」）：- 起始水位取 prompt **之前**的 latestEventSeq：session/page 返回整个会话，从 0
+   * 开始会把首轮已完成 turn 在每次后续消息时重放一遍。
    */
   private async submitPrompt(
     sessionId: string,
@@ -789,11 +692,8 @@ export class DshRunner implements AgentRunner {
   }
 
   /**
-   * 启动阶段（run 的第一段）：宿主就绪守护（daemon.ensure + 业务级
-   * waitForSessionService）→ session 获取 → 启动期 abort 检查 → yield init。
-   *
-   * 返回 sessionId；返回 null 表示启动期已被 stop 收尾（interrupted result
-   * 已在本段内 yield），调用方直接结束本 run。
+   * 启动阶段（run 的第一段）：宿主就绪守护（daemon.ensure + 业务级 waitForSessionService）→ session 获取 →
+   * 启动期 abort 检查 → yield init。
    */
   private async *ensureStartupSession(
     opts: SpawnOptions,
@@ -849,18 +749,7 @@ export class DshRunner implements AgentRunner {
     return sessionId;
   }
 
-  /**
-   * 提交 prompt 并驱动 goal 轮次循环（run 的主体阶段）。
-   *
-   * 返回 { promptRequestId, terminalEmitted }：terminalEmitted=true 表示本段
-   * 已产出终态（error result 或静默收尾），调用方不再补终态；false 表示走
-   * abort / 无 result 出口，由 run() 的收尾兜底按 abort 语义产出终态。
-   *
-   * 错误边界：
-   * - 轮内流错误在 runGoalRound 自行转 error result（'DSH stream error'）；
-   * - submitPrompt / 轮间推进错误由本段 catch 转 error result（'DSH run failed'）；
-   * - abort 引发的 rethrow 被本段吞掉（不产出），交 run() 收尾兜底 interrupted。
-   */
+  /** 提交 prompt 并驱动 goal 轮次循环（run 的主体阶段）。 */
   private async *submitAndDriveRounds(
     sessionId: string,
     cwd: string,
@@ -940,9 +829,8 @@ export class DshRunner implements AgentRunner {
   }
 
   /**
-   * 消费一轮 turn（goal 轮次循环的单轮体，原 run() 的 while 循环体）：
-   * roundAbort 与主 stop 联动、quiescence 超时计时（仅 continuation 轮）、
-   * 流错误三分支（rethrow / 静默收尾 / error result）、轮后四出口检查。
+   * 消费一轮 turn（goal 轮次循环的单轮体，原 run() 的 while 循环体）： roundAbort 与主 stop 联动、quiescence
+   * 超时计时（仅 continuation 轮）、流错误三分支（rethrow /…
    */
   private async *runGoalRound(
     sessionId: string,
@@ -1011,9 +899,8 @@ export class DshRunner implements AgentRunner {
   }
 
   /**
-   * 本轮自己的 abort 控制器：主 stop 与 quiescence 超时都能打断它，但只有
-   * quiescence 超时会走「正常收尾」，主 stop 仍走 interrupted。计时只在
-   * continuation 轮武装，首个 turn/start 到达即解除。
+   * 本轮自己的 abort 控制器：主 stop 与 quiescence 超时都能打断它，但只有 quiescence 超时会走「正常收尾」，主
+   * stop 仍走 interrupted。
    */
   private armRoundAbort(
     abort: AbortController,
@@ -1107,16 +994,10 @@ export class DshRunner implements AgentRunner {
   }
 
   /**
-   * 准备一个 turn（run() 的准备阶段）：模型对齐 + 权限预设对齐 + goal seed 探测。
-   *
-   * 红线（逐条保留）：
-   * - 对齐失败 fail closed：显式配置 provider 时 selectModel 失败必须 throw
-   *   （静默回退到其他 provider 会让用户以为切换成功，实际模型与账单都错）；
-   *   权限预设失败由 alignPermissionPreset throw（用户明确选了安全策略，不能在
-   *   错误的权限下继续跑 prompt）。
-   * - 准备期间被 stop（abort）→ 返回 { ok:false }，由调用方 yield interrupted
-   *   result 收尾。
-   * - goal seed 只探测不推断：读不到按 unknown 上报，不冒充「没有 goal」。
+   * 准备一个 turn（run() 的准备阶段）：模型对齐 + 权限预设对齐 + goal seed 探测。 — 红线（逐条保留）：-
+   * 对齐失败 fail closed：显式配置 provider 时 selectModel 失败必须 throw （静默回退到其他 provider
+   * 会让用户以为切换成功，实际模型与账单都错）；权限预设失败由 alignPermissionPreset
+   * throw（用户明确选了安全策略，不能在错误的权限下继续跑 prompt）。
    */
   private async prepareTurn(sessionId: string, abort: AbortController): Promise<PreparedTurn> {
     // provider/模型/推理强度对齐：会话首次 run 时 selectModel 一次
@@ -1188,11 +1069,7 @@ export class DshRunner implements AgentRunner {
     return { ok: true, lastGoal, goalKnown: seedGoal.known, goalEvents };
   }
 
-  /**
-   * 只重试「宿主仍在启动」的瞬时失败；provider/model、命令语义错误保持
-   * 单次失败。对齐调用都是幂等的（selectModel 写同一选择、/permission 同一
-   * preset），重试不会产生额外副作用。
-   */
+  /** 只重试「宿主仍在启动」的瞬时失败；provider/model、命令语义错误保持单次失败。 */
   private async withReadinessRetry<T>(
     label: string,
     signal: AbortSignal,
@@ -1222,21 +1099,7 @@ export class DshRunner implements AgentRunner {
     }
   }
 
-  /**
-   * Consume one turn from both transports. `session/follow` owns transcript
-   * events; `$events` owns the answerable approval waterfall. The merged
-   * stream keeps either transport from starving the other.
-   *
-   * `initialSeq` is the watermark to resume from. The first call passes the
-   * prompt's water mark; goal-continuation rounds pass the previous turn's
-   * last durable seq and no promptRequestId (the host, not a prompt, started
-   * that turn).
-   *
-   * 事件源分派：projection（goal + 状态条）→ handleProjectionItem；
-   * $events waterfall（审批/提问）→ handleApprovalWaterfallItem；
-   * assistant-stream 直转发（translator 持有本 turn 的 usage 累计状态）；
-   * session/follow 事件 → handleSessionEvent（含 result 收尾的 jobs + goal 复核）。
-   */
+  /** Consume one turn from both transports. */
   private async *runTurn(
     sessionId: string,
     cwd: string,
@@ -1343,10 +1206,7 @@ export class DshRunner implements AgentRunner {
     }
   }
 
-  /**
-   * 事件源 handler：Host-wide 投影（goal + 状态条）。
-   * 返回要回放的事件（可能为空——未变化/非本 session 的帧不产事件）。
-   */
+  /** 事件源 handler：Host-wide 投影（goal + 状态条）。 */
   private handleProjectionItem(
     item: DshProjectionItem,
     sessionId: string,
@@ -1374,10 +1234,8 @@ export class DshRunner implements AgentRunner {
   }
 
   /**
-   * 事件源 handler：$events 审批/提问 waterfall（channel 状态、审批 waterfall
-   * 登记、提问卡、cancel 回流、审批卡）。
-   * 返回要回放的事件；channel 状态类帧（ready/unavailable/request）只改内部
-   * 状态、不产事件。
+   * 事件源 handler：$events 审批/提问 waterfall（channel 状态、审批 waterfall 登记、提问卡、cancel
+   * 回流、审批卡）。
    */
   private handleApprovalWaterfallItem(
     item:
@@ -1450,14 +1308,7 @@ export class DshRunner implements AgentRunner {
     }
   }
 
-  /**
-   * 事件源 handler：`session/follow` 会话事件。
-   * - goal/change：权威变更，不等投影直接更新；
-   * - tool/call：先记账（审批卡命令展示用）再落入 translator（卡片工具行来源）；
-   * - approval/decided：审批回流，清审批卡；
-   * - 其余事件经 translator 翻译；result 事件先做收尾（后台任务名单 + goal
-   *   复核）再随 result 一起返回。
-   */
+  /** 事件源 handler：`session/follow` 会话事件。 */
   private async handleSessionEvent(
     event: DshSessionEvent,
     sessionId: string,
@@ -1480,11 +1331,8 @@ export class DshRunner implements AgentRunner {
   }
 
   /**
-   * 收尾时仍在跑的后台任务。
-   *
-   * 只保留非终态（running/stopping）：已完成的任务由 agent 自己的 output 呈
-   * 现，卡片列出来只会误导"还没跑完"。`job/list` 拿不到时返回空数组——没有
-   * 任务列表不等于有任务在跑。
+   * 收尾时仍在跑的后台任务。 — 只保留非终态（running/stopping）：已完成的任务由 agent 自己的 output
+   * 呈现，卡片列出来只会误导"还没跑完"。
    */
   async collectBackgroundJobs(sessionId: string, signal: AbortSignal): Promise<AgentEvent[]> {
     const rows = await this.client.jobRows(sessionId, { signal });
@@ -1505,12 +1353,7 @@ export class DshRunner implements AgentRunner {
     ];
   }
 
-  /**
-   * 订阅本 session 的后台任务名单（跨 turn 生命周期）。
-   *
-   * 卡片收尾后仍要靠它把「任务结束了」推给用户：run 的事件流在 result 就关了，
-   * 而后台任务可能再跑半小时。名单是整份替换，消费方自己做 diff。
-   */
+  /** 订阅本 session 的后台任务名单（跨 turn 生命周期）。 */
   async *watchJobs(
     sessionId: string,
     signal: AbortSignal,
@@ -1573,16 +1416,7 @@ export class DshRunner implements AgentRunner {
     );
   }
 
-  /**
-   * Answer one DSH approval or `ask_user_question` prompt.
-   *
-   * Approvals: `accept` / `decline` are the only user decisions exposed by the
-   * DSH Web UI; `cancel` stops the turn through session/cancel.
-   *
-   * Questions: `answer` / `decline`（跳过回答）resolve the `user-questions/request`
-   * waterfall with an answer batch; `cancel`（飞书卡超时）只把这一路交回
-   * `next`，让 DSH Web UI 仍可回答，不取消 turn。
-   */
+  /** Answer one DSH approval or `ask_user_question` prompt. */
   async respondApproval(requestId: number | string, response: unknown): Promise<void> {
     const approvalId = String(requestId);
     const question = this.pendingQuestions.get(approvalId);
@@ -1694,11 +1528,7 @@ export class DshRunner implements AgentRunner {
     };
   }
 
-  /**
-   * Render one `user-questions/request` waterfall as a `kind:'question'`
-   * approval area. The card renderer is agent-agnostic: it draws options,
-   * the Other input, multi-select submit and skip from this view alone.
-   */
+  /** Render one `user-questions/request` waterfall as a `kind:'question'` approval area. */
   private buildQuestionRequested(
     sessionId: string,
     eventId: string,
@@ -1768,15 +1598,9 @@ export class DshRunner implements AgentRunner {
   }
 
   /**
-   * Compact the session through DSH's `/compact` command.
-   *
-   * Commands are a separate RPC from turns (`commands/execute`, idle-only), so
-   * this never prompts the model and never waits for a `turn/end`: the RPC
-   * itself settles when the compaction finishes, which is why the unary budget
-   * is disabled here (stop + the idle watchdog bound it instead). DSH reports
-   * expected refusals (busy / nothing to compact / summary failure) as
-   * `kind:'error'` values rather than RPC errors — those must become an error
-   * result, not a success card.
+   * Compact the session through DSH's `/compact` command. — Commands are a separate RPC from turns
+   * (`commands/execute`, idle-only), so this never prompts the model and never waits for a `turn/end`: the RPC
+   * itself settles when the compactio…
    */
   async *runCompact(_message: string, opts: SpawnOptions): AsyncGenerator<AgentEvent> {
     if (this.running) {
@@ -1897,11 +1721,7 @@ export class DshRunner implements AgentRunner {
     }
   }
 
-  /**
-   * Resolve with the promise's value, or `undefined` as soon as `signal` aborts.
-   * The underlying promise keeps running (its own timeout still applies) — the
-   * caller decides what to do with a late settlement.
-   */
+  /** Resolve with the promise's value, or `undefined` as soon as `signal` aborts. */
   private async awaitOrAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T | undefined> {
     if (signal.aborted) return undefined;
     return new Promise<T | undefined>((resolve, reject) => {
@@ -1939,21 +1759,8 @@ export class DshRunner implements AgentRunner {
   }
 
   /**
-   * Stop this run's work in the shared host.
-   *
-   * Two distinct things can be running, and DSH needs a different call for each:
-   *
-   * 1. A prompt that was accepted but not claimed yet still sits in the host
-   *    inbox. `session/cancel` would NOT drop it (`keepInbox`), so the turn would
-   *    start later with no subscriber — an orphan. Withdraw it by `rpcId` via
-   *    `session/updateQueue` instead, and leave the (foreign) active turn alone.
-   * 2. An already-claimed turn (or a compact) can only be stopped with
-   *    `session/cancel`. Since that request is session-scoped and only an
-   *    acknowledgement, verify the session went idle before reporting success.
-   *
-   * The gate is held until the host-side action has landed. For a cancel that
-   * includes the verification (and possible retry), because a retry cancel is
-   * session-scoped and would otherwise hit the successor's new turn.
+   * Stop this run's work in the shared host. — For a cancel that includes the verification (and possible
+   * retry), because a retry cancel is session-scoped and would otherwise hit the successor's new turn.
    */
   async stop(_opts?: { immediate?: boolean }): Promise<StopOutcome> {
     const sessionId = this.activeSessionId;
@@ -2085,16 +1892,8 @@ export class DshRunner implements AgentRunner {
   }
 
   /**
-   * Cancel a turn that runs in the shared DSH host but was not started by this
-   * runner instance (resumed session, previous bridge instance, DSH Web UI).
-   *
-   * 本地 run 仍走 stop()（要撤回未认领 prompt、持有 activeAbort）；这里只拿
-   * sessionId：
-   * 1. openTurnState 预检：closed 直接 noop，不把空闲会话报成"已停止"；
-   * 2. cancelWithRetry + waitForClosed，closed 才算 cancelled；
-   * 3. 期间持 per-session stop gate，重试 cancel 不会打到继任 turn；
-   * 4. 取消成功后 best-effort 读 goal：goal-round-driver 在 goal turn 被
-   *    aborted 后会 pause goal（非 goal turn 则 disarm），结果交给调用方展示。
+   * Cancel a turn that runs in the shared DSH host but was not started by this runner instance (resumed
+   * session, previous b…
    */
   async cancelHostTurn(sessionId: string): Promise<HostStopOutcome> {
     if (!sessionId) return { status: 'noop' };
@@ -2189,13 +1988,7 @@ export class DshRunner implements AgentRunner {
     return outcome;
   }
 
-  /**
-   * Locate this run's unclaimed prompt.
-   *
-   * An already-admitted prompt is visible immediately. A request still in
-   * flight can be admitted after stop aborted it, so poll the inbox briefly —
-   * that is the only client-side protection against a late orphan turn.
-   */
+  /** Locate this run's unclaimed prompt. */
   private async findPendingPromptWithin(
     sessionId: string,
     requestId: string,
@@ -2224,12 +2017,7 @@ export class DshRunner implements AgentRunner {
     return undefined;
   }
 
-  /**
-   * cancel 确认 closed 后的收尾：cancel 是 keepInbox，prompt 可能仍在 inbox。
-   * 在则撤回（防被下一个 turn 隐形认领），确认不在（已被本 turn 消费）或
-   * 撤回成功才清 inflight 标记；探测/撤回失败保留标记，交给下次启动的
-   * reconcile（findPendingPrompt 落空即自然清除，无副作用）。
-   */
+  /** cancel 确认 closed 后的收尾：cancel 是 keepInbox，prompt 可能仍在 inbox。 */
   private async withdrawPendingPromptAfterCancel(
     sessionId: string,
     promptRequestId: string,
@@ -2324,14 +2112,7 @@ export class DshRunner implements AgentRunner {
     // No local subprocess for DSH — nothing to reap.
   }
 
-  /**
-   * 退出前取消在途 turn。
-   *
-   * turn 跑在常驻共享的 `dsh web` host 里，不在本进程的子进程树上；所以
-   * "杀自己的子进程"这套退出清理对它无效，桥接一退出，turn 继续无人接收地跑
-   * （孤儿 turn 在桥接死后可能再跑数小时）。
-   * 这里复用进程级退出分发器，用同步 curl 发一次 `session/cancel`。
-   */
+  /** 退出前取消在途 turn。 */
   registerExitHandlers(): void {
     registerExitCleanup(this);
   }

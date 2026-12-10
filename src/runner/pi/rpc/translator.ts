@@ -1,15 +1,4 @@
-/**
- * PiRpcTranslator: maps pi RPC events into AgentEvents for the PiRpcRunner.
- *
- * Content mapping accumulates pi's incremental message_start/update/end events
- * into assistant/user events with text/thinking/tool content, and drives the
- * turn lifecycle differently:
- *   - `prompt` is fire-and-ack, so the runner produces a `result` on the
- *     `agent_settled` event (turn completion), not on a prompt response.
- *   - `compact` returns a response at completion; the runner produces the
- *     `result` from that response.
- *   - `agent_settled` is ignored for compaction turns (no double result).
- */
+/** PiRpcTranslator: maps pi RPC events into AgentEvents for the PiRpcRunner. */
 
 import type {
   AgentEvent,
@@ -356,10 +345,7 @@ export class PiRpcTranslator {
   }
 }
 
-/**
- * 合并同一消息内连续的 thinking 块（块间用 '\n'），保留其余内容顺序。
- * 与 c0e1fb7 的“避免碎片化思考面板”决定一致。
- */
+/** 合并同一消息内连续的 thinking 块（块间用 '\n'），保留其余内容顺序。 */
 function mergeConsecutiveThinking(content: AssistantContent[]): AssistantContent[] {
   const out: AssistantContent[] = [];
   for (const block of content) {

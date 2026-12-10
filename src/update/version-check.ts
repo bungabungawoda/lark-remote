@@ -23,13 +23,7 @@ export interface VersionCheckResult {
   latest: string;
 }
 
-/**
- * Compare two semver strings (major.minor.patch).
- *
- * Returns the sign of `latest - current`: `1` if latest is newer, `-1` if it
- * is older, `0` if equal. Returns `null` if either version is not a valid
- * semver string (callers should treat `null` as "not newer").
- */
+/** Compare two semver strings (major.minor.patch). */
 export function compareVersions(current: string, latest: string): -1 | 0 | 1 | null {
   const parse = (v: string): { nums: [number, number, number]; pre: string } | null => {
     // Split core and pre-release suffix; compare the core numerically and treat
@@ -55,10 +49,7 @@ export function compareVersions(current: string, latest: string): -1 | 0 | 1 | n
   return 0;
 }
 
-/**
- * Fetch the latest version from npm registry.
- * Returns the version string.
- */
+/** Fetch the latest version from npm registry. */
 function fetchLatestVersion(registryUrl: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const mod = registryUrl.startsWith('https') ? https : http;
@@ -97,10 +88,7 @@ function fetchLatestVersion(registryUrl: string): Promise<string> {
   });
 }
 
-/**
- * Read cached version check result. Returns null if cache is missing,
- * expired, or corrupt.
- */
+/** Read cached version check result. */
 function readCache(cachePath: string): UpdateCache | null {
   try {
     if (!fs.existsSync(cachePath)) return null;
@@ -168,10 +156,7 @@ export async function checkLatestVersion(opts?: {
   return { current, latest };
 }
 
-/**
- * Format an update hint string for the startup notification.
- * Returns null if no newer version is available.
- */
+/** Format an update hint string for the startup notification. */
 export function formatUpdateHint(current: string, latest: string): string | null {
   if (compareVersions(current, latest) !== 1) return null;
   return `📦 有新版本 ${latest} 可用（当前 ${current}），发送 /update 升级`;

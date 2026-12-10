@@ -63,15 +63,8 @@ function timestampStr(d: Date): string {
 }
 
 /**
- * File-based logger with daily rotation.
- *
- * - Each day gets its own subdirectory: `<dir>/YYYY-MM-DD/`.
- * - Log files are named `<prefix>-<pid>.log` inside the daily subdirectory.
- * - When the calendar date changes (across midnight), a new directory and file
- *   are created automatically, so each file never spans two days.
- * - Nothing is written to stdout/stderr; all output goes to the file.
- * - Writes are synchronous (fs.appendFileSync) — log volume is low and this
- *   guarantees ordering without leaving dangling file handles on exit.
+ * File-based logger with daily rotation. — - When the calendar date changes (across midnight), a new directory
+ * and file are created automatically, so each file never spans two days.
  */
 export class Logger {
   private dir: string;
@@ -189,9 +182,8 @@ export class Logger {
 let defaultLogger: Logger = new Logger();
 
 /**
- * Initialize (or reinitialize) the global logger. Must be called once at
- * startup, before any logging is expected to land in the right place.
- * Returns the initialized logger.
+ * Initialize (or reinitialize) the global logger. — Must be called once at startup, before any logging is
+ * expected to land in the right place.
  */
 export function initLogger(opts: LoggerOptions): Logger {
   defaultLogger.close();

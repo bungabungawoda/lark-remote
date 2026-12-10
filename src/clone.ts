@@ -10,29 +10,7 @@ import { bestEffortUnlink } from './common/fs.js';
 import { atomicWrite, atomicWriteJson } from './persistence/atomic-write.js';
 import { spawnDetachedBridge } from './restart.js';
 
-/**
- * 复制分身（/clone）状态机。
- *
- * 在当前 lark-remote 进程内引导用户扫码创建一个新飞书应用，并生成一份"分身"
- * 配置目录：除 feishu.appId/appSecret 来自新应用外，其余配置原样复制；
- * 创建完成后用新应用拿到的用户 openId 直接写好绑定（owner 无需再输入
- * 任意内容认领），并 detached 拉起指向新配置目录的新实例——启动后新
- * 实例自己会向新应用发送启动通知，即完成"在新应用主动触达用户"。
- *
- * 状态机（仅在原始应用内运行）：
- * - idle：未进入流程。`/clone [name]` 进入 awaiting_scan。
- * - awaiting_scan：二维码已发出，SDK 后台轮询等扫码。此阶段用户的一切
- *   消息不转发 coding agent：「重发」重新生成二维码，/Q 取消，其余输入
- *   回引导文案。
- * - finalizing：扫码成功，正在写配置/绑定/拉起，短暂过渡态，输入被婉拒。
- *
- * 注册生命周期用「代际判定」管理：runRegistration 捕获本轮 AbortController，
- * then 分支先比对 this.abortController —— /Q 取消或「重发」都会替换/清空
- * controller，过期代际的 resolve/reject 一律静默，防止旧凭证覆盖新一轮。
- *
- * 安全边界：流程由已绑定 owner 在私聊里发起（router 入口已过 OwnerBinder
- * 闸门），新配置目录写入本机，不涉及对外暴露。
- */
+/** 复制分身（/clone）状态机。 */
 
 type CloneState = 'idle' | 'awaiting_scan' | 'finalizing';
 
@@ -51,11 +29,7 @@ const WIN_RESERVED_NAMES = new Set([
   ...Array.from({ length: 9 }, (_, i) => `lpt${i + 1}`),
 ]);
 
-/**
- * 校验用户指定的分身名字：路径分隔符、以 . 开头、尾点/尾空格（win32 会静默
- * 吞掉）、win32 非法字符（`<>:"|?*`，NTFS/Win32 API 拒绝）、win32 保留设备名
- * 一律拒绝。
- */
+/** 校验用户指定的分身名字：路径分隔符、以 . */
 export function isValidCloneName(name: string): boolean {
   if (!name || name.includes('/') || name.includes('\\') || name.startsWith('.')) return false;
   if (/[\s.]$/.test(name)) return false;
@@ -99,10 +73,7 @@ type RegisterAppFn = (options: {
   onStatusChange?: (info: { status: string }) => void;
 }) => Promise<RegisterAppResult>;
 
-/**
- * 默认新实例拉起：同入口 + 同参数，仅替换 --config-dir（detached，返回 pid）。
- * spawn 骨架（log fd / windowsHide / error 兜底）单源于 restart.ts。
- */
+/** 默认新实例拉起：同入口 + 同参数，仅替换 --config-dir（detached，返回 pid）。 */
 function spawnDetachedCloneBridge(targetDir: string): number | undefined {
   const args: string[] = [];
   const argv = process.argv.slice(2);
@@ -176,10 +147,7 @@ export class CloneSession {
     return this.targetDir;
   }
 
-  /**
-   * 进入创建分身流程：确定新配置目录 → 发二维码 → 等扫码。
-   * 目录已存在 / 名字非法时不进入流程（保持 idle），仅回错误说明。
-   */
+  /** 进入创建分身流程：确定新配置目录 → 发二维码 → 等扫码。 */
   async start(nameArg: string | undefined, ctx: CloneContext): Promise<void> {
     if (this.isActive()) {
       await this.connector.sendWithRetry(
@@ -420,14 +388,7 @@ export class CloneSession {
       );
   }
 
-  /**
-   * 扫码成功后的自动绑定落地：
-   * 1. 复制当前 config.yaml，仅替换 feishu.appId/appSecret；
-   * 2. 同步 cwd / 常用指令 / 会话状态（session 按 openId 重绑）；
-   * 3. 用 registerApp 返回的新应用 openId 写 startup-contact.json（免认领绑定）；
-   * 4. detached 拉起指向新目录的新实例（启动后自动向新应用发启动通知）；
-   * 5. 在原应用回执「绑定完成 + 配置目录」，退出流程。
-   */
+  /** 扫码成功后的自动绑定落地： 1. */
   private async finalize(result: RegisterAppResult, ctx: CloneContext): Promise<void> {
     this.state = 'finalizing';
     const targetDir = this.targetDir;
@@ -548,13 +509,7 @@ export class CloneSession {
     }
   }
 
-  /**
-   * last-session.json 按 openId 重绑后复制。SessionStore 以 userId 为主键，
-   * 旧应用的 openId 在新应用无效：只迁移旧 owner 的条目并挂到新 openId 名下
-   * （cwd / 各 agent sessionId / 停车位 / 到达基线 / sessionCwds 原样保留——
-   * session 文件在同一台机器上，分身实例自动恢复即可续聊）。其余用户条目
-   * 不迁移：分身实例只服务新 owner。
-   */
+  /** last-session.json 按 openId 重绑后复制。 */
   private copySessionState(targetDir: string, newOpenId: string): boolean {
     const src = path.join(this.configDir, 'last-session.json');
     if (!fs.existsSync(src)) return false;
@@ -597,12 +552,7 @@ export class CloneSession {
     }
   }
 
-  /**
-   * 写配置失败时清理半成品目录。守卫：只删内容全部是本次产物
-   * （config.yaml / startup-contact.json 及其 tmp）的目录，混入其他
-   * 文件时保留现场不动。tmp 形态两种都认：atomic-write 现行命名
-   * （.{name}.tmp-{pid}-{ts}-{rand}）与旧版固定 `.tmp`（升级瞬间崩溃的残留）。
-   */
+  /** 写配置失败时清理半成品目录。 */
   private cleanupPartialDir(targetDir: string): void {
     try {
       const allowed =

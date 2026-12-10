@@ -164,13 +164,7 @@ function verifyResumeTarget(
   return undefined;
 }
 
-/**
- * Render the session-detail card without binding the session.
- *
- * `stop.session` needs to refresh the card it was clicked on after cancelling
- * the host turn; binding the session there would silently switch the user's
- * current session as a side effect of pressing stop.
- */
+/** Render the session-detail card without binding the session. */
 export function buildResumeSessionCard(
   deps: ResumeCommandDeps,
   agentKind: AgentKind,
@@ -263,11 +257,8 @@ function loadResumePage(
 }
 
 /**
- * 行级预览字段缺失时才预取，且只预取前 5 条。
- *
- * 有 `readSessionSummary` 的 reader（codex / dsh）读摘要很便宜，按「末轮预览
- * 缺不缺」判断：DSH 0.2.2 起列表行只带标题，`turnOutline` 要单独取。没有该
- * 能力的 reader 保持原判据（有任何展示字段就跳过），否则会退化成整段历史读取。
+ * 行级预览字段缺失时才预取，且只预取前 5 条。 — 没有该能力的 reader
+ * 保持原判据（有任何展示字段就跳过），否则会退化成整段历史读取。
  */
 function prefetchResumeMeta(
   reader: AgentSessionReader,
@@ -293,12 +284,7 @@ function prefetchResumeMeta(
   return sessionMeta;
 }
 
-/**
- * 这一行要不要预取末轮预览。
- *
- * 没有 `readSessionSummary` 的 reader 只能退化成读整段历史（贵），所以行上有
- * 任何展示字段就跳过，保持原判据；有便宜摘要能力时只看末轮预览缺不缺。
- */
+/** 这一行要不要预取末轮预览。 */
 function needsPreviewPrefetch(session: AgentSession, cheapSummary: boolean): boolean {
   if (session.lastUserMessage || session.lastAssistantMessage) return false;
   return cheapSummary || !session.title;

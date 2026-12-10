@@ -1,21 +1,6 @@
 /**
- * Durable record of DSH prompts that may outlive the bridge process.
- *
- * A DSH turn runs inside the shared `dsh web` host, not in a child process. If
- * the bridge dies (SIGKILL, crash) the turn keeps running with no subscriber —
- * one orphaned turn kept going for hours after its bridge exited. The
- * runner writes one entry when it submits a prompt and removes it once the run
- * (or a verified stop) accounts for that prompt; the next startup reconciles
- * anything left behind:
- *
- *  1. a still-pending prompt (identified by `source.rpcId`) is removed from the
- *     host inbox, so it can never start a turn nobody is watching;
- *  2. a session that still reports an open turn is reported to the owner once —
- *     we deliberately do not cancel it, because the open turn may belong to the
- *     DSH Web UI rather than to the dead bridge.
- *
- * This is a best-effort safety net, never a correctness dependency: every
- * method swallows storage errors so a broken state file cannot block a run.
+ * Durable record of DSH prompts that may outlive the bridge process. — a still-pending prompt (identified by
+ * `source.rpcId`) is removed from the host inbox, so it can never start a turn nobody is watching; 2.
  */
 
 import path from 'node:path';
@@ -118,13 +103,7 @@ interface DshInflightReconcileResult {
   skipped: boolean;
 }
 
-/**
- * Reconcile entries left by a previous process.
- *
- * Only entries for the currently configured host are considered; entries for
- * another host are kept untouched. On a transport failure the remaining
- * entries are left in the file so a later startup can retry.
- */
+/** Reconcile entries left by a previous process. */
 export async function reconcileInflightDshRuns(
   opts: DshInflightReconcileOptions,
 ): Promise<DshInflightReconcileResult> {

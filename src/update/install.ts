@@ -26,17 +26,7 @@ type ExecFileFn = (
   callback: ExecFileCallback,
 ) => void;
 
-/**
- * execFile 回调风格适配 cross-spawn（platform/spawn.ts）。
- *
- * npm/pnpm 在 Windows 是 .cmd 垫片，execFile 不经 shell 无法执行——Node 自
- * CVE-2024-27980 收紧后对无 shell 启动 .cmd 直接抛错，win32 上 /update 会
- * 永远失败。执行统一走 spawnProcess（cross-spawn 处理 PATHEXT + .cmd 经
- * cmd.exe 受控执行），错误/退出码语义对齐 execFile：
- * - 非 0 退出 → err.message 为 execFile 同款 "Command failed: ..." 形态
- *   （含 stderr 首段，EACCES 提示逻辑依赖它）；
- * - 'error' 事件（ENOENT 等）→ 原样回调。
- */
+/** execFile 回调风格适配 cross-spawn（platform/spawn.ts）。 */
 function execViaSpawnProcess(
   file: string,
   args: readonly string[],
@@ -101,14 +91,9 @@ export function inferPackageManagerFromPath(scriptPath: string): PackageManager 
 }
 
 /**
- * Detect which package manager to use for global install.
- *
- * Priority:
- * 1. Environment variable override (LARK_REMOTE_MANAGED_BY)
- * 2. Install location of the running script (upgrades must target the same
- *    copy that is actually running — a different PM would install a second
- *    copy and leave the running one stale)
- * 3. `which` availability: npm → bun → pnpm
+ * Detect which package manager to use for global install. — Install location of the running script (upgrades
+ * must target the same copy that is actually running — a different PM would install a second copy and leave
+ * the running one stale) 3.
  */
 export function detectPackageManager(scriptPath?: string): PackageManager | null {
   // 1. Env override (highest priority)

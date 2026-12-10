@@ -3,33 +3,15 @@ import { cardButton, cardWithHeader } from '../card/card-shared.js';
 import { displayName } from '../platform/path.js';
 import type { AgentKind } from '../agent-kinds.js';
 
-/**
- * 入队时刻快照：当前 defaultAgent + 该 agent 的 sessionId（无 session 则 undefined）。
- * 唯一捕获点：排队消息在入队时刻把 agent+session 钉进 AgentBinding，随任务闭包带到执行时刻
- * 执行时刻，避免 /new、/config 在排队期间改写 live 状态导致语义漂移。
- */
+/** 入队时刻快照：当前 defaultAgent + 该 agent 的 sessionId（无 session 则 undefined）。 */
 export interface AgentBinding {
   agent: AgentKind;
   sessionId?: string;
-  /**
-   * 会话代际快照（与 sessionId 同刻捕获）。随 binding 带到执行时刻：若执行前
-   * session 指针被移动（/new、/cd、/resume、/config 切换），该 run 的 init /
-   * turn_started 写回判 stale 跳过，避免「先发消息 → 后点新会话」时旧 sessionId
-   * 被写回复活。缺省时回退到执行起点捕获，保持旧行为。
-   */
+  /** 会话代际快照（与 sessionId 同刻捕获）。 */
   sessionEpoch?: number;
 }
 
-/**
- * Per-workspace cap on the number of tasks WAITING to execute.
- * Without a bound, a message flood grows `queuedTasks` / the promise chain /
- * each task's captured `msg.content` closure without limit, and every enqueued
- * task fires a queue card (amplifying outbound API calls). When the waiting
- * queue is already at this depth, a new task is rejected with a visible card
- * instead of being queued. The currently-executing task is NOT counted (it is
- * tracked in `pendingOrExecutingCount`, not `queuedTasks`), so the cap is on
- * backlog, not throughput. Owner is a single user, so 50 is ample headroom.
- */
+/** Per-workspace cap on the number of tasks WAITING to execute. */
 const MAX_WAITING_QUEUE = 50;
 
 /** A queued task with its metadata for queue display cards. */
@@ -37,61 +19,37 @@ export interface QueuedTask {
   userId: string;
   chatId: string;
   /**
-   * Queue dedup/identity key. For hand-typed messages this is the Feishu
-   * message id; for card-action dispatches (e.g. `order.exec`, where one card
-   * is clickable N times) this is a project-minted internal key (NOT a valid
-   * Feishu message id). It is used for task lookup, cancellation, and queue
-   * card button callbacks — never as a Feishu reply target.
+   * Queue dedup/identity key. — It is used for task lookup, cancellation, and queue card button callbacks —
+   * never as a Feishu reply target.
    */
   messageId: string;
   /**
-   * The Feishu message id the queue status card should reply to, when it
-   * differs from `messageId` (i.e. `messageId` is an internal key). Falls back
-   * to `messageId` for hand-typed messages, where the two coincide.
+   * The Feishu message id the queue status card should reply to, when it differs from `messageId` (i.e.
+   * `messageId` is an i…
    */
   feishuReplyTo?: string;
   cwd: string;
   timestamp: number;
   messagePreview: string;
-  /**
-   * Whether the queued task's message is editable from the queue card.
-   * Card actions like Compact are one-shot operations — editing their
-   * preview is meaningless, so they enqueue with `editable: false` and the
-   * queue card omits the ✏️ 编辑 button.
-   */
+  /** Whether the queued task's message is editable from the queue card. */
   editable?: boolean;
-  /**
-   * Edited message content. Set by `updateQueuedTaskMessage` when the user
-   * edits a queued message. The original closure captured at enqueue time
-   * is immutable, so `handleQueueImmediate` reads this field to register a
-   * one-shot replacement closure with the edited content (see router
-   * `handleQueueImmediate`).
-   */
+  /** Edited message content. */
   editedMessage?: string;
   /** 入队时刻捕获的 agent+session 绑定，随任务闭包带到执行时刻。 */
   binding?: AgentBinding;
 }
 
-/**
- * lane 条目的展示类型。只影响排队卡如何描述「正在执行的是什么」：
- * `message` 普通消息（缺省）、`compact` 压缩会话、`command` 其他卡片动作。
- */
+/** lane 条目的展示类型。 */
 type LaneTaskKind = 'message' | 'compact' | 'command';
 
-/**
- * lane 当前占用者的展示信息。由 begin 路径登记、settle 路径清除，与执行
- * 槽位同寿命；排队卡靠它回答「我在等谁」。
- */
+/** lane 当前占用者的展示信息。 */
 export interface ExecutingInfo {
   /**
    * 归属标记：与执行槽位共用同一个 slot id。清除时校验它，防止一条迟到的
    * settle 清掉后继任务的占用者（身份不用外部 id，同 §9.24 口径）。
    */
   slotId: number;
-  /**
-   * 本次执行条目自己的队列 key（排队卡身份，见 §9.24）。run 起始闸门按它
-   * 找到「当前 lane 占用者」持有的 hold；无 taskMeta 的任务为 undefined。
-   */
+  /** 本次执行条目自己的队列 key（排队卡身份，见 §9.24）。 */
   messageId?: string;
   kind: LaneTaskKind;
   /** 展示标签，例如 '💬 消息' / '🗜 Compact' / '📋 config.save'。 */
@@ -129,21 +87,15 @@ export interface EnqueueOptions {
     messageId: string;
     messagePreview: string;
     /**
-     * Feishu message id the queue status card should reply to, when the queue
-     * dedup key (`messageId`) is NOT a valid Feishu id (e.g. an order.exec
-     * internal key). Omitted for hand-typed messages, where `messageId` is the
-     * real Feishu id and doubles as the reply target.
+     * Feishu message id the queue status card should reply to, when the queue dedup key (`messageId`) is NOT a
+     * valid Feishu i…
      */
     feishuReplyTo?: string;
     /** Whether the queued task is editable (queue card ✏️ 编辑 button). Defaults to true. */
     editable?: boolean;
     /** 入队时刻捕获的 agent+session 绑定。 */
     binding?: AgentBinding;
-    /**
-     * lane 占用者的展示类型，缺省 'message'。
-     * 'compact' 时排队卡写明「正在执行: 🗜 Compact」，并把「立即执行」置灰
-     * ——该按钮会中断压缩（见 buildQueueActionButtons）。
-     */
+    /** lane 占用者的展示类型，缺省 'message'。 */
     kind?: LaneTaskKind;
   };
 }
@@ -155,11 +107,7 @@ interface QueueInfo {
   isRunning: boolean;
 }
 
-/**
- * All per-workspace queue state in one object. Keeping the fields together
- * makes the lane lifecycle (create → enqueue → execute → drain) explicit and
- * prevents cleanup from forgetting one Map.
- */
+/** All per-workspace queue state in one object. */
 interface LaneState {
   tail: Promise<void>;
   tasks: QueuedTask[];
@@ -170,44 +118,22 @@ interface LaneState {
   runHolds: Map<string, TaskRunHold[]>;
 }
 
-/**
- * QueueManager handles the per-workspace serial processing queue.
- * Manages task queuing, cancellation, and queue status card rendering.
- */
+/** QueueManager handles the per-workspace serial processing queue. */
 export class QueueManager {
   /** Per-workspace serial queue + display/bookkeeping state. */
   private lanes = new Map<string, LaneState>();
   /**
-   * Map from user messageId to the queue card's Feishu send promise. Storing
-   * the promise (not the resolved id) closes the race where the card send is
-   * still in flight when the task begins: the begin path awaits the stored
-   * promise, so a late-arriving card id still gets reconciled to the
-   * executing/cancelled state. The promise never rejects (send failures
-   * resolve undefined), so awaiting it is always safe.
+   * Map from user messageId to the queue card's Feishu send promise. — The promise never rejects (send
+   * failures resolve undefined), so awaiting it is always safe.
    */
   /** queue card 的 send promise 表（public：bridge 集成测试注入/断言用）。 */
   queueCardMessages = new Map<string, Promise<string | undefined>>();
-  /**
-   * Monotonic counter minting a unique slot id per enqueued task. A slot
-   * identifies one task's execution period for the interrupt bookkeeping in
-   * `executingInfo`/`interruptedSlots` — replacing the unowned skip-credit
-   * counter, which any settle could consume and which therefore leaked a
-   * re-armed count after repeated resets.
-   */
+  /** Monotonic counter minting a unique slot id per enqueued task. */
   private slotCounter = 0;
   /**
-   * MessageIds of tasks that have actually begun executing (cancellation check
-   * passed, task removed from the queue). Entries are sticky: they remain
-   * after the task settles. `handleQueueImmediate` step 6 uses this to
-   * distinguish "target was cancelled (never began)" from "target began while
-   * the interrupt was in flight" so the final feedback can report the true
-   * state instead of telling a running task's user that nothing was
-   * scheduled. A task that began and then settled quickly must still report
-   * "已开始执行", which requires the marker to survive settle. Message ids are
-   * globally unique and never reused, so a sticky marker cannot misclassify a
-   * later task; the set is bounded-pruned on insert to prevent unbounded
-   * growth. Removed/cancelled tasks never enter the set (cancellation happens
-   * before begin); `removeFromQueue` therefore needs no cleanup here.
+   * MessageIds of tasks that have actually begun executing (cancellation check passed, task removed from the
+   * queue). — `handleQueueImmediate` step 6 uses this to distinguish "target was cancelled (never began)" from
+   * "target began while the interrupt was in flight" so the final feedback can report…
    */
   private beganMessageIds = new Set<string>();
   /** Promises for work committed to a queue and not settled yet. */
@@ -254,13 +180,8 @@ export class QueueManager {
   }
 
   /**
-   * Enqueue a task into the workspace-level serial queue.
-   * Each cwd has its own serial queue for parallel execution across workspaces.
-   *
-   * 三段各自的职责：`registerQueuedTask`（排队元数据 + 满队拒收）、
-   * `beginQueuedTask`（接跑时刻的撤销检查/替换闭包/占用登记）、本方法
-   * （promise 链拼接与 settle 记账）。红线：链的拼接必须同步完成，
-   * 中途不得 await（否则两条入队会乱序）。
+   * Enqueue a task into the workspace-level serial queue. — 红线：链的拼接必须同步完成，中途不得
+   * await（否则两条入队会乱序）。
    */
   enqueue(cwd: string, task: () => Promise<void>, opts?: EnqueueOptions): Promise<void> {
     // Guard: reject non-function tasks that would poison the queue chain
@@ -514,10 +435,7 @@ export class QueueManager {
     return replacement;
   }
 
-  /**
-   * Execute a task immediately without going through the queue.
-   * Used for / commands that should respond immediately.
-   */
+  /** Execute a task immediately without going through the queue. */
   enqueueImmediate(cwd: string, task: () => Promise<void>): void {
     getLogger().debug(`[queue-manager] enqueueImmediate cwd=${cwd}`);
     void task().catch((err: unknown) =>
@@ -525,14 +443,7 @@ export class QueueManager {
     );
   }
 
-  /**
-   * 单次：hold 住某个排队任务的 run 起始，直到返回的 release 被调用。
-   *
-   * 与「hold 任务闭包」不同，这里只挡 `forwardToClaude` 建 run 卡片之前的
-   * 那一步：队列槽位照常 begin（排队卡翻执行态、began 记账都发生），所以
-   * queue.immediate 的成员资格判断不受影响，只是目标 run 卡片会等 toast。
-   * release 幂等；若任务在 begin 前被撤销，release 会清掉未消费的 hold。
-   */
+  /** 单次：hold 住某个排队任务的 run 起始，直到返回的 release 被调用。 */
   holdTaskRunStart(cwd: string, messageId: string): () => void {
     let resolve!: () => void;
     const hold: TaskRunHold = {
@@ -563,11 +474,7 @@ export class QueueManager {
     };
   }
 
-  /**
-   * 等待当前 lane 占用者的 run 起始 hold。由 `forwardToClaude` 在建 run 卡片
-   * 前调用；hold 在当前调用里同步摘除，之后才注册的 hold 不会延长本次 run
-   * （release 仍会 settle 已捕获的 promise）。
-   */
+  /** 等待当前 lane 占用者的 run 起始 hold。 */
   async awaitTaskRunStart(cwd: string): Promise<void> {
     const lane = this.peek(cwd);
     const messageId = lane?.executing?.messageId;
@@ -582,20 +489,15 @@ export class QueueManager {
   }
 
   /**
-   * One-shot: replace the execution closure of an existing queued task in
-   * place, preserving its queue position (tasks queued behind it still run
-   * after it). Consumed when the task's slot begins; removed if cancelled.
+   * One-shot: replace the execution closure of an existing queued task in place, preserving its queue position
+   * (tasks queue…
    */
   setTaskReplacement(cwd: string, messageId: string, task: () => Promise<void>): void {
     this.lane(cwd).replacements.set(messageId, task);
     getLogger().debug(`[queue-manager] set task replacement cwd=${cwd} messageId=${messageId}`);
   }
 
-  /**
-   * 排队卡头部。只有前面确实还有等待中的消息时才说「排队」；前面为空时
-   * 用户等的是当前正在执行的任务（例如 Compact），用「等待当前任务结束」
-   * 表达才不会与「前面还有 0 条」自相矛盾。
-   */
+  /** 排队卡头部。 */
   private queueCardHeader(tasksAhead: number): {
     template: string;
     title: { tag: string; content: string };
@@ -771,20 +673,7 @@ export class QueueManager {
     return elements;
   }
 
-  /**
-   * Build the 撤销/立即执行 action button pair for a queue card.
-   *
-   * Both buttons route to `queue.cancel` / `queue.immediate` callbacks with
-   * the same cwd/messageId; only the `disabled` flag varies by card
-   * state — pending cards enable both, executing/cancelled cards disable
-   * both. Centralizing the pair here eliminates the 3-way duplication
-   * between `buildQueueStatusCardElements`, `updateQueueCardToExecuting`,
-   * and `updateQueueCardToCancelled` (Clean Code).
-   *
-   * `opts.immediateLabel`（仅 pending 卡用）在 lane 被 Compact 占用时替换
-   * 「⚡ 立即执行」并强制置灰：点击它会中断正在跑的压缩。「❌ 撤销」不参与，
-   * 它只移除等待中的消息，不触碰 Compact。
-   */
+  /** Build the 撤销/立即执行 action button pair for a queue card. */
   private buildQueueActionButtons(
     cwd: string,
     messageId: string,
@@ -801,21 +690,7 @@ export class QueueManager {
     ];
   }
 
-  /**
-   * Update queue card to "started executing" status when task begins.
-   *
-   * `started` tells the method whether the caller has already confirmed the
-   * task really began (begin path: cancellation check passed and the task has
-   * been removed from the queue). When `started` is false (queue.immediate
-   * mark path), a membership guard re-checks the task right before the card
-   * update: if the task was removed/cancelled while the send was in flight,
-   * the card must keep its "❌ 已撤销" state instead of being flipped back to
-   * executing. The mapping is deleted in finally in both cases.
-   *
-   * Returns the rendered card so click handlers can put it in the callback
-   * response (Feishu restores the pre-click snapshot when the response has no
-   * `card` field, which would silently undo a background PATCH).
-   */
+  /** Update queue card to "started executing" status when task begins. */
   async updateQueueCardToExecuting(
     cwd: string,
     messageId: string,
@@ -908,11 +783,7 @@ export class QueueManager {
     return true;
   }
 
-  /**
-   * Render the "cancelled" queue card. Pure: reads no mapping and sends no
-   * request, so both the background PATCH and the click callback response use
-   * exactly the same content.
-   */
+  /** Render the "cancelled" queue card. */
   buildCancelledQueueCard(cwd: string, messageId: string): object {
     return this.buildTerminalQueueCard(cwd, messageId, {
       template: 'gray',
@@ -966,10 +837,9 @@ export class QueueManager {
   }
 
   /**
-   * Whether a task with the given messageId has begun executing (cancellation
-   * check passed, task removed from the queue). Sticky: true even after the
-   * task settles, so queue.immediate can distinguish "began (possibly already
-   * completed)" from "never began / cancelled".
+   * Whether a task with the given messageId has begun executing (cancellation check passed, task removed from
+   * the queue). — Sticky: true even after the task settles, so queue.immediate can distinguish "began
+   * (possibly already completed)" from "never began / cancelled".
    */
   hasBegan(messageId: string): boolean {
     return this.beganMessageIds.has(messageId);
@@ -991,18 +861,7 @@ export class QueueManager {
     return true;
   }
 
-  /**
-   * Build the orange queue card reflecting the edited message content. Returns
-   * the card object (sent as the cardAction callback response `card.data`,
-   * which Feishu renders in place) or null if the task is no longer queued.
-   *
-   * Why a callback-response card instead of a PATCH updateCard API call:
-   * when handleQueueInput returns a { toast } callback response, Feishu uses
-   * that response to render the clicked card; a response without a `card`
-   * field leaves the card in its pre-click (edit) state, overriding the
-   * concurrent PATCH updateCard result. Returning { card } in the callback
-   * response updates the card synchronously with no API race.
-   */
+  /** Build the orange queue card reflecting the edited message content. */
   buildQueueCardForEdit(cwd: string, messageId: string, newMessagePreview: string): object | null {
     const taskList = this.peek(cwd)?.tasks ?? [];
     const positionInQueue = taskList.findIndex((t) => t.messageId === messageId);
@@ -1031,19 +890,8 @@ export class QueueManager {
   }
 
   /**
-   * Decrement `pendingOrExecutingCount` for a cwd, honoring per-slot
-   * interrupt bookkeeping.
-   *
-   * Called from the queue chain's `.then()`/`.catch()` settle with the slot
-   * id minted at enqueue time. Three cases:
-   *
-   * 1. The slot is the workspace's current executing slot → its execution
-   *    period ends (`executingInfo` record removed).
-   * 2. The slot is in `interruptedSlots` (its task was interrupted by
-   *    `resetExecutingCount`) → skip the decrement: the reset already zeroed
-   *    the count, so a stale decrement could wrongly zero it again while a
-   *    newer task (enqueued after the reset) is still running.
-   * 3. Otherwise → normal decrement.
+   * Decrement `pendingOrExecutingCount` for a cwd, honoring per-slot interrupt bookkeeping. — Otherwise →
+   * normal decrement.
    */
   private decrementExecutingCount(cwd: string, slotId: number): void {
     const lane = this.peek(cwd);
@@ -1077,30 +925,9 @@ export class QueueManager {
   }
 
   /**
-   * Reset the executing task count for a cwd.
-   *
-   * This should be called when a running task is interrupted externally
-   * (e.g., via /stop command or "立即执行" button) so that the queue
-   * correctly reflects that no tasks are currently executing.
-   *
-   * Without this reset, the pendingOrExecutingCount would remain > 0 even after
-   * the task process is killed, causing subsequent messages to incorrectly
-   * show as "排队中" because the queue thinks a task is still running.
-   *
-   * Also marks the currently executing task's slot as interrupted, so its
-   * eventual `.then()`/`.catch()` settle skips the decrement (which could
-   * otherwise zero the count while a newer task is still running). The mark
-   * is granted at most once per slot: repeated resets of the same executing
-   * task do not accumulate credits.
-   *
-   * `expectedSlot` binds the reset to the task that was actually interrupted:
-   * the caller captures the executing slot BEFORE stopping the runner, and
-   * the stop window may outlive the interrupted task's settle (the chain can
-   * advance to a NEW task, which then owns `executingInfo`). When the current
-   * slot no longer matches the interrupted task's slot, the interrupted task
-   * already decremented normally — resetting now would zero the count of the
-   * running successor and mark ITS slot interrupted, hiding it from the
-   * queue card.
+   * Reset the executing task count for a cwd. — Also marks the currently executing task's slot as interrupted,
+   * so its eventual `.then()`/`.catch()` settle skips the decrement (which could otherwise zero the count
+   * while a newer…
    */
   resetExecutingCount(cwd: string, expectedSlot: number): void {
     const lane = this.peek(cwd);
@@ -1135,19 +962,12 @@ export class QueueManager {
     );
   }
 
-  /**
-   * The slot id of the task currently executing in this cwd (if any).
-   */
+  /** The slot id of the task currently executing in this cwd (if any). */
   getExecutingSlot(cwd: string): number | undefined {
     return this.peek(cwd)?.executing?.slotId;
   }
 
-  /**
-   * The lane occupant's display info for this cwd (if any). Queue cards read
-   * it to name what a waiting message is waiting for; `handleQueueImmediate`
-   * reads it to refuse interrupting a running Compact. Returns a copy so
-   * callers cannot mutate the live record.
-   */
+  /** The lane occupant's display info for this cwd (if any). */
   getExecutingInfo(cwd: string): ExecutingInfo | undefined {
     const info = this.peek(cwd)?.executing;
     return info ? { ...info } : undefined;

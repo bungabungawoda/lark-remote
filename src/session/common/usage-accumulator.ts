@@ -1,10 +1,6 @@
 /**
- * Token usage accumulator for session readers.
- *
- * Aggregates per-turn token component records into cumulative totals
- * and exposes the last record for "current turn" semantics.
- * Public getters return readonly views: readers consume them immediately and
- * never mutate, so copying every snapshot is pure overhead.
+ * Token usage accumulator for session readers. — Public getters return readonly views: readers consume them
+ * immediately and never mutate, so copying every snapshot is pure overhead.
  */
 
 /** Components of a single usage record. Optional fields default to 0. */
@@ -55,12 +51,7 @@ export class UsageAccumulator {
     return this._last;
   }
 
-  /**
-   * Add a usage record. Optional fields default to 0.
-   * The `total` field is **not** summed — the caller decides how to
-   * derive it (cumulative sum of parts vs. last-declared vs. max).
-   * Here we simply store the per-record total (overwriting previous).
-   */
+  /** Add a usage record. */
   add(record: TokenComponents): void {
     const input = record.input;
     const output = record.output;
@@ -78,23 +69,17 @@ export class UsageAccumulator {
     this._count++;
   }
 
-  /**
-   * Record a compact/compaction event.
-   * Call once per compact_boundary / compaction line encountered.
-   */
+  /** Record a compact/compaction event. */
   bumpCompact(): void {
     this._compactCount++;
   }
 }
 
 /**
- * 统一契约：上下文窗口占用 = 末轮 input + output + cacheRead + cacheCreation。
- *
- * 口径以 design.md §9.13/§9.21 为准（文档在 6 处钉死该公式）：上下文占用衡量
- * 「本轮结束后窗口里有多少 token」，末轮 output 已进入历史、下一个 prompt 会
- * 全量携带；与 max() 另一侧的 compact postTokens（含全部内容的压缩后水位）
- * 语义对齐。此前实现漏加 output（长收尾 turn 可低估数千~3 万 token），且
- * compact 会话与非 compact 会话两口径不可比。
+ * 统一契约：上下文窗口占用 = 末轮 input + output + cacheRead + cacheCreation。 — 口径以 design.md §9.13/§9.21
+ * 为准（文档在 6 处钉死该公式）：上下文占用衡量「本轮结束后窗口里有多少 token」，末轮 output
+ * 已进入历史、下一个 prompt 会全量携带；与 max() 另一侧的 compact
+ * postTokens（含全部内容的压缩后水位）语义对齐。
  */
 export function contextWindowOccupancy(l: {
   input: number;

@@ -1,25 +1,12 @@
 /**
- * DshConfigBuilder — /config card fields for the DSH agent.
- *
- * DSH (DeepSeek Harness) is an HTTP-only agent. The card exposes the Web Host
- * base URL plus preset/provider/model/reasoning-effort knobs. The launch token
- * is a YAML-only fallback and is never rendered or saved through the card.
- *
- * 清单来源：
- * - 动态清单：打开 /config 前通过 `session/modelCatalog` / `agentPresets/list`
- *   预取（Router 调 `prefetch()`），失败/离线回退固定兜底清单，卡不依赖
- *   DSH 服务在线。
- * - preset / permission / model / reasoningEffort 用 `default` 哨兵表示「跟随
- *   默认」：select 的 value `'default'` 在 handleFieldChange 中被转成 undefined
- *   patch（router 删除键），config.yaml 不写该键 = 服务端默认。不能用空串做
- *   哨兵——飞书 select 把空 initial_option 当作「未选择」，选中态无法回显。
- * - provider 没有哨兵：旧配置没有 provider 时按 `deepseek-official` 生效，
- *   与 runner 的兼容规则一致。provider 清单不硬编码，来自服务端目录。
+ * DSH（HTTP-only）/config 卡。 — preset/permission/model/effort 用 `'default'` 哨兵表示跟随服务端默认（save
+ * 时删键）；不能用空串——飞书 select 会把空 initial_option 当「未选择」，选中态无法回显。
  */
 
 import type { AgentConfigCardBuilder, ConfigField, SelectOption } from './types.js';
 import { DEFAULT_DSH_HOST, type AppConfig, type DshConfig } from '../../config/index.js';
-import { pickMiddleValue } from './common/model-patch.js';
+import { effortResetPatch } from './common/model-patch.js';
+import { inputField, noteField, selectField } from './common/fields.js';
 import {
   createDshCatalogClient,
   type DshCatalogClientFactory,
@@ -73,11 +60,7 @@ export class DshConfigBuilder implements AgentConfigCardBuilder {
     this.clientFactory = clientFactory ?? createDshCatalogClient;
   }
 
-  /**
-   * 异步预取模型/预设目录。失败/离线静默回退固定兜底清单，卡不依赖 DSH
-   * 服务在线。`force` 用于打开 /config 时强制刷新（在 DSH Web UI 新增
-   * provider 后不需要重启 lark-remote）。三个请求并行，最坏等待一个超时。
-   */
+  /** 并行预取模型/预设/权限目录；失败静默回退固定兜底。`force` 绕过缓存。 */
   async prefetch(
     host?: string,
     token?: string,
@@ -121,8 +104,7 @@ export class DshConfigBuilder implements AgentConfigCardBuilder {
     this.prefetchHost = key;
   }
 
-  /** 同步注入 catalog/presets（测试用，替代异步 prefetch；标记 prefetchHost 使
-   *  后续 prefetch 短路，避免测试误触发网络请求）。 */
+  /** 测试用同步注入；标记 prefetchHost 让后续 prefetch 短路，避免网络。 */
   setCatalog(
     catalog: DshModelCatalogValue,
     presets?: DshPresetListValue,
@@ -157,10 +139,7 @@ export class DshConfigBuilder implements AgentConfigCardBuilder {
     return options;
   }
 
-  /**
-   * 当前 provider 的模型清单。目录在线但该 provider 不在目录中时返回空列表
-   * （不把 DeepSeek 模型冒充成其他 provider 的模型）；目录离线时用固定兜底。
-   */
+  /** 该 provider 的模型；目录在线但无此 provider → 空，离线 → 固定兜底。 */
   private modelOptionsFor(provider: string): readonly (string | SelectOption)[] {
     if (!this.modelCatalog) return FALLBACK_MODEL_OPTIONS;
     const group = this.modelCatalog.groups.find((entry) => entry.id === provider);
@@ -190,10 +169,7 @@ export class DshConfigBuilder implements AgentConfigCardBuilder {
       : group.models[0]!.id;
   }
 
-  /**
-   * 模型可用的推理档位。目录在线时严格按模型声明：模型没有 reasoning 元数据
-   * 就返回空（只留「跟随模型默认」），避免把 A 模型的档位塞给 B 模型。
-   */
+  /** 严格按模型声明返回档位；无 reasoning 元数据 → 空（只留跟随默认）。 */
   private effortOptionsFor(provider: string, model?: string): readonly string[] {
     if (!this.modelCatalog) return FALLBACK_EFFORT_OPTIONS;
     const group = this.modelCatalog.groups.find((entry) => entry.id === provider);
@@ -280,69 +256,51 @@ export class DshConfigBuilder implements AgentConfigCardBuilder {
     }
 
     const fields: ConfigField[] = [
-      {
-        key: 'agents.dsh.host',
-        label: 'DSH Web Host',
-        type: 'input',
-        currentValue: currentHost,
-      },
-      {
-        key: 'agents.dsh.agentPreset',
-        label: '预设模式（工具集）',
-        type: 'select',
-        options: [{ text: '跟随服务端默认', value: DEFAULT_SENTINEL }, ...this.presetOptions()],
-        currentValue: currentPreset,
-      },
-      {
-        key: 'agents.dsh.permissionPreset',
-        label: '权限预设（沙箱 + 审批）',
-        type: 'select',
-        options: [
-          { text: this.permissionDefaultText(), value: DEFAULT_SENTINEL },
-          ...permissionOptions,
-        ],
-        currentValue: currentPermission,
-      },
-      {
-        key: 'agents.dsh.provider',
-        label: 'Provider（模型服务商）',
-        type: 'select',
-        options: providerOptions,
-        currentValue: currentProvider,
-      },
-      {
-        key: 'agents.dsh.model',
-        label: '使用模型',
-        type: 'select',
-        options: [{ text: '跟随该 Provider 默认', value: DEFAULT_SENTINEL }, ...modelOptions],
-        // 自定义模型不在下拉里：让下拉停在哨兵，模型名由下方输入框承载。
-        currentValue: isCustomModel ? DEFAULT_SENTINEL : currentModel,
-      },
-      // 自定义模型名输入框（与 codex/claude 一致的行为）
-      {
-        key: 'agents.dsh.model',
-        label: '自定义模型名',
-        type: 'input',
-        currentValue: isCustomModel ? currentModel : '',
-      },
-      {
-        key: 'agents.dsh.reasoningEffort',
-        label: '推理强度',
-        type: 'select',
-        options: [{ text: '跟随模型默认', value: DEFAULT_SENTINEL }, ...effortOptions],
-        currentValue: currentEffort,
-      },
+      inputField('agents.dsh.host', 'DSH Web Host', currentHost),
+      selectField(
+        'agents.dsh.agentPreset',
+        '预设模式（工具集）',
+        [{ text: '跟随服务端默认', value: DEFAULT_SENTINEL }, ...this.presetOptions()],
+        currentPreset,
+      ),
+      selectField(
+        'agents.dsh.permissionPreset',
+        '权限预设（沙箱 + 审批）',
+        [{ text: this.permissionDefaultText(), value: DEFAULT_SENTINEL }, ...permissionOptions],
+        currentPermission,
+      ),
+      selectField(
+        'agents.dsh.provider',
+        'Provider（模型服务商）',
+        providerOptions,
+        currentProvider,
+      ),
+      // 自定义模型不在下拉里：让下拉停在哨兵，模型名由下方输入框承载。
+      selectField(
+        'agents.dsh.model',
+        '使用模型',
+        [{ text: '跟随该 Provider 默认', value: DEFAULT_SENTINEL }, ...modelOptions],
+        isCustomModel ? DEFAULT_SENTINEL : currentModel,
+      ),
+      inputField('agents.dsh.model', '自定义模型名', isCustomModel ? currentModel : ''),
+      selectField(
+        'agents.dsh.reasoningEffort',
+        '推理强度',
+        [{ text: '跟随模型默认', value: DEFAULT_SENTINEL }, ...effortOptions],
+        currentEffort,
+      ),
     ];
 
     const failures = this.modelCatalog?.failures ?? [];
     if (failures.length > 0) {
-      fields.push({
-        key: 'agents.dsh.providerFailures',
-        label: `⚠️ Provider 目录异常：${failures
-          .map((failure) => `${failure.id}（${failure.message}）`)
-          .join('；')}`,
-        type: 'note',
-      });
+      fields.push(
+        noteField(
+          'agents.dsh.providerFailures',
+          `⚠️ Provider 目录异常：${failures
+            .map((failure) => `${failure.id}（${failure.message}）`)
+            .join('；')}`,
+        ),
+      );
     }
 
     return fields;
@@ -404,11 +362,7 @@ export class DshConfigBuilder implements AgentConfigCardBuilder {
     return patches;
   }
 
-  /**
-   * 切到 (provider, newModel) 后的档位补丁：当前档位仍被新模型支持 → 不产出；
-   * 否则用新模型目录中位；目录离线 → 不产出（保留现状，由服务端校验）；
-   * 模型无 reasoning 元数据 → 清空档位（跟随模型默认）。
-   */
+  /** 当前档位仍受支持 → 不产出；目录离线 → 不产出；模型无档位元数据 → 清空。 */
   private effortPatchForModel(
     config: AppConfig,
     provider: string,
@@ -419,10 +373,13 @@ export class DshConfigBuilder implements AgentConfigCardBuilder {
       return currentEffort ? { key: 'agents.dsh.reasoningEffort', value: undefined } : null;
     }
     if (!this.modelCatalog) return null;
-    const supported = this.effortOptionsFor(provider, newModel);
-    if (currentEffort && supported.includes(currentEffort)) return null;
-    // 新模型目录中位档位；偶数长度取偏高位（off/low → low，符合 DSH 默认 high 语义）
-    const middle = pickMiddleValue(supported, 'upper');
-    return { key: 'agents.dsh.reasoningEffort', value: middle };
+    // 偶数长度取偏高位（off/low → low，符合 DSH 默认 high 语义）
+    return effortResetPatch(
+      'agents.dsh.reasoningEffort',
+      currentEffort,
+      this.effortOptionsFor(provider, newModel),
+      undefined,
+      'upper',
+    );
   }
 }

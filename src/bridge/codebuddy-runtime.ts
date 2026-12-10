@@ -21,9 +21,7 @@ import {
 } from '../session/codebuddy/sessions.js';
 import type { AgentEvent } from '../runner/types.js';
 
-/**
- * 401 终态的恢复指引。只追加到 errorMsg 文本上，不动最终回答卡片结构。
- */
+/** 401 终态的恢复指引。 */
 const CODEBUDDY_AUTH_RECOVERY_HINT =
   '\n\n【已自动重置】登录态或区域已失效：旧会话、模型目录与长驻连接均已清除。' +
   '\n区域正在后台重新判定，下一条消息会新建会话并自动使用判定结果。' +

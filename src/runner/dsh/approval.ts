@@ -1,13 +1,4 @@
-/**
- * Correlate DSH's durable approval audit with its live answer waterfall.
- *
- * `session/follow` carries `approval/asked` / `approval/decided`; `$events`
- * carries the answerable `approval/request` waterfall. The audit id is the
- * stable identity shown on the Feishu card; the waterfall contributes the
- * ephemeral `eventId` + `clientId` needed to answer it. Both are correlated by
- * `callId`, with an order-independent pairing so either transport may arrive
- * first.
- */
+/** Correlate DSH's durable approval audit with its live answer waterfall. */
 
 import { getLogger } from '../../logger/index.js';
 
@@ -196,11 +187,7 @@ export class DshApprovalTracker {
     return this.bindings.get(approvalId);
   }
 
-  /**
-   * Wait for a waterfall to arrive after the audit card was rendered. The
-   * audit is appended before the waterfall is dispatched, so this window is
-   * normally tiny; the bound keeps a fast button click from failing.
-   */
+  /** Wait for a waterfall to arrive after the audit card was rendered. */
   async waitForBinding(
     approvalId: string,
     timeoutMs: number,

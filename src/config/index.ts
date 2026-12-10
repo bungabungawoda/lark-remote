@@ -15,15 +15,7 @@ import { warmEndpointModels } from './endpoint-models.js';
 /** Valid effort values for Claude */
 export const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 
-/**
- * Claude 的权限模式取值：'default' 之外都是 CLI `--permission-mode` 的真实枚举
- * （claude --help：acceptEdits | auto | bypassPermissions | manual
- * | dontAsk | plan）。
- * 'default' 是本项目自造的值，不是 CLI 的取值 —— 它表示"不传 --permission-mode"，
- * 由 CLI 自己决定默认模式，转换在 runner/claude/session.ts 的 spawn 参数处。
- * 'manual' 与 'default' 不是别名关系：一个是显式传给 CLI 的取值，一个是省略该参数，
- * schema 保留两者只为兼容旧配置（UI 下拉的处理见 router/config/claude.ts）。
- */
+/** 'default' = 省略 --permission-mode；'manual' 是 CLI 的显式取值，二者不等价。 */
 export const CLAUDE_PERMISSION_MODES = [
   'default',
   'acceptEdits',
@@ -34,11 +26,7 @@ export const CLAUDE_PERMISSION_MODES = [
   'plan',
 ] as const;
 
-/**
- * Valid thinking levels for Pi：与 `pi --thinking` 的合法取值一致（pi 0.80.6 起
- * 新增 max）。各模型实际支持的档位不同（例如 glm-5.3 只有 low/high/max），
- * 下发不受支持的档位时 pi 自己夹取到最近一档，不会报错，所以这里列全集。
- */
+/** `pi --thinking` 全集；模型不支持时由 pi 自己夹取到最近一档。 */
 export const PI_THINKING_LEVELS = [
   'off',
   'minimal',
@@ -54,8 +42,7 @@ const DEFAULTS = {
   CLAUDE_MODEL: 'claude-opus-4-8',
   STOP_GRACE_MS: 5000,
   IDLE_WATCHDOG_MINUTES: 15,
-  /** ACP/app-server turn idle 超时默认 30 分钟：Kimi/opencode/codex 常因
-   *  等待 SubAgent 或长思考长时间静默，10 分钟会误杀正常进行中的 run。 */
+  /** ACP/app-server 长静默（SubAgent/长思考）常见，默认 30 分钟。 */
   TURN_IDLE_TIMEOUT_MINUTES: 30,
   /** 审批超时默认 5 分钟（对齐 codex 红线：勿随意改短）。 */
   APPROVAL_TIMEOUT_MS: 5 * 60 * 1000,
@@ -63,11 +50,7 @@ const DEFAULTS = {
   CLAUDE_IDLE_TTL_MINUTES: 30,
 } as const;
 
-/**
- * Default SIGTERM→SIGKILL grace period (ms). Exported so runners (SpawningRunner)
- * and config-loading paths (src/index.ts) can reuse the same source of truth
- * instead of re-literalizing `5000` (Clean Code G25).
- */
+/** SIGTERM→SIGKILL 宽限期（ms）；runner 与入口共用，避免再写字面量 5000。 */
 export const DEFAULT_STOP_GRACE_MS = DEFAULTS.STOP_GRACE_MS;
 
 /** Codex app-server turn idle timeout default (minutes). */
@@ -76,14 +59,7 @@ export const DEFAULT_TURN_IDLE_TIMEOUT_MINUTES = DEFAULTS.TURN_IDLE_TIMEOUT_MINU
 /** Approval timeout default (ms), shared by schema and bridge fallback. */
 export const DEFAULT_APPROVAL_TIMEOUT_MS = DEFAULTS.APPROVAL_TIMEOUT_MS;
 
-/**
- * 入站媒体默认配置（schema 默认与 connector 兜底共用，避免双源漂移）。
- *
- * 单文件上限默认 100MB：50MB 对视频偏小（mp4 会被丢弃）。
- * 注意飞书侧 `type=file` 超过 100MB 必须用 Range 分片下载，而 SDK 的
- * `downloadResourceToFile` 不分片（必报 234037），所以 100 是实际可用上限
- * （inbound-message-matrix.md §4 第 4 条）。
- */
+/** 飞书 SDK 不分片下载，>100MB 必报 234037，故上限取 100。 */
 export const DEFAULT_INBOUND_MEDIA_DIR_NAME = '.lark-remote-temp';
 export const DEFAULT_INBOUND_MEDIA_MAX_SIZE_MB = 100;
 
@@ -95,14 +71,10 @@ const FeishuConfigSchema = z.object({
 const ClaudeConfigSchema = z.object({
   model: z.string().default(DEFAULTS.CLAUDE_MODEL),
   effort: z.enum(CLAUDE_EFFORTS).default('medium'),
-  /**
-   * Claude 权限模式（官方 --permission-mode 枚举 + 'default'=省略该参数）。
-   * 默认 auto：低风险操作自动放行，高风险操作走审批（control_request →
-   * run 卡审批区）；bypassPermissions 仍可选，但不再是默认值。
-   */
+  /** 官方 --permission-mode 枚举 + 'default'=省略参数；默认 auto（低风险
+   *  放行、高风险走 run 卡审批），bypassPermissions 仍可选。 */
   permissionMode: z.enum(CLAUDE_PERMISSION_MODES).default('auto'),
-  /** 审批请求超时（ms），默认 5 分钟；超时自动发送 cancel 并中断 turn。
-   *  0 = 立即过期（fail-fast，避免审批永久挂起），不推荐；勿随意改短。 */
+  /** 审批超时（ms）：超时发 cancel 并中断 turn；0 = 立即过期，勿随意改短。 */
   approvalTimeoutMs: z.number().int().min(0).default(DEFAULTS.APPROVAL_TIMEOUT_MS),
   /** 会话级空闲回收（分钟）：turn 之间无新消息超过该窗口则停止长驻进程。 */
   idleTtlMinutes: z.number().int().min(0).default(DEFAULTS.CLAUDE_IDLE_TTL_MINUTES),
@@ -122,10 +94,7 @@ const CodexAppServerConfigSchema = z.object({
   turnIdleTimeoutMinutes: z.number().int().min(0).default(DEFAULT_TURN_IDLE_TIMEOUT_MINUTES),
 });
 
-/**
- * ACP 子进程连接参数。opencode / kimi / codebuddy 三份 schema 字段完全一致，
- * 只有 binary 默认值不同；四处手抄时新增一个字段要记得改三遍。
- */
+/** ACP 子进程连接参数：opencode/kimi/codebuddy 字段一致，仅 binary 默认值不同。 */
 function acpTransportSchema(defaultBinary: string) {
   return z
     .object({
@@ -150,11 +119,7 @@ export const CodexConfigSchema = z.object({
   model: z.string().optional(),
   /** model provider, e.g. 'volcengine-coding-plan'. Undefined → codex reads from its config.toml. */
   modelProvider: z.string().optional(),
-  /**
-   * Reasoning effort level。codex 标准档位 minimal/low/medium/high/xhigh/max/ultra
-   * 之外还接受 none 与模型自定义值（ReasoningEffort::Custom），目录声明什么就存什么
-   * 故用字符串而非枚举。
-   */
+  /** 档位按目录声明透传（含 none/Custom），故用字符串而非枚举。 */
   // codex 拒绝空串档位（ReasoningEffort::from_str "" → Err）
   reasoningEffort: z.string().min(1).optional(),
   /** Approval policy (Codex 官方 AskForApproval 标准值). 默认 on-request。 */
@@ -183,10 +148,7 @@ const OpencodeConfigSchema = z.object({
   acp: acpTransportSchema('opencode'),
 });
 
-/**
- * pi 默认配置：schema default、src/wiring/runners.ts 注册兜底与 runner 构造器兜底
- * 三处共用，避免三抄漂移。
- */
+/** pi 默认配置：schema default 与 runner 兜底共用，避免三抄漂移。 */
 export const PI_DEFAULTS = {
   provider: 'Volcano',
   model: 'glm-5.2',
@@ -206,7 +168,7 @@ const PiConfigSchema = z.object({
   tools: z.string().default(PI_DEFAULTS.tools),
 });
 
-/** kimi 默认模型：schema default 与 src/wiring/runners.ts 注册兜底共用，避免双抄漂移。 */
+/** kimi 默认模型：schema default 与 runner 注册兜底共用。 */
 export const KIMI_DEFAULTS = {
   model: 'kimi-code/k3',
 } as const;
@@ -232,10 +194,7 @@ export const DEFAULT_DSH_HOST = 'http://127.0.0.1:3080';
 const DshConfigSchema = z.object({
   /** DSH Web Host base URL (local). */
   host: z.string().url().default(DEFAULT_DSH_HOST),
-  /**
-   * 全局 DSH 未运行时是否由 lark-remote 后台拉起（detached，lark-remote
-   * 退出后继续运行）。默认 true；设为 false 时只连接已运行的 DSH。
-   */
+  /** 未运行时由 lark-remote 后台拉起；false = 只连接已运行的 DSH。 */
   manageProcess: z.boolean().default(true),
   /** DSH 的 $DSH_HOME；默认 $DSH_HOME 或 ~/.dsh。用于启动锁和 DSH 日志目录。 */
   dshHome: z.string().optional(),
@@ -243,56 +202,23 @@ const DshConfigSchema = z.object({
   dshCommand: z.string().optional(),
   /** 等待 DSH 端口与 session 服务就绪的上限（毫秒）；后台拉起与外部已运行都适用。 */
   startTimeoutMs: z.number().int().min(1000).max(600000).default(30_000),
-  /**
-   * DSH Web launch token (0.2.x requires auth). Paste the token from the URL
-   * printed by `dsh web`, or the whole URL — the client extracts `token`.
-   * Optional fallback: normally lark-remote mints cookies from the durable
-   * DSH browser-session secret instead.
-   */
+  /** 0.2.x URL token 兜底；常态由 credentialsFile 的 secret 铸 cookie。 */
   token: z.string().optional(),
-  /**
-   * DSH credentials file containing the durable browser-session signing
-   * secret. Defaults to `$DSH_HOME/.credentials.yaml` or
-   * `~/.dsh/.credentials.yaml`. Reading that secret lets lark-remote mint a
-   * fresh browser cookie after an external `dsh web` restart.
-   */
+  /** 默认 `$DSH_HOME/.credentials.yaml` 或 `~/.dsh/.credentials.yaml`。 */
   credentialsFile: z.string().optional(),
-  /**
-   * Session preset（agentPreset）。preset 在 session 创建时固定，中途切换会被
-   * 服务端拒绝（agent-preset-conflict）。留空 = 跟随服务端默认（不传 agentPreset）。
-   * 枚举不在此硬编码：preset 清单随 DSH profile bundle 变化，合法性由配置卡下拉
-   * 控制 + 运行时 DSH API 报错兜底。
-   */
+  /** 会话创建时固定，中途切换报 agent-preset-conflict；留空跟随服务端。 */
   agentPreset: z.string().optional(),
-  /**
-   * 权限预设（沙箱模式 + 审批策略）。与 agentPreset 不同，它可以在会话中
-   * 切换；lark-remote 会在会话首次 run 前执行一次 `/permission <preset>`
-   * 对齐。留空 = 不干预，跟随 DSH 当前会话/服务端默认。
-   */
+  /** 可在会话中切换；首次 run 前以 `/permission <preset>` 对齐，留空不干预。 */
   permissionPreset: z.string().optional(),
-  /**
-   * 模型服务商（DSH provider route）。取值来自 `session/modelCatalog` 的
-   * `groups[].id`，例如 deepseek-official / deepseek-account / anthropic。
-   * 留空 = 兼容旧配置：按 deepseek-official 处理（与 provider 硬编码时代的
-   * 行为一致）。枚举不在此硬编码：provider 清单随 DSH profile bundle 与
-   * 用户配置变化。
-   */
+  /** 留空按旧语义归到 deepseek-official；清单随服务端目录变化，不硬编码。 */
   provider: z.string().optional(),
   /** 模型 ID。留空 = 跟随服务端默认。 */
   model: z.string().optional(),
-  /**
-   * 推理强度（off / low / high / max，跟随 session/modelCatalog 实际档位）。留空 = 跟随
-   * 服务端默认。枚举不硬编码（理由同上 agentPreset）。
-   */
+  /** 档位跟随 session/modelCatalog；留空跟随服务端默认。 */
   reasoningEffort: z.string().optional(),
 });
 
-/**
- * CodeBuddy 的权限模式取值：CLI `--permission-mode` 的官方枚举
- * （acceptEdits | bypassPermissions | default | plan | dontAsk | auto）。
- * 'default' 表示「不传 --permission-mode」（与 claude 的同名词义一致），
- * 转换在 runner/codebuddy/acp/runner.ts 的会话设置处。
- */
+/** 'default' = 省略 --permission-mode，其余为 CLI 官方枚举。 */
 export const CODEBUDDY_PERMISSION_MODES = [
   'default',
   'acceptEdits',
@@ -303,11 +229,8 @@ export const CODEBUDDY_PERMISSION_MODES = [
   'fullAccess',
 ] as const;
 
-/**
- * CodeBuddy 默认配置：schema default、src/wiring/runners.ts 注册兜底与 runner 构造器兜底
- * 三处共用（同 PI_DEFAULTS / KIMI_DEFAULTS 口径）。model 不设默认：缺省时跟随
- * CodeBuddy 自己的 settings.json。
- */
+/** CodeBuddy 默认配置（schema 与 runner 兜底共用）。model 不设默认：跟随
+ *  CodeBuddy 自己的 settings.json。 */
 export const CODEBUDDY_DEFAULTS = {
   permissionMode: 'default',
 } as const;
@@ -322,32 +245,15 @@ const CodebuddyConfigSchema = z.object({
   additionalDirectories: AdditionalDirectoriesSchema,
   /** ACP sub-configuration. Structurally mirrors kimi/opencode. */
   acp: acpTransportSchema('codebuddy'),
-  /**
-   * 思考档位（ACP configId `thought_level`）。取值随模型/版本目录变化
-   * （真机 2.142.0 观测 8 档：enabled/disabled/minimal..max），故用字符串
-   * 而非枚举（同 codex reasoningEffort 口径）。Undefined = 不下发。
-   */
+  /** 思考档位（ACP `thought_level`）：随目录变化，用字符串；未设 = 不下发。 */
   thinkingLevel: z.string().min(1).optional(),
-  /**
-   * 沙箱（ACP configId `sandbox`）：true = Bash 跑在 sandbox-cli 隔离层。
-   * Undefined = 不下发，跟随 CodeBuddy 默认（false）。
-   */
+  /** 沙箱（ACP `sandbox`）：true = sandbox-cli 隔离；未设 = 跟随默认 false。 */
   sandbox: z.boolean().optional(),
-  /**
-   * 透传给 ACP 子进程的环境变量（如 CodeBuddy CN 版需要的
-   * CODEBUDDY_INTERNET_ENVIRONMENT=internal）。键值原样传递，不校验语义。
-   */
+  /** 透传给 ACP 子进程的 env（如 CN 版 CODEBUDDY_INTERNET_ENVIRONMENT）。 */
   env: z.record(z.string(), z.string()).optional(),
 });
 
-/**
- * Qoder 的权限模式取值：CLI `--permission-mode` 的官方枚举是 snake_case
- * （default | plan | auto | bypass_permissions | accept_edits | dont_ask），
- * Qoder 已切 ACP 传输（`qodercn --acp`）：卡片与 session/set_mode 用 ACP 原生
- * camelCase 词汇（1.1.84 session/new 实测 availableModes）。stream-json 时代的
- * snake_case 旧值经 normalizeQoderPermissionMode 归一（schema 仍接受旧值）；
- * 'plan' 无 ACP 对应模式，归一为 'default'。
- */
+/** ACP 用 camelCase；旧 snake_case 值由 normalizeQoderPermissionMode 归一。 */
 export const QODER_PERMISSION_MODES = [
   'default',
   'acceptEdits',
@@ -361,8 +267,7 @@ const QODER_PERMISSION_MODE_LEGACY: Record<string, QoderPermissionMode> = {
   accept_edits: 'acceptEdits',
   bypass_permissions: 'yolo',
   dont_ask: 'dontAsk',
-  // 旧 'plan' 在 ACP 模式表里不存在（1.1.84 实测五档），落到 default 最接近
-  // 「不越权」的原语义。
+  // ACP 模式表无 plan，落到 default。
   plan: 'default',
 };
 
@@ -376,11 +281,8 @@ export function normalizeQoderPermissionMode(value: string): QoderPermissionMode
   return QODER_PERMISSION_MODE_LEGACY[value] ?? 'default';
 }
 
-/**
- * Qoder 默认配置：schema default、src/wiring/runners.ts 注册兜底与 runner 构造器兜底
- * 三处共用。model / reasoningEffort 不设默认：缺省时跟随 Qoder 自己的
- * settings.json。
- */
+/** Qoder 默认配置（schema 与 runner 兜底共用）。model/reasoningEffort 跟随
+ *  Qoder 自己的 settings.json。 */
 export const QODER_DEFAULTS = {
   permissionMode: 'default',
   /** 会话级空闲回收默认 30 分钟（对齐 claude.idleTtlMinutes）。 */
@@ -391,16 +293,10 @@ export const QODER_DEFAULTS = {
 const QoderConfigSchema = z.object({
   /** Model ID（如 'qfmodel'）。Undefined → Qoder 读自己的 settings.json。 */
   model: z.string().optional(),
-  /**
-   * 推理强度。档位集随 CLI 版本变化（卡片下拉动态探测，见
-   * qoder-config.ts），schema 保持宽松字符串（同 codex reasoningEffort
-   * 口径）。Undefined → 跟随 Qoder 默认（不传 --reasoning-effort）。
-   */
+  /** 档位集随 CLI 版本变化（qoder-config.ts 动态探测），故用宽松字符串；
+   *  未设 → 不传 --reasoning-effort。 */
   reasoningEffort: z.string().min(1).optional(),
-  /**
-   * Permission mode（ACP modeId 词汇；stream-json 时代的 snake_case 旧值仍
-   * 接受，读取侧经 normalizeQoderPermissionMode 归一）。
-   */
+  /** ACP modeId；旧 snake_case 值仍接受，读取侧经 normalize 归一。 */
   permissionMode: z
     .enum([...QODER_PERMISSION_MODES, 'accept_edits', 'bypass_permissions', 'dont_ask', 'plan'])
     .default(QODER_DEFAULTS.permissionMode),
@@ -415,10 +311,7 @@ const QoderConfigSchema = z.object({
       binary: z.string().default('qodercn'),
     })
     .optional(),
-  /**
-   * Qoder 配置根目录（会话 jsonl 在 `<configDir>/projects/` 下）。CN 版默认
-   * `~/.qoder-cn`、国际版 `~/.qoder`；缺省时按该顺序自动探测。
-   */
+  /** 配置根目录（会话 jsonl 在 `<configDir>/projects/`）；缺省自动探测 CN→国际版。 */
   configDir: z.string().optional(),
   /** 会话级空闲回收（分钟）：turn 之间无新消息超过该窗口则停止长驻进程。 */
   idleTtlMinutes: z.number().int().min(0).default(QODER_DEFAULTS.idleTtlMinutes),
@@ -441,11 +334,7 @@ const AgentsConfigSchema = z.object({
 });
 
 const IdleConfigSchema = z.object({
-  /**
-   * Idle watchdog 超时窗口（分钟）。Claude run 在此时间内无 stdout 事件则被
-   * 视为挂死，bridge 自动 runner.stop() 解除串行队列阻塞（§9.12）。
-   * 0 = 关闭 watchdog（不推荐，单次卡死会永久阻塞队列）。
-   */
+  /** 无 stdout 超过该窗口视为挂死，bridge 自动 stop 解除队列阻塞；0=关闭。 */
   watchdogMinutes: z.number().int().min(0).default(DEFAULTS.IDLE_WATCHDOG_MINUTES),
 });
 
@@ -502,11 +391,7 @@ logging:
 defaultAgent: claude
 `;
 
-/**
- * 旧配置迁移：agentChoices 曾是 agents.<agent> 的第二份拷贝，现已删除。
- * 按旧 resolveAgentChoices 的优先级把缺失字段补进 agents 槽位，再丢弃整段
- * agentChoices —— 保留它会让用户清空的字段在重启后被旧值填回。
- */
+/** 把旧 agentChoices 中缺失的字段补进 agents 后整段删除，防止清空值被回填。 */
 const LEGACY_AGENT_CHOICE_FIELDS: Record<string, readonly (readonly [string, string])[]> = {
   codex: [
     ['model', 'model'],
@@ -581,10 +466,7 @@ export function loadConfig(configPath: string): AppConfig {
   }
 
   const raw = fs.readFileSync(configPath, 'utf-8');
-  // YAML 语法错误（tab 缩进等）必须与校验失败同路径（console.error + exit）：
-  // 直接上抛会冒到 main().catch——此时 logger 尚未 initLogger，getLogger()
-  // 写的是默认目录的自定义 --config-dir 对不上，且 logger 只写文件，终端
-  // 零输出，用户只看到进程无声退出。
+  // 此时 logger 尚未初始化，必须与校验失败同路径输出到终端后退出。
   let parsed: unknown;
   try {
     parsed = YAML.parse(raw);
@@ -606,22 +488,10 @@ export function loadConfig(configPath: string): AppConfig {
   return config;
 }
 
-/**
- * Agent key 前缀，这些前缀的 key 会映射到 `agents.<key>` 路径下。
- * `claude.` 保持顶层（不映射到 agents.claude）。
- */
+/** 这些前缀映射到 agents.<key>；claude. 保持顶层。 */
 const AGENT_PREFIXES = ['pi', 'codex', 'opencode', 'kimi', 'dsh', 'codebuddy', 'qoder'] as const;
 
-/**
- * 将卡片短 key 映射到 schema 期望的路径：
- *   pi.xxx       → agents.pi.xxx
- *   codex.xxx    → agents.codex.xxx
- *   opencode.xxx → agents.opencode.xxx
- *   claude.xxx   → claude.xxx （顶层）
- *   其他         → 原样返回
- *
- * config 与 router 共用此函数（G11 Inconsistency 修复）。
- */
+/** 卡片短 key → schema 路径；config 与 router 共用。 */
 export function mapAgentKey(key: string): string {
   const firstDot = key.indexOf('.');
   const prefix = firstDot === -1 ? key : key.slice(0, firstDot);
@@ -631,10 +501,7 @@ export function mapAgentKey(key: string): string {
   return key;
 }
 
-/**
- * 将字符串值强制转换为合适的类型（boolean / number / string）。
- * 支持 case-insensitive 的 'true'/'false'，以及整数和浮点数（含负数）。
- */
+/** 字符串值按 YAML 口径转 boolean / number / string（支持负数与小数）。 */
 function coerceValue(raw: string): string | number | boolean {
   const lower = raw.toLowerCase();
   if (lower === 'true') return true;
@@ -644,28 +511,14 @@ function coerceValue(raw: string): string | number | boolean {
   return raw;
 }
 
-/**
- * 拒绝原型链危险 key 段。
- *
- * `/config` 直写路径的 key 是用户自由输入：`__proto__.polluted` 会通过
- * `current['__proto__']` 拿到 Object.prototype 并写入，污染整个进程且不可恢复；
- * `constructor.prototype.x` 会把垃圾键写进 config.yaml。三个危险段在合法
- * config 路径中不存在，写/删/读三条路径统一拒绝。
- */
+/** 拒绝原型链段：`__proto__.x` 会污染整个进程。写/删/读三路径统一校验。 */
 function assertSafeKeyPart(part: string): void {
   if (part === '__proto__' || part === 'prototype' || part === 'constructor') {
     throw new Error(`[lark-remote] invalid config key segment: '${part}'`);
   }
 }
 
-/**
- * 按 dot-separated key 下钻到目标键的父容器（不含最后一段）。
- *
- * - create=true：中间缺失/非对象段自动补 `{}`（set 语义）
- * - create=false：中间缺失/非对象段返回 undefined（get/delete 语义）
- *
- * 危险段（__proto__/prototype/constructor）在每段统一拒绝。
- */
+/** 下钻到父容器；create=false 时缺失/非对象段返回 undefined。 */
 function walkNestedContainer(
   target: unknown,
   parts: string[],
@@ -703,10 +556,7 @@ function resolveNestedKey(
   return { container, lastPart };
 }
 
-/**
- * 在对象上按 dot-separated key 设置嵌套值（仅修改内存对象，不写盘）。
- * value=undefined 表示删除该键。
- */
+/** 按 dot key 写内存对象；value=undefined 表示删除该键。 */
 export function setNestedValue(target: AppConfig, key: string, value: unknown): void {
   const resolved = resolveNestedKey(target, mapAgentKey(key), true);
   if (!resolved) return;
@@ -733,12 +583,7 @@ export function setConfigValue(
   return setConfigValues(configPath, config, { [key]: value });
 }
 
-/**
- * Set multiple nested values in config, write back to YAML file once.
- *
- * 在 draft 副本上操作（structuredClone），验证通过后才写盘，避免校验失败时
- * 内存中的 config 已被污染（atomicity）。
- */
+/** 在 draft 副本上批量修改，校验通过后一次写盘。 */
 export function setConfigValues(
   configPath: string,
   config: AppConfig,
@@ -756,8 +601,7 @@ export function setConfigValues(
     }
   }
 
-  // 运行时校验：不能用 loadConfig（它失败时会 process.exit 杀死 bridge），
-  // 改用 safeParse + throw，让 router 把错误反馈给用户
+  // 不能用 loadConfig：它会 process.exit 杀死 bridge。
   const result = AppConfigSchema.safeParse(draft);
   if (!result.success) {
     const errors = result.error.issues.map((i) => `  ${i.path.join('.')}: ${i.message}`).join('\n');
@@ -768,14 +612,7 @@ export function setConfigValues(
   return result.data;
 }
 
-/**
- * 写盘内容：读磁盘原文，把改动逐条打在 YAML Document 上（setIn 会按需补中间层），
- * 而不是把校验结果整份 stringify —— 后者会把 dir.ts 正引导用户手写的注释、以及
- * schema 不认识的键（Zod 默认剥离）在第一次保存时清光，还会把每个默认值都落进文件。
- *
- * 原文读不到或解析不了（进程启动后被改坏）时退回校验结果：那份原文已无保留价值，
- * 与修复前的行为一致。
- */
+/** 在原文上 setIn，保留注释与未知键；原文不可读时整份 stringify。 */
 function renderConfigPatch(
   configPath: string,
   updates: Record<string, string | undefined>,
@@ -799,9 +636,7 @@ function renderConfigPatch(
       doc.deleteIn(parts);
       continue;
     }
-    // 保存载荷里只写"校验结果中存活下来"的键：schema 不认识的键（foo.bar）
-    // 会被 Zod 剥掉，跟着打在 Document 上就是把垃圾永久写进用户配置文件。
-    // 磁盘上原有的未知键不受影响 —— 那是用户手写的，本函数不碰。
+    // 只写校验后仍存在的键，避免把 schema 不认识的垃圾写进用户配置。
     const accepted = getConfigValue(validated, parts.join('.'));
     if (accepted === undefined) {
       getLogger().warn(`[config] save payload key not in schema, not written: ${key}`);
@@ -812,9 +647,7 @@ function renderConfigPatch(
   return doc.toString();
 }
 
-/**
- * 按 dot-separated key 删除嵌套值（不存在的键静默忽略）。
- */
+/** 按 dot-separated key 删除嵌套值（不存在的键静默忽略）。 */
 function deleteNestedValue(target: AppConfig, key: string): void {
   const resolved = resolveNestedKey(target, mapAgentKey(key), false);
   if (!resolved) return;
@@ -859,10 +692,7 @@ export function getAgentConfig(
   return config.agents?.[kind];
 }
 
-/**
- * Claude settings.json 的路径：`CLAUDE_SETTINGS_PATH` 优先，其次
- * `~/.claude/settings.json`；都不存在返回 undefined。
- */
+/** `CLAUDE_SETTINGS_PATH` 优先，其次 `~/.claude/settings.json`。 */
 export function resolveClaudeSettingsPath(): string | undefined {
   const envPath = process.env.CLAUDE_SETTINGS_PATH;
   if (envPath && fs.existsSync(envPath)) return envPath;
@@ -878,12 +708,7 @@ interface ClaudeSettingsEnv {
   endpoint?: { baseUrl: string; apiKey?: string };
 }
 
-/**
- * 读 Claude settings.json 的 env，解析成模型名与自定义端点。
- *
- * 端点只在配了 `ANTHROPIC_BASE_URL` / `CLAUDE_CODE_BASE_URL` 时存在——用官方
- * API 时没有任何可问的清单，模型选项沿用 alias。
- */
+/** 只有自定义 base URL 时才返回端点与动态模型清单。 */
 function readClaudeSettingsEnv(settingsPath: string): ClaudeSettingsEnv {
   const empty: ClaudeSettingsEnv = { models: [] };
   if (!settingsPath) return empty;
@@ -922,33 +747,19 @@ function str(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
-/**
- * 从 Claude settings.json 的 env 中读取所有以 MODEL 结尾的环境变量值，
- * 返回去重后的模型 ID 列表。
- * 例如 env 中有 ANTHROPIC_MODEL, ANTHROPIC_DEFAULT_OPUS_MODEL 等，
- * 提取所有值作为可选模型。
- *
- * 注意：只有当用户配置了自定义 base URL 时才返回动态模型列表，
- * 否则返回空数组（使用默认的 alias 列表）。
- */
+/** 所有以 MODEL 结尾的 env 值去重；无自定义 base URL 时为空。 */
 export function getModelOptionsFromSettings(settingsPath: string): string[] {
   return readClaudeSettingsEnv(settingsPath).models;
 }
 
-/**
- * Claude Code 当前指向的自定义端点（base URL + 凭据）；用官方 API 时为
- * undefined。凭据只用于清单请求的头，不落日志。
- */
+/** 自定义端点；凭据只用于请求头，不落日志。 */
 export function getClaudeSettingsEndpoint(
   settingsPath: string,
 ): { baseUrl: string; apiKey?: string } | undefined {
   return readClaudeSettingsEnv(settingsPath).endpoint;
 }
 
-/**
- * 启动预热：Claude Code 指向自定义 base 时，后台探一次它的模型清单，
- * 让首次打开 /config 卡片时已经命中缓存。
- */
+/** 启动预热：指向自定义 base 时后台探一次模型清单，让首开 /config 命中缓存。 */
 export function warmClaudeEndpointModels(): void {
   const settingsPath = resolveClaudeSettingsPath();
   const endpoint = settingsPath ? getClaudeSettingsEndpoint(settingsPath) : undefined;

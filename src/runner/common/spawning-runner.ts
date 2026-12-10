@@ -20,33 +20,15 @@ import { awaitSpawnError } from './await-spawn-error.js';
 import { DEFAULT_STOP_GRACE_MS } from '../../config/index.js';
 import type { SpawnOptions } from '../types.js';
 
-/**
- * Magic-number constants (Clean Code G25 Replace Magic Numbers with
- * Named Constants). Centralized here so the truncation budgets are visible
- * and adjustable in one place rather than scattered as raw literals.
- */
+/** Magic-number constants (Clean Code G25 Replace Magic Numbers with Named Constants). */
 /** Max bytes of stderr retained for the result-event error message. */
 const STDERR_TAIL_BYTES = 4000;
 /** Error thrown by `spawnChild` when the child process fails to spawn. */
 class SpawnChildError extends Error {}
+/** 进程级退出监听单例分发。 */
 /**
- * 进程级退出监听单例分发。
- *
- * 背景：各 agent runner 的 registerExitHandlers 曾是同构复制，每个实例
- * process.on('exit'|'SIGINT'|'SIGTERM') 注册 3 个永不移除的闭包（捕获整个
- * runner 实例 + sessionReader + pidFilePath）。Bridge 每次 run 结束淘汰
- * (cwd, kind) 槽位、下次 run cache miss 新建实例再注册 → 约第 4 个 run 起
- * MaxListenersExceededWarning 刷屏，历史实例被闭包永久持有，内存无界增长。
- *
- * 现在：进程级监听只注册一次，内部 Set 管理注册实例；registerExitHandlers()
- * 只把实例加入集合（幂等），桥接层在淘汰槽位时调 unregisterExitHandlers()
- * 移除实例，让 runner 可被 GC。SIGINT/SIGTERM 语义保持原样：cleanup 全部
- * 已注册实例后 exit 130/143。
- */
-/**
- * Exit-cleanup contract: anything that spawns a child process group and wants
- * process-level cleanup (agent runners via SpawningRunner, and BashProcessRunner
- * for `!` commands) registers with the singleton dispatcher.
+ * Exit-cleanup contract: anything that spawns a child process group and wants process-level cleanup (agent
+ * runners via Sp…
  */
 interface ExitCleanupHandler {
   cleanupOnExit(): void;
@@ -81,17 +63,12 @@ export function registerExitCleanup(handler: ExitCleanupHandler): void {
   registeredRunners.add(handler);
 }
 
-/**
- * 子进程存活性判定（SpawningRunner 与 BashProcessRunner 的 `isRunning` 共用）。
- * 抽到共同依赖模块，避免两边漂移。
- */
+/** 子进程存活性判定（SpawningRunner 与 BashProcessRunner 的 `isRunning` 共用）。 */
 export function isChildProcessRunning(proc: ChildProcess | null): boolean {
   return proc !== null && proc.exitCode === null && proc.signalCode === null;
 }
 
-/**
- * FNV-1a 32 位哈希（hex，平台无关确定性）：pid 文件后缀的消歧段。
- */
+/** FNV-1a 32 位哈希（hex，平台无关确定性）：pid 文件后缀的消歧段。 */
 function fnv1aHex(text: string): string {
   let hash = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) {
@@ -102,16 +79,8 @@ function fnv1aHex(text: string): string {
 }
 
 /**
- * pid 文件名的 workspace 后缀：`-<消毒 cwd>-<cwd hash>`。
- *
- * 消毒段（非字母数字 → `_`）只是可读性；不同 cwd 可能消毒出同一段
- * （`/w/a+b` 与 `/w/a_b`），而 killOrphan 的身份校验只比对二进制名——
- * 不掺 hash 时两个 workspace 会共用同一个 pid 文件，启动时的孤儿回收
- * 可能误杀对方 workspace 存活的同名 agent。hash 段按**原始 cwd** 计算，
- * 与消毒无关，消除碰撞。消毒段截到 96 字符，深路径下给 MAX_PATH 留余量。
- *
- * 导出给测试/anchor 复用：任何「手工构造 runner 会写出的 pid 文件路径」的
- * 代码都必须走这里，自己拼一份就是自造半迁移。
+ * pid 文件名的 workspace 后缀：`-<消毒 cwd>-<cwd hash>`。 — 导出给测试/anchor 复用：任何「手工构造 runner
+ * 会写出的 pid 文件路径」的代码都必须走这里，自己拼一份就是自造半迁移。
  */
 export function pidFileSuffix(cwd: string): string {
   const sanitized = cwd.replace(/[^a-zA-Z0-9]/g, '_').slice(0, 96);
@@ -124,22 +93,8 @@ export function unregisterExitCleanup(handler: ExitCleanupHandler): void {
 }
 
 /**
- * Abstract base class encapsulating the spawn lifecycle shared by agent
- * runners: spawn lead-in (pid-undefined check, pid file write, heartbeat,
- * stderr tail accumulation), user-initiated stop, orphan kill with pid
- * identity verification, and process-exit cleanup registration.
- *
- * The sole production subclass is ClaudeSession (src/runner/claude/session.ts),
- * a long-lived interactive session that overrides `run()` with its own
- * per-turn consumption loop and reads `spawnStderr` / `stoppedByUser` /
- * `commandNotFoundSeen` to build its terminal result events.
- *
- * Subclasses override:
- *   - buildArgv(opts) → agent-specific CLI flags (required)
- *
- * Optional hooks (with sensible defaults):
- *   - getStdio()                 → stdio config (default ['ignore','pipe','pipe'])
- *   - createStreamReader(stdout) → JSONL or readline parser (default createJSONLStream)
+ * Abstract base class encapsulating the spawn lifecycle shared by agent runners: spawn lead-in (pid-undefined
+ * check, pid…
  */
 export abstract class SpawningRunner {
   protected currentProcess: ChildProcess | null = null;
@@ -151,29 +106,19 @@ export abstract class SpawningRunner {
   /** Accumulated stderr tail for the current run (filled by spawnChild). */
   protected spawnStderr = '';
   /**
-   * Log prefix used in all operational log lines emitted by this runner
-   * (spawn, pid file, non-zero exit, stderr, killOrphan, stop cleanup) and
-   * as the SpawnHeartbeat label. Subclasses pass their own tag (e.g.
-   * 'claude-runner') so operators can grep agent-specific logs.
+   * Log prefix used in all operational log lines emitted by this runner (spawn, pid file, non-zero exit,
+   * stderr, killOrphan…
    */
   protected readonly logTag: string;
-  /**
-   * Whether the current run was interrupted by user-initiated stop().
-   * Set to true by stop() when a running process is being terminated;
-   * subclasses reset it at the start of a turn and read it when building
-   * the terminal result event (interrupted vs error precedence).
-   */
+  /** Whether the current run was interrupted by user-initiated stop(). */
   protected stoppedByUser: boolean = false;
   /**
-   * win32 command-not-found 嗅探嫌疑标记：stderr 命中特征行时置位，
-   * 但**不**立即杀进程——agent 正常输出可能引用该错误文本（调试 Windows
-   * 报错场景），见行即杀会误杀 run。定性走双条件：子类收尾时「标记在 +
-   * 非零退出」才判 command-not-found；真挂起由既有 grace/超时兜底。
+   * win32 command-not-found 嗅探嫌疑标记：stderr 命中特征行时置位，但**不**立即杀进程——agent
+   * 正常输出可能引用该错误文本（调试 Windows 报错场景），见行即杀会误杀 run。
    */
   protected commandNotFoundSeen = false;
   /**
-   * 本 runner 的 agent key（'claude'/…）：win32 上既是 Terminator 查协议停止
-   * 通道的键，也是这里登记通道的键。undefined = 无通道（如 `!` bash）。
+   * 本 runner 的 agent key（'claude'/…）：win32 上既是 Terminator 查协议停止通道的键，也是这里登记通道的键。
    */
   protected readonly agent?: string;
   /** 已登记的协议停止通道（agent+pid 键）；null = 未登记。 */
@@ -184,24 +129,11 @@ export abstract class SpawningRunner {
     cwd: string;
     stopGraceMs?: number;
     spawnHeartbeatMs?: number;
-    /**
-     * Filename prefix for the pid file. Defaults to 'spawning'. Each
-     * subclass should pass its own prefix (e.g. 'claude', 'codex') so
-     * multiple runners sharing the same pidDir do not clobber each
-     * other's pid files.
-     */
+    /** Filename prefix for the pid file. */
     pidFilePrefix?: string;
-    /**
-     * Log prefix for operational log lines and the SpawnHeartbeat label.
-     * Defaults to 'spawning-runner'. Subclasses pass their own tag (e.g.
-     * 'claude-runner') so operators can grep agent-specific logs and the
-     * spawn-stage-stalled WARN identifies the right agent.
-     */
+    /** Log prefix for operational log lines and the SpawnHeartbeat label. */
     logTag?: string;
-    /**
-     * 当前 run 所属 agent（'claude'/'kimi'/…）：win32 上按这个 key 查协议停止
-     * 通道。缺省 undefined = 无通道（Terminator 会显式记录后走树杀，不空等）。
-     */
+    /** 当前 run 所属 agent（'claude'/'kimi'/…）：win32 上按这个 key 查协议停止通道。 */
     agent?: string;
     /** 终止器注入（测试用）；默认按平台建 POSIX/win32 实现 */
     terminator?: Terminator;
@@ -225,18 +157,12 @@ export abstract class SpawningRunner {
 
   // --- Hooks (subclasses override as needed) ---
 
-  /**
-   * stdio config for spawn. Default: stdin ignored (agents pass the prompt
-   * via argv).
-   */
+  /** stdio config for spawn. */
   protected getStdio(): ('ignore' | 'pipe')[] {
     return ['ignore', 'pipe', 'pipe'];
   }
 
-  /**
-   * Create an async iterator over the child's stdout. Default: createJSONLStream
-   * withbackpressure enabled (pauseThreshold=100).
-   */
+  /** Create an async iterator over the child's stdout. */
   protected createStreamReader(stdout: Readable): AsyncGenerator<unknown> {
     return createJSONLStream(stdout, {
       onParseError: (line) => {
@@ -248,13 +174,8 @@ export abstract class SpawningRunner {
   }
 
   /**
-   * Spawn the agent binary with the subclass's argv and run the shared spawn
-   * lead-in: pid-undefined check, pid-file write, heartbeat start, and stderr
-   * accumulation (tail-capped).
-   *
-   * Throws a `SpawnChildError` (carrying the user-facing spawn failure
-   * message) when the process fails to spawn (binary missing / pid undefined).
-   * On success returns the spawned child.
+   * Spawn the agent binary with the subclass's argv and run the shared spawn lead-in: pid-undefined check,
+   * pid-file write,…
    */
   protected async spawnChild(opts: SpawnOptions): Promise<ChildProcess> {
     const proc = spawnProcess(this.binary, this.buildArgv(opts), {
@@ -340,14 +261,8 @@ export abstract class SpawningRunner {
   }
 
   /**
-   * 登记本进程的协议停止通道：win32 上没有可拦截的跨进程
-   * SIGTERM，「优雅停止」只能经 agent 自有通道请求对方自行退出。stdio 型 agent
-   * CLI 的通道就是关 stdin（cc-connect 已验证 claude：关 stdin → 干净退出并跑
-   * Stop hooks）。
-   *
-   * 只在子进程真的挂了 stdin 管道时登记：stdin 为 'ignore' 的子类若照登一条空
-   * 通道，优雅段会从「无通道 → 显式跳过 + 直接树杀」退化成「空转满 grace 再
-   * 树杀」——照样能停，但白等一个不会被消费的请求。
+   * 登记本进程的协议停止通道：win32 上没有可拦截的跨进程 SIGTERM，「优雅停止」只能经 agent
+   * 自有通道请求对方自行退出。
    */
   protected registerStopper(proc: ChildProcess): void {
     const pid = proc.pid;
@@ -370,13 +285,7 @@ export abstract class SpawningRunner {
     agentStopperRegistry.unregister(this.agent, reg.pid, reg.stopper);
   }
 
-  /**
-   * Stop the current process if one is running. Delegates the actual
-   * posix SIGTERM → grace → SIGKILL / win32 协议通道 → grace → taskkill 序列
-   * 给 `this.terminator.stop(proc, { immediate })`（见
-   * `src/platform/terminator.ts`），`immediate` 在这里收敛成显式 boolean，
-   * 所有子类继承同一套停止语义。
-   */
+  /** Stop the current process if one is running. */
   async stop(opts?: { immediate?: boolean }): Promise<void> {
     const proc = this.currentProcess;
     if (!proc || proc.exitCode !== null || proc.signalCode !== null) {
@@ -399,20 +308,9 @@ export abstract class SpawningRunner {
   }
 
   /**
-   * 杀掉上一次崩溃留下的孤儿 agent 进程。**身份校验是动手的前置条件**：
-   * pid 文件里的 pid 可能已被系统回收给无关进程，`kill(pid, 0)` 存活探测分不出来。
-   *
-   * 判定单源 = `platform/identity`（posix `ps -o command=` / win32 CIM），三态：
-   *   - match    → 杀整个进程组（detached:true 下 agent 是组长，与 Terminator
-   *                posix 路径的 kill(-pid) 同语义，子进程不孤儿化）；
-   *   - mismatch → pid 已被无关进程占用：绝不杀，文件是陈旧垃圾，清除自愈；
-   *   - unknown  → 查不到身份（ps 不可用/超时/CIM 被拒）：同样不杀，清文件。
-   * 统一原则：只有身份匹配才杀，验证失败一律不杀（fail-closed）。
-   *
-   * 同步实现是有意为之：调用方（Bridge.getRunner）是同步方法，改成异步会级联
-   * 整个 runner 接口。posix 上的成本是一次 execFileSync ps；
-   * **win32 上同步路径恒返回 `unknown`**（CIM 必须经 PowerShell 收 stdout，没有同步
-   * 形态）→ 落到 fail-closed 分支「不杀 + 清文件」，语义正确而不是能力缺失。
+   * 杀掉上一次崩溃留下的孤儿 agent 进程。 — posix 上的成本是一次 execFileSync ps；**win32 上同步路径恒返回
+   * `unknown`**（CIM 必须经 PowerShell 收 stdout，没有同步形态）→ 落到 fail-closed 分支「不杀 +
+   * 清文件」，语义正确而不是能力缺失。
    */
   killOrphan(): void {
     if (!fs.existsSync(this.pidFilePath)) return;
@@ -469,41 +367,22 @@ export abstract class SpawningRunner {
     }
   }
 
-  /**
-   * Register this runner with the process-level exit dispatcher (singleton).
-   * Process listeners are installed at most once; subsequent calls only add
-   * the instance to the internal Set (idempotent — no listener accumulation).
-   * Bridge evicts the (cwd, kind) slot after each run; call
-   * `unregisterExitHandlers()` there so the instance can be GC'd.
-   */
+  /** Register this runner with the process-level exit dispatcher (singleton). */
   registerExitHandlers(): void {
     registerExitCleanup(this);
   }
 
-  /**
-   * Remove this runner from the process-level exit dispatcher. Called when
-   * the bridge evicts the runner cache slot (finalizeRun / interruptCurrentRun
-   * / clearRunners) so the instance is no longer retained by the dispatcher.
-   */
+  /** Remove this runner from the process-level exit dispatcher. */
   unregisterExitHandlers(): void {
     unregisterExitCleanup(this);
   }
 
-  /**
-   * Current number of runners registered with the process-level exit
-   * dispatcher. Diagnostics / test-support introspection (asserts
-   * the count returns to baseline after bridge eviction).
-   */
+  /** Current number of runners registered with the process-level exit dispatcher. */
   static getRegisteredExitHandlerCount(): number {
     return registeredRunners.size;
   }
 
-  /**
-   * Shared process-exit cleanup: SIGTERM the still-running child process and
-   * remove the pid file. Called by the singleton dispatcher for every
-   * registered runner; previously duplicated verbatim in the runner
-   * subclasses.
-   */
+  /** Shared process-exit cleanup: SIGTERM the still-running child process and remove the pid file. */
   cleanupOnExit(): void {
     if (this.currentProcess && this.currentProcess.exitCode === null) {
       try {

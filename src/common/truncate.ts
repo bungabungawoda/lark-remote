@@ -1,21 +1,9 @@
-/**
- * Shared text truncation primitives.
- *
- * Centralizes the two truncation utilities previously split across the card
- * layer (`card-shared.ts` char-based `truncate` and `card/text-truncate.ts`
- * byte-safe `truncateUtf8`). Session readers import from here instead of the
- * card layer (fixing the layer inversion), and the card layer re-exports for
- * backward compatibility.
- */
+/** Shared text truncation primitives. */
 
 /** Default truncation suffix, shared across all consumers for UX consistency. */
 export const DEFAULT_TRUNCATE_SUFFIX = '…（已截断）';
 
-/**
- * Front-omission marker emitted by the store-time tail window (`keepTailMarked`).
- * Single source of truth: the card store builds it, the card renderer parses it,
- * so the wording cannot drift between the two layers.
- */
+/** Front-omission marker emitted by the store-time tail window (`keepTailMarked`). */
 export const FRONT_OMISSION_MARKER_RE = /^…（前 (\d+) 字符已省略）\n/;
 
 /** Build the front-omission marker reporting how many leading chars were dropped. */
@@ -24,17 +12,15 @@ export function frontOmissionMarker(dropped: number): string {
 }
 
 /**
- * Max byte budget for a single session `tool_result` event's content when
- * replaying an opencode session (pre-fold). Pre-folding here bounds the
- * in-memory `events[]` array and the intermediate card JSON so a single
- * pathological tool_result never inflates the replay payload to megabytes.
+ * Max byte budget for a single session `tool_result` event's content when replaying an opencode session
+ * (pre-fold). — Pre-folding here bounds the in-memory `events[]` array and the intermediate card JSON so a
+ * single pathological tool_result never inflates the replay payload to megabytes.
  */
 export const TOOL_RESULT_MAX_BYTES = 4000;
 
 /**
- * Fit a UTF-8 string into `maxBytes` by iterating Unicode codepoints, never
- * splitting a multi-byte sequence. When `fromEnd` is true, keeps the TAIL
- * (useful for logs/tails); otherwise keeps the HEAD.
+ * Fit a UTF-8 string into `maxBytes` by iterating Unicode codepoints, never splitting a multi-byte sequence. —
+ * When `fromEnd` is true, keeps the TAIL (useful for logs/tails); otherwise keeps the HEAD.
  */
 function fitUtf8(value: string, maxBytes: number, fromEnd = false): string {
   if (fromEnd) {
@@ -62,9 +48,8 @@ function fitUtf8(value: string, maxBytes: number, fromEnd = false): string {
 }
 
 /**
- * Truncate a UTF-8 string to fit within `maxBytes`, appending `suffix`
- * (default `…（已截断）`) when truncation occurs. When `fromEnd` is true, keeps
- * the tail and prepends the suffix (useful for "show the most recent N bytes").
+ * Truncate a UTF-8 string to fit within `maxBytes`, appending `suffix` (default `…（已截断）`) when truncation
+ * occurs.
  */
 export function truncateUtf8(
   value: string,
@@ -81,15 +66,9 @@ export function truncateUtf8(
 }
 
 /**
- * Render-time truncation that respects an existing front-omission marker.
- *
- * The storage layer keeps the TAIL of long blocks and prefixes them with a
- * front-omission marker. Head-truncating such content again would keep the
- * marker plus the OLDEST kept text and append a contradictory trailing
- * `…（已截断）`. Instead, when a marker is present and the content still
- * exceeds `maxBytes`, drop more from the FRONT (increase the omitted count)
- * and never add a tail marker. Content without a marker falls back to plain
- * head truncation (`truncateUtf8`), preserving existing behavior.
+ * Render-time truncation that respects an existing front-omission marker. — Instead, when a marker is present
+ * and the content still exceeds `maxBytes`, drop more from the FRONT (increase the omitted count) and never
+ * add a tail marker.
  */
 export function truncateUtf8WithOmissionMarker(value: string, maxBytes: number): string {
   if (Buffer.byteLength(value, 'utf8') <= maxBytes) return value;

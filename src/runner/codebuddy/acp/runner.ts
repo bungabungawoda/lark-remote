@@ -1,30 +1,8 @@
 /**
- * CodebuddyAcpRunner: workspace-lifetime runner using CodeBuddy's ACP mode
- * (`codebuddy --acp`, JSON-RPC over stdio). Registered as the codebuddy
- * agent's runner.
- *
- * Flow per run: acquire persistent connection → session/new or session/resume
- * → applyTurnSettings → session/prompt → consume session/update notifications
- * until prompt settles → result event.
- *
- * Turn/connection/compact/approval orchestration lives in BaseAcpRunner;
- * CodeBuddy-specific parts:
- * - clientCapabilities 只声明 fs:false / terminal:false：官方文档明确「客户端
- *   声明 fs/terminal 能力时代理到客户端执行」——我们不实现该面，声明 false
- *   让 CodeBuddy 本地自执行（同 opencode 的口径）。
- * - AskUserQuestion：额外声明 `_meta['codebuddy.ai'].question=true`（ACP 下
- *   工具可见性的唯一开关）。2.181 的实际通道是 request_permission 携带题目 +
- *   `_codebuddy.ai/resolveInterruption` 回传答案（interruption 广播排除
- *   stdio-main）；translator 把 permission 识别成 kind:'question'，runner 在
- *   respondApproval 里同时投递答案并结算工具审批。
- * - 私有扩展过滤：`_meta` 带 `codebuddy.ai/teamUpdate`（团队状态）、
- *   `codebuddy.ai/memberEvent`（成员消息）或 `codebuddy.ai/isCompactInternal`
- *   （compact 广播）的事件不进主事件流（§9.28 子线程污染的同源教训）。
- * - /compact 按 opencode 的同步口径处理（prompt 结算即结果；CodeBuddy 的
- *   压缩后台态无类似 kimi wire.jsonl 的观察通道，待真机验证后再加）。
- * - 用量：ACP `usage_update` 的 `_meta.usage` 带每次模型请求的 input/output，
- *   translator 按 turn 累加（`used/size` 恒为 0，只作上下文水位兜底）；flow
- *   走 live（getUsageAuthority()='live'），context/cumulative 走 reader。
+ * CodebuddyAcpRunner: workspace-lifetime runner using CodeBuddy's ACP mode (`codebuddy --acp`, JSON-RPC over
+ * stdio). — - 私有扩展过滤：`_meta` 带 `codebuddy.ai/teamUpdate`（团队状态）、
+ * `codebuddy.ai/memberEvent`（成员消息）或 `codebuddy.ai/isCompactInternal` （compact
+ * 广播）的事件不进主事件流（§9.28 子线程污染的同源教训）。
  */
 
 import type { AgentKind } from '../../../agent-kinds.js';
@@ -32,9 +10,10 @@ import type { AgentSessionReader } from '../../../session-contract.js';
 import type { AgentStatusInfo } from '../../types.js';
 import { CODEBUDDY_ACP_ARGS } from '../../../config/codebuddy-catalog.js';
 import {
-  ConnectionManager,
-  type ConnectionManagerOptions,
-} from '../../common/jsonrpc/connection-manager.js';
+  acpRunnerBaseOptions,
+  BaseAcpRunner,
+  createAcpConnectionManager,
+} from '../../common/acp/base-acp-runner.js';
 import { JsonRpcClient } from '../../common/jsonrpc/client.js';
 import {
   CODEBUDDY_QUESTION_METHOD,
@@ -59,13 +38,8 @@ import {
 } from '../../common/acp/acp-approval.js';
 import { encodeAnswersByIndex } from '../../question-common.js';
 import { getLogger } from '../../../logger/index.js';
-import { BaseAcpRunner } from '../../common/acp/base-acp-runner.js';
 
-/**
- * CodeBuddy 的 AskUserQuestion 答案回传扩展方法（client → server）。
- * 服务端把题目放在 request_permission 的 toolCall.rawInput 里，答案只能走
- * 这个通道；interruption 广播只发给 Web UI，stdio 连接收不到。
- */
+/** CodeBuddy 的 AskUserQuestion 答案回传扩展方法（client → server）。 */
 export const CODEBUDDY_RESOLVE_INTERRUPTION_METHOD = '_codebuddy.ai/resolveInterruption';
 
 export interface CodebuddyAcpRunnerOptions {
@@ -101,12 +75,7 @@ interface SessionCurrent {
   sandbox?: boolean;
 }
 
-/**
- * 会话配置回读（纯函数）。model 主通道是 `models.currentModelId`，
- * configOptions 的 `model` 仅在主通道缺席时兜底；sandbox 的 wire 值是
- * 'true'/'false' 字符串。未知字段保持缺失 → applyTurnSettings 按需下发
- * （fail open）。
- */
+/** 会话配置回读（纯函数）。 */
 interface SessionConfigOption {
   id?: unknown;
   currentValue?: unknown;
@@ -145,50 +114,33 @@ export class CodebuddyAcpRunner extends BaseAcpRunner<CodebuddyAcpTranslator> {
   private permissionMode: string;
   private readonly thinkingLevel?: string;
   private readonly sandbox?: boolean;
-  /**
-   * 会话当前配置（session/new|resume 的 configOptions 回读）。长驻连接跨 turn
-   * 复用，三个 set_config_option 只在「目标 ≠ 会话当前」时下发；未回读到
-   * （字段缺失）按需下发（fail open）。set_mode 不在此列——无条件下发。
-   */
+  /** 会话当前配置（session/new|resume 的 configOptions 回读）。 */
   private sessionCurrent?: SessionCurrent;
 
   /**
-   * AskUserQuestion 的 request_permission 上下文：requestId → sessionId +
-   * toolCallId。答案必须经 `_codebuddy.ai/resolveInterruption` 回传，不能只
-   * 回 permission 的 optionId。
+   * AskUserQuestion 的 request_permission 上下文：requestId → sessionId + toolCallId。 — 答案必须经
+   * `_codebuddy.ai/resolveInterruption` 回传，不能只回 permission 的 optionId。
    */
   private readonly questionContexts = new Map<
     number | string,
     { sessionId: string; toolCallId: string }
   >();
   constructor(opts: CodebuddyAcpRunnerOptions) {
-    const managerOpts: ConnectionManagerOptions = {
-      binary: opts.binary ?? 'codebuddy',
-      args: opts.acpArgs ?? [...CODEBUDDY_ACP_ARGS],
-      env: opts.env,
-      requestTimeoutMs: opts.requestTimeoutMs,
-      idleTtlMs: opts.idleTtlMs,
-      initializeParams: {
-        protocolVersion: 1,
-        clientCapabilities: CODEBUDDY_CLIENT_CAPABILITIES,
-      },
-      onConnected: (result) => {
-        this.captureInitializeResult(result);
-        const version = (result as { agentInfo?: { version?: string } } | undefined)?.agentInfo
-          ?.version;
-        if (version) {
-          getLogger().info(`[codebuddy-acp-runner] connected to CodeBuddy ${version}`);
-        }
-      },
-    };
     super(
-      {
-        kind: opts.kind,
-        sessionReader: opts.sessionReader,
-        turnIdleTimeoutMs: opts.turnIdleTimeoutMs,
-        additionalDirectories: opts.additionalDirectories,
-      },
-      new ConnectionManager(managerOpts),
+      acpRunnerBaseOptions(opts),
+      createAcpConnectionManager(
+        {
+          kind: opts.kind,
+          binary: opts.binary ?? 'codebuddy',
+          args: opts.acpArgs ?? [...CODEBUDDY_ACP_ARGS],
+          env: opts.env,
+          requestTimeoutMs: opts.requestTimeoutMs,
+          idleTtlMs: opts.idleTtlMs,
+          clientCapabilities: CODEBUDDY_CLIENT_CAPABILITIES,
+          displayName: 'CodeBuddy',
+        },
+        (result) => this.captureInitializeResult(result),
+      ),
     );
     this.model = opts.model;
     this.permissionMode = opts.permissionMode ?? 'default';
@@ -196,45 +148,19 @@ export class CodebuddyAcpRunner extends BaseAcpRunner<CodebuddyAcpTranslator> {
     this.sandbox = opts.sandbox;
   }
 
-  protected get logTag(): string {
-    return 'codebuddy-acp-runner';
-  }
-
   /**
-   * 回读会话当前配置（session/new|resume 都带 configOptions，真机实测字段
-   * 为 currentValue；model 另有 models.currentModelId）。未知字段保持缺失
-   * → applyTurnSettings 按需下发（fail open）。
+   * 回读会话当前配置（session/new|resume 都带 configOptions，真机实测字段为 currentValue；model 另有
+   * models.currentModelId）。
    */
   protected override onSessionEstablished(result: SessionResumeResult | SessionNewResult): void {
     this.sessionCurrent = sessionCurrentFrom(result);
-  }
-
-  protected get turnTimeoutErrorMessage(): string {
-    return 'CodeBuddy ACP turn timed out';
-  }
-
-  protected get turnInterruptedErrorMessage(): string {
-    return 'CodeBuddy ACP turn interrupted';
-  }
-
-  protected get connectionClosedMessage(): string {
-    return 'CodeBuddy ACP connection closed';
-  }
-
-  protected shouldDeferStop(): boolean {
-    return !this.promptSent;
   }
 
   protected createTranslator(): CodebuddyAcpTranslator {
     return new CodebuddyAcpTranslator();
   }
 
-  /**
-   * model / thought_level / sandbox 三段 set_config_option 的同构目标表。
-   * 语义：目标未配置（undefined）→ 跳过；会话当前已等于目标 → 跳过；
-   * 失败仅告警不阻断（fail open，下一轮重试）。sandbox 的官方 option value
-   * 是字符串 'true'/'false'，故单独给 toWire。
-   */
+  /** model / thought_level / sandbox 三段 set_config_option 的同构目标表。 */
   private configOptionTargets(): Array<{
     configId: 'model' | 'thought_level' | 'sandbox';
     key: 'model' | 'thinkingLevel' | 'sandbox';
@@ -307,10 +233,8 @@ export class CodebuddyAcpRunner extends BaseAcpRunner<CodebuddyAcpTranslator> {
   }
 
   /**
-   * `_codebuddy.ai/question` 扩展方法通道的回编（Web UI / 未来版本）：
-   * bridge 的 `{问题文本: 答案}` → `{outcome:'submitted', answers:{q_0:…}}`。
-   * 2.181 的 stdio 实际走 request_permission + resolveInterruption，由
-   * respondApproval 拦截，不会进到这里。
+   * `_codebuddy.ai/question` 扩展方法通道的回编（Web UI / 未来版本）： bridge 的 `{问题文本: 答案}` →
+   * `{outcome:'submitted', answers:{q_0:…}}`。
    */
   protected override buildApprovalOutcome(
     action: string,
@@ -332,15 +256,9 @@ export class CodebuddyAcpRunner extends BaseAcpRunner<CodebuddyAcpTranslator> {
 
   /**
    * AskUserQuestion 在 permission 通道的答案回传：先把答案/跳过投递给
-   * `_codebuddy.ai/resolveInterruption`，再结算原来的 permission 请求。
-   *
-   * 两条链路不能只做一条：
-   * - 只回 permission 的 allow（旧行为）→ AskService 收不到答案，10 分钟后
-   *   超时，模型看到 "User declined"；
-   * - 只调 resolveInterruption → permission 请求仍挂着，工具审批不结算。
-   *
-   * 跳过/超时用 decision:'deny'（服务端走 skip_question，而不是拒绝 turn）；
-   * 工具审批仍回 allow，让工具执行并消费刚投递的 skip 答案。
+   * `_codebuddy.ai/resolveInterruption`，再结算原来的 permission 请求。 — 两条链路不能只做一条：- 只回
+   * permission 的 allow（旧行为）→ AskService 收不到答案，10 分钟后超时，模型看到 "User declined"；- 只调
+   * resolveInterruption → permission 请求仍挂着，工具审批不结算。
    */
   override async respondApproval(requestId: number | string, response: unknown): Promise<void> {
     const context = this.questionContexts.get(requestId);
@@ -410,11 +328,7 @@ export class CodebuddyAcpRunner extends BaseAcpRunner<CodebuddyAcpTranslator> {
     };
   }
 
-  /**
-   * Hot-apply a permission-mode change to the live ACP session.
-   * 本地缓存始终更新（/s 立即反映新值）；会话在连时重发 session/set_mode。
-   * 失败非致命：下一次 setupTurn 会重新套用缓存模式。
-   */
+  /** Hot-apply a permission-mode change to the live ACP session. */
   async updateApprovalMode(settings: { permissionMode?: string }): Promise<void> {
     if (settings.permissionMode !== undefined) {
       this.permissionMode = settings.permissionMode;
@@ -428,11 +342,7 @@ export class CodebuddyAcpRunner extends BaseAcpRunner<CodebuddyAcpTranslator> {
   // Notification dispatch（server-request 兜底走 BaseAcpRunner 默认实现）
   // =========================================================================
 
-  /**
-   * AskUserQuestion 的 extMethod 请求必须回信，否则服务端一直挂起等客户端。
-   * 帧无法解析成问题时回 `{outcome:'cancelled'}`（工具侧按「用户拒绝回答」
-   * 继续 turn），而不是默认的 METHOD_NOT_FOUND。
-   */
+  /** AskUserQuestion 的 extMethod 请求必须回信，否则服务端一直挂起等客户端。 */
   protected override handleServerRequest(
     id: number | string,
     method: string,
@@ -494,12 +404,7 @@ export class CodebuddyAcpRunner extends BaseAcpRunner<CodebuddyAcpTranslator> {
 
 /**
  * CodeBuddy 私有扩展噪声判定：`update._meta` 带 `codebuddy.ai/teamUpdate`
- * （团队状态推送）、`codebuddy.ai/memberEvent`（成员消息标记）或
- * `codebuddy.ai/isCompactInternal`（compact 广播）即不进主事件流。
- *
- * compact 广播不走标准 ACP 形状：`agent_message_chunk.content` 是数组
- * `[{type:'text', text:'<conversation_history_summary>…'}]`，且正文是内部
- * 摘要标记，不应作为回答正文渲染。
+ * （团队状态推送）、`codebuddy.ai/memberEvent`（成员消息标记）或 `codebuddy.a…
  */
 function isCodebuddyMetaNoise(params: unknown): boolean {
   if (typeof params !== 'object' || params === null) return false;
@@ -514,9 +419,4 @@ function isCodebuddyMetaNoise(params: unknown): boolean {
   );
 }
 
-/**
- * bridge 的 `{问题文本: 答案}` → CodeBuddy `answers{q_0…q_n}`。
- * 未答题不补空值（与 Kimi elicitation 同口径）；多选保留数组，服务端
- * 在 callAskUserQuestion 里自行 join。key 固定用序号——服务端按
- * `q_${index}` 回查题面，与请求里的 id 同源。
- */
+/** bridge 的 `{问题文本: 答案}` → CodeBuddy `answers{q_0…q_n}`。 */

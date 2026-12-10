@@ -1,12 +1,8 @@
 /**
- * Shared config card rendering logic.
- *
- * Builds CardKit 2.0 elements for config fields (select dropdown, input, note).
- * Used by all agent config builders and the shared tabs (idle, logging).
- *
- * 控件形态只有 `ConfigField.type` 里那三种，且每种在本文件都有对应 builder：
- * 渲染端与处理端（router 的 `config.set` / `config.input`）必须一一对应，
- * 「渲染得出按钮、点了没人处理」是禁止状态（守卫见 config-card-controls.test.ts）。
+ * Shared config card rendering logic. — 控件形态只有 `ConfigField.type` 里那三种，且每种在本文件都有对应
+ * builder：渲染端与处理端（router 的 `config.set` /
+ * `config.input`）必须一一对应，「渲染得出按钮、点了没人处理」是禁止状态（守卫见
+ * config-card-controls.test.ts）。
  */
 
 import { getConfigValue, type AppConfig } from '../../../config/index.js';
@@ -120,11 +116,7 @@ function buildInputElement(field: ConfigField, currentValue: unknown): object {
   });
 }
 
-/**
- * 刷新按钮行：与表单行同构（左列 weight 2 + 右列 weight 3），与上方控件列
- * 左右对齐、同宽。裸 `body` 级 button 占满整行。左列放一个空格 `plain_text`
- * 占位，不用空 `lark_md`（空内容未验证过）。
- */
+/** 刷新按钮行：与表单行同构（左列 weight 2 + 右列 weight 3），与上方控件列左右对齐、同宽。 */
 function refreshButtonRow(): object {
   return {
     tag: 'column_set',

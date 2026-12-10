@@ -1,51 +1,23 @@
 /**
- * QoderAcpRunner: workspace-lifetime runner using Qoder's ACP mode
- * (`qodercn --acp`, JSON-RPC over stdio；1.1.84 initialize 握手实测通过).
- *
- * Flow per run: acquire persistent connection → session/new or session/resume
- * → applyTurnSettings（session/set_mode）→ session/prompt → consume
- * session/update notifications until prompt settles → result event.
- *
- * Turn/connection/compact/approval orchestration lives in BaseAcpRunner;
- * Qoder-specific parts:
- * - clientCapabilities 与 CodeBuddy 同口径（fs/terminal false → CLI 本地自执行，
- *   见 acp-protocol.ts），另声明 `elicitation.form` 打开 AskUserQuestion。
- * - AskUserQuestion 经 `elicitation/create` form 下发（translator 解析为
- *   question 审批事件），答案按 `q0..qn` 回编 `{action:'accept', content}`；
- *   无法解析的 form 自动回 `{action:'cancel'}`，不让服务端悬挂。
- * - model / reasoningEffort / contextWindow 无 ACP 协议内通道（session/new 的
- *   configOptions 只见 mode），沿用 stream-json 时代验证过的 spawn 旗标随连接
- *   下发；/config 变更后 runner 实例由桥重建（clearRunners），新连接生效。
- * - 权限模式走 session/set_mode（无条件下发，codebuddy 的「热切回 default 不
- *   下发会滞留旧模式」教训同源）；配置词汇兼容 stream-json 时代的 snake_case
- *   旧值（normalizeQoderPermissionMode 归一）。
- * - /compact 按 codebuddy/opencode 的同步口径（prompt 结算即结果；qoder ACP
- *   是否拦截 slash 命令待真机验证）。
- * - 审批 option kind 未真机验证，按 ACP 标准词汇（allow_once/allow_always/
- *   reject_once，与 mock-acp-server 同形）。
+ * QoderAcpRunner: workspace-lifetime runner using Qoder's ACP mode (`qodercn --acp`, JSON-RPC over
+ * stdio；1.1.84 initializ…
  */
 
 import type { AgentSessionReader } from '../../../session-contract.js';
 import type { AgentStatusInfo, SpawnOptions } from '../../types.js';
 import {
-  ConnectionManager,
-  type ConnectionManagerOptions,
-} from '../../common/jsonrpc/connection-manager.js';
+  acpRunnerBaseOptions,
+  BaseAcpRunner,
+  createAcpConnectionManager,
+} from '../../common/acp/base-acp-runner.js';
 import { JsonRpcClient } from '../../common/jsonrpc/client.js';
 import { QoderAcpTranslator } from './translator.js';
-import {
-  type SessionNewResult,
-  type SessionResumeResult,
-  type SessionSetModeParams,
-  type AcpMode,
-  type ElicitationCreateResponse,
-} from '../../common/acp/protocol-types.js';
+import { type SessionSetModeParams, type AcpMode } from '../../common/acp/protocol-types.js';
 import { QODER_CLIENT_CAPABILITIES } from '../../../acp-protocol.js';
 import type { AcpApprovalKinds, AcpPendingApproval } from '../../common/acp/acp-approval.js';
-import { encodeAnswersByIndex } from '../../question-common.js';
+import { encodeQuestionAnswerOutcome } from '../../common/acp/base-translator.js';
 import { normalizeQoderPermissionMode } from '../../../config/index.js';
 import { getLogger } from '../../../logger/index.js';
-import { BaseAcpRunner } from '../../common/acp/base-acp-runner.js';
 
 export interface QoderAcpRunnerOptions {
   kind: 'qoder';
@@ -105,69 +77,35 @@ export function qoderAcpSpawnArgs(opts: {
   return args;
 }
 
-/** elicitation form：{问题文本: 值} → 按问题顺序展开的 q0..qn content。 */
-
-/**
- * 提问回编（Qoder elicitation form）：answer → `{action:'accept',
- * content:{q0..qn}}`（多选数组 / 单选字符串，未答题不补空值）；decline →
- * decline；其余（含超时 cancel）→ cancel。
- */
-function qoderElicitationResponse(
-  action: string,
-  pending: AcpPendingApproval,
-  response: unknown,
-): ElicitationCreateResponse {
-  if (action === 'answer') {
-    const answers =
-      (response as { answers?: Record<string, string | string[]> } | null)?.answers ?? {};
-    return {
-      action: 'accept',
-      content: encodeAnswersByIndex(pending.view.questions ?? [], answers, (i) => `q${i}`),
-    };
-  }
-  return { action: action === 'decline' ? 'decline' : 'cancel' };
-}
-
 export class QoderAcpRunner extends BaseAcpRunner<QoderAcpTranslator> {
   private readonly effort?: string;
   private readonly contextWindow?: number;
   private permissionMode: string;
   /**
-   * 当前连接上已 open 的会话（1.1.84 真机：turn 结束后会话保持 active，对其
-   * 再发 session/resume 会被拒 "already open (state=active)"）。连接重建
-   * （onConnected）或断开（onConnectionClosed）时清零。
+   * 当前连接上已 open 的会话（1.1.84 真机：turn 结束后会话保持 active，对其再发 session/resume 会被拒 "already
+   * open (state=active)"）。
    */
   private connectionSessionId: string | null = null;
 
   constructor(opts: QoderAcpRunnerOptions) {
-    const managerOpts: ConnectionManagerOptions = {
-      binary: opts.binary ?? 'qodercn',
-      args: qoderAcpSpawnArgs(opts),
-      requestTimeoutMs: opts.requestTimeoutMs,
-      idleTtlMs: opts.idleTtlMs,
-      initializeParams: {
-        protocolVersion: 1,
-        clientCapabilities: QODER_CLIENT_CAPABILITIES,
-      },
-      onConnected: (result) => {
-        this.captureInitializeResult(result);
-        // 连接重建 = 全新进程，open 会话记录作废
-        this.connectionSessionId = null;
-        const version = (result as { agentInfo?: { version?: string } } | undefined)?.agentInfo
-          ?.version;
-        if (version) {
-          getLogger().info(`[qoder-acp-runner] connected to Qoder ${version}`);
-        }
-      },
-    };
     super(
-      {
-        kind: opts.kind,
-        sessionReader: opts.sessionReader,
-        turnIdleTimeoutMs: opts.turnIdleTimeoutMs,
-        additionalDirectories: opts.additionalDirectories,
-      },
-      new ConnectionManager(managerOpts),
+      acpRunnerBaseOptions(opts),
+      createAcpConnectionManager(
+        {
+          kind: opts.kind,
+          binary: opts.binary ?? 'qodercn',
+          args: qoderAcpSpawnArgs(opts),
+          requestTimeoutMs: opts.requestTimeoutMs,
+          idleTtlMs: opts.idleTtlMs,
+          clientCapabilities: QODER_CLIENT_CAPABILITIES,
+          displayName: 'Qoder',
+          // 连接重建 = 全新进程，open 会话记录作废
+          onConnected: () => {
+            this.connectionSessionId = null;
+          },
+        },
+        (result) => this.captureInitializeResult(result),
+      ),
     );
     this.model = opts.model;
     this.effort = opts.reasoningEffort;
@@ -175,34 +113,11 @@ export class QoderAcpRunner extends BaseAcpRunner<QoderAcpTranslator> {
     this.permissionMode = normalizeQoderPermissionMode(opts.permissionMode ?? 'default');
   }
 
-  protected get logTag(): string {
-    return 'qoder-acp-runner';
-  }
-
-  protected get turnTimeoutErrorMessage(): string {
-    return 'Qoder ACP turn timed out';
-  }
-
-  protected get turnInterruptedErrorMessage(): string {
-    return 'Qoder ACP turn interrupted';
-  }
-
-  protected get connectionClosedMessage(): string {
-    return 'Qoder ACP connection closed';
-  }
-
-  protected shouldDeferStop(): boolean {
-    return !this.promptSent;
-  }
-
   protected createTranslator(): QoderAcpTranslator {
     return new QoderAcpTranslator();
   }
 
-  /**
-   * 权限模式下发：无条件发（含 'default'，防止长驻连接滞留旧模式——codebuddy
-   * 同源教训）。失败非致命（warn only，下一轮 setupTurn 重试）。
-   */
+  /** 权限模式下发：无条件发（含 'default'，防止长驻连接滞留旧模式——codebuddy 同源教训）。 */
   protected async applyTurnSettings(client: JsonRpcClient, sessionId: string): Promise<void> {
     const modeParams: SessionSetModeParams = {
       sessionId,
@@ -229,7 +144,7 @@ export class QoderAcpRunner extends BaseAcpRunner<QoderAcpTranslator> {
     response: unknown,
   ): unknown {
     return pending.kind === 'question'
-      ? qoderElicitationResponse(action, pending, response)
+      ? encodeQuestionAnswerOutcome(action, pending, response)
       : super.buildApprovalOutcome(action, pending, response);
   }
 
@@ -242,9 +157,8 @@ export class QoderAcpRunner extends BaseAcpRunner<QoderAcpTranslator> {
   }
 
   /**
-   * 同连接同会话直接复用（跳过 session/resume）：qoder 对已 open 的会话再
-   * resume 会报 "already open (state=active)"（2026-11-07 真机）。连接重建/
-   * 断开时记录已清零，冷连接照常 resume。
+   * 同连接同会话直接复用（跳过 session/resume）：qoder 对已 open 的会话再 resume 会报 "already open
+   * (state=active)"（2026-11-07 真机）。
    */
   protected override turnSessionPlan(
     opts: SpawnOptions,
@@ -263,11 +177,6 @@ export class QoderAcpRunner extends BaseAcpRunner<QoderAcpTranslator> {
 
   protected override onConnectionClosed(): void {
     this.connectionSessionId = null;
-  }
-
-  protected override onSessionEstablished(_result: SessionResumeResult | SessionNewResult): void {
-    // session/new|resume 的 configOptions/modes 回读当前未消费（mode 已按配置
-    // 无条件下发；models.availableModels 目录暂走既有 --list-models 探针）。
   }
 
   getStatusInfo(): AgentStatusInfo {

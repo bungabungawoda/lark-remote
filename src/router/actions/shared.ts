@@ -31,16 +31,9 @@ export interface CardActionPayload {
   key?: string;
   /** /ls 与 /resume 列表分页起点（条目数）。 */
   offset?: number;
-  /**
-   * `/ls` 浏览起点（本次 `/ls <dir>` 指定的目录；省略时 = cwd）。
-   * 卡片上的「返回」按钮回到这里，而不是回到会话工作目录。
-   */
+  /** `/ls` 浏览起点（本次 `/ls <dir>` 指定的目录；省略时 = cwd）。 */
   root?: string;
-  /**
-   * `/ls` 浏览痕：上级目录的原页码（只记录离开时不在第 1 页的目录）。
-   * 「上级」/「返回」据此回到进入子目录时所在的那页。服务端零状态，随卡片
-   * callback value 传递。
-   */
+  /** `/ls` 浏览痕：上级目录的原页码（只记录离开时不在第 1 页的目录）。 */
   trail?: Array<{ path: string; offset: number }>;
   /** `/ls` 进入子目录时来源目录的当前页（条目 offset），写入新卡的 trail。 */
   from?: number;
@@ -48,15 +41,9 @@ export interface CardActionPayload {
   agent?: string;
   /** /resume 列表页大小覆盖。 */
   pageSize?: number;
-  /**
-   * /ws 与 /ls 列表的关键词筛选（空/缺省 = 无筛选）。服务端零状态：只随卡片
-   * callback value 传递，且仅在非空时注入，旧卡片 payload 形态不变。
-   */
+  /** /ws 与 /ls 列表的关键词筛选（空/缺省 = 无筛选）。 */
   q?: string;
-  /**
-   * 「清除筛选」按钮标记。按钮 callback 不带 input_value，但显式标记比依赖
-   * 「读不到输入值」更稳（部分客户端可能把输入框残值一并回传）。
-   */
+  /** 「清除筛选」按钮标记。 */
   clearQuery?: boolean;
   option?: string;
   formValue?: Record<string, unknown>;
@@ -78,12 +65,8 @@ export interface CardActionPayload {
 }
 
 /**
- * Response a cardAction handler may return to give the clicking user native
- * immediate feedback (mirrors the SDK's CardActionResponse, passed through by
- * the connector). `toast` gives transient feedback; `card` replaces the
- * clicked card in place. Returning void/undefined means "no immediate
- * response" (original behavior). The index signature keeps it assignable to
- * the SDK's loose `Record<string, unknown>`.
+ * Response a cardAction handler may return to give the clicking user native immediate feedback (mirrors the
+ * SDK's CardAct…
  */
 export interface CardActionResponse {
   toast?: {
@@ -95,11 +78,7 @@ export interface CardActionResponse {
 
 type ActionToast = NonNullable<CardActionResponse['toast']>;
 
-/**
- * 构造携带重建卡的回调响应。飞书用响应体里的 `card` 原地替换 pre-click 卡；
- * 只调 `updateCardInPlace` 而不把卡放进响应时，空响应会让飞书恢复点击前的
- * 快照——列表翻页/筛选表现为「闪一下又回到原页」。
- */
+/** 构造携带重建卡的回调响应。 */
 export function responseWithCard(
   card: object | undefined,
   toast?: ActionToast,
@@ -110,15 +89,7 @@ export function responseWithCard(
   };
 }
 
-/**
- * 归一化卡片分页参数：clamp pageSize 到 [1,maxPageSize]，offset 归整为
- * 非负整数并对齐到页边界。非数字 payload（如 'abc'）不得产生 NaN slice。
- *
- * 「跳转页码」输入框（paginationBar 内置）的提交值优先于 offset；非法输入
- * 返回 `error` 文案，调用方应回错误 toast 且不刷新卡片。
- *
- * resume.page / active.page 共用，避免两处重复实现分页归一化。
- */
+/** 归一化卡片分页参数：clamp pageSize 到 [1,maxPageSize]，offset 归整为非负整数并对齐到页边界。 */
 export function normalizePageArgs(
   value: { pageSize?: unknown; offset?: unknown; inputValue?: unknown },
   maxPageSize: number,
@@ -150,11 +121,8 @@ export function payloadOffset(value: { offset?: number }): number {
 }
 
 /**
- * 搜索框提交值单源读取：`inputValue` 主路（CardKit 2.0 input 提交（键盘回车/
- * 完成键）经 raw `action.input_value` 回传，SDK normalizer 会丢弃
- * `action.input_value`，依赖 connector 的 includeRawEvent）+
- * `formValue[searchInput]` 回退。空串/纯空白一律归一为 undefined = 清除筛选，
- * 不是报错也不是无操作。「清除筛选」按钮带 `clearQuery`，直接短路为 undefined。
+ * 搜索框提交值单源读取：`inputValue` 主路（CardKit 2.0 input 提交（键盘回车/完成键）经 raw
+ * `action.input_value` 回传，SDK normalizer 会丢弃 `action.input…
  */
 export function searchQueryFrom(value: CardActionPayload): string | undefined {
   if (value.clearQuery) return undefined;
@@ -177,11 +145,7 @@ interface DefaultAgentSwitchOutcome {
   sessionId: string | undefined;
 }
 
-/**
- * 回执里的工作区行（`📁 <cwd>`，无 cwd 落 `(未设置)` 占位）。「下一条消息
- * 从哪儿开新对话」类回执（/new 与 agent 切换的清空分支）共用此格式，避免
- * 两处各写一份文案后漂移。
- */
+/** 回执里的工作区行（`📁 <cwd>`，无 cwd 落 `(未设置)` 占位）。 */
 function workspaceLine(sessionStore: SessionStore, userId: string): string {
   // 空串同样是「未设置」：SessionStore 为任何写过的用户建条目，cwd 缺省是 ''，
   // 只判 undefined 会把 `📁 ` 发到用户面前。
@@ -190,12 +154,8 @@ function workspaceLine(sessionStore: SessionStore, userId: string): string {
 }
 
 /**
- * 「开新会话」的统一入口（/new 命令与 run 卡「✨ 新会话」按钮共用）：
- * 清当前 agent 的会话绑定（含 per-agent sessionCwd；主 cwd 保留——/new 后
- * /resume 仍能用原工作目录），返回带工作区的回执文案。
- *
- * 两条触发路径必须走这里，回执不允许再分叉（§9.19：按操作语义分类，
- * 不按触发方式分类）。
+ * 「开新会话」的统一入口（/new 命令与 run 卡「✨ 新会话」按钮共用）：清当前 agent 的会话绑定（含 per-agent
+ * sessionCwd；主 cwd 保留——/new 后/resume 仍能用原工作目录），返回带工作区的…
  */
 export function applyNewSession(
   sessionStore: SessionStore,
@@ -206,10 +166,7 @@ export function applyNewSession(
   return `已创建新 ${agentDisplayName(agentKind)} 会话，下一条消息将开始全新对话\n${workspaceLine(sessionStore, userId)}`;
 }
 
-/**
- * 记住并同步刷新的 config 卡片数上限。一次 /config 会话里用户实际会交互的
- * 卡片只有最近一两张，5 张足够覆盖；无上限会让长跑进程的 Set 随卡片数增长。
- */
+/** 记住并同步刷新的 config 卡片数上限。 */
 export const MAX_CONFIG_CARDS = 5;
 
 /** 后台渲染队列的合并窗口（ms）：连点期间的多次草稿变更合并成一次 PATCH 扇出。 */
@@ -218,13 +175,7 @@ export const CONFIG_RENDER_DEBOUNCE_MS = 250;
 /** `/c` 打开时等待动态目录预取的上限（ms）：超时立即用缓存/兜底清单出卡。 */
 export const CONFIG_OPEN_PREFETCH_BUDGET_MS = 200;
 
-/**
- * `config.save` 切换 Agent 的持久化通知在回调内发送的上限（ms）。
- *
- * 这条通知是本回调里唯一的网络写（锚定契约要求它是持久消息，不走后台渲染
- * 队列）。没有预算时，网络长尾会把回调拖过飞书 3 秒上限——而写盘已经完成，
- * 用户看到的是「超时未响应」。超时后通知转后台补发（见 sendSwitchNotice）。
- */
+/** `config.save` 切换 Agent 的持久化通知在回调内发送的上限（ms）。 */
 export const CONFIG_SWITCH_NOTICE_BUDGET_MS = 1_200;
 
 /**
@@ -235,12 +186,7 @@ export const CONFIG_EXIT_FLUSH_BUDGET_MS = 800;
 
 const APPROVAL_AGENT_KINDS: string[] = ['codex', 'kimi', 'opencode'];
 
-/**
- * 校验并发送本地文件到飞书（≤30MB）。成功返回 null（文件已发出），失败返回
- * 错误 CommandResult 由调用方展示。
- *
- * `/download` 与 `ls.file` 卡片按钮共用，避免两处重复 30MB/存在性校验。
- */
+/** 校验并发送本地文件到飞书（≤30MB）。 */
 export async function deliverFileToFeishu(
   host: { bridge: { sendFile(path: string, ctx: CommandContext): Promise<unknown> } },
   resolved: string,
@@ -270,10 +216,8 @@ export async function deliverFileToFeishu(
 }
 
 /**
- * 本次改动是否触及某个 agent 的配置——两种键形态都要认：现行 `agents.<kind>[.*]`
- * 与历史的顶层 `<kind>[.*]`（claude 至今是顶层键）。判定曾抄在三处（agent 变更检测 /
- * approval 热推），每加一个 agent 都得记得改两遍，与 AGENT_KINDS 名单漂移是
- * 同一种事故，这里收成一处。
+ * 本次改动是否触及某个 agent 的配置——两种键形态都要认：现行 `agents.<kind>[.*]` 与历史的顶层
+ * `<kind>[.*]`（claude 至今是顶层键）。
  */
 function touchesAgentConfig(keys: readonly string[], kind: string): boolean {
   return keys.some(
@@ -302,10 +246,7 @@ export function computeHasApprovalConfigChange(changedKeys: string[]): boolean {
   return anyAgentChanged(changedKeys, APPROVAL_AGENT_KINDS, ['agents.dsh.permissionPreset']);
 }
 
-/**
- * defaultAgent 切换时的 session 迁移（Step 0-3）。抽为模块级命名函数，
- * 避免其内部分支与判定闭包计入外层 propagateConfigSave 的 CC。
- */
+/** defaultAgent 切换时的 session 迁移（Step 0-3）。 */
 export function applyDefaultAgentSwitch(
   sessionStore: SessionStore,
   userId: string,
@@ -367,10 +308,7 @@ export function applyDefaultAgentSwitch(
   };
 }
 
-/**
- * DSH 会话边界变更（preset/host）共用的 notice 计算。返回更新后的 notice；
- * 条件不满足时原样返回 currentNotice，等价于原闭包「不修改」的语义。
- */
+/** DSH 会话边界变更（preset/host）共用的 notice 计算。 */
 export function parkDshSessionBoundaryNotice(
   sessionStore: SessionStore,
   userId: string,

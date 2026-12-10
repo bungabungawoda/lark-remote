@@ -1,11 +1,7 @@
 /**
- * 完整回答超出一张卡片时，落成 Markdown 文件随卡片发送。
- *
- * 为什么不再拆纯文本消息：拆出来的「完整回答（1/N）」与卡片正文重复
- * （同一篇回答用户看到两遍），而且纯文本会丢表格、
- * 代码块等 Markdown 结构。文件通道保留原文逐字不变，且只多一条文件消息。
- *
- * 调用方负责用后删除：`bestEffortUnlink()` 见 `common/fs.ts`。
+ * 完整回答超出一张卡片时，落成 Markdown 文件随卡片发送。 —
+ * 为什么不再拆纯文本消息：拆出来的「完整回答（1/N）」与卡片正文重复（同一篇回答用户看到两遍），而且纯文本会丢表
+ * 格、代码块等 Markdown 结构。
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -23,12 +19,7 @@ function fileStamp(now: Date): string {
   );
 }
 
-/**
- * 把完整回答写进系统临时目录里的 `.md` 文件，返回绝对路径。
- *
- * 文件名带时间戳与随机后缀：同一分钟内的多个 run 不会互相覆盖，也不会在
- * 飞书里显示成同名附件。内容逐字写入，不做任何截断或转义。
- */
+/** 把完整回答写进系统临时目录里的 `.md` 文件，返回绝对路径。 */
 export function writeFinalAnswerFile(text: string, now: Date = new Date()): string {
   const suffix = randomUUID().slice(0, 8);
   const filePath = path.join(

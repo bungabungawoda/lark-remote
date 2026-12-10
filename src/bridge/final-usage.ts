@@ -1,12 +1,6 @@
 /**
- * Final usage resolution: after a run finishes, re-read the session transcript
- * via the agent's session reader — live stream-json does not emit
- * compact_boundary, so the live contextLength (fallback to result.usage
- * input+output) is unreliable. The transcript jsonl is authoritative for
- * postTokens + compact event count.
- *
- * Bridge state is passed in explicitly (registry + default agent); the
- * function itself is stateless.
+ * Final usage resolution: after a run finishes, re-read the session transcript via the agent's session reader
+ * — live stre…
  */
 import { getLogger } from '../logger/index.js';
 import type { SessionReaderRegistry } from '../session/index.js';
@@ -18,16 +12,12 @@ export function errorMessage(error: unknown): string {
 }
 
 /**
- * jsonl 侧的最终用量快照。就是 `AgentSessionUsage` 的可选形态：reader 保证
- * input/output/contextLength 有值，这里允许「读不到」，字段清单不再手抄第二份
- * （§9.21 的口径一致要求靠这个单源维持）。
+ * jsonl 侧的最终用量快照。 — 就是 `AgentSessionUsage` 的可选形态：reader 保证 input/output/contextLength
+ * 有值，这里允许「读不到」，字段清单不再手抄第二份（§9.21 的口径一致要求靠这个单源维持）。
  */
 export type FinalUsageSnapshot = Partial<AgentSessionUsage>;
 
-/**
- * Read final usage (contextLength + compactCount + cache tokens) from the
- * session jsonl. Called after a run finishes.
- */
+/** Read final usage (contextLength + compactCount + cache tokens) from the session jsonl. */
 export function resolveFinalUsage(
   registry: SessionReaderRegistry,
   defaultAgent: AgentKind,

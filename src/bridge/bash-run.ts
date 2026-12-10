@@ -8,12 +8,7 @@ import { getLogger } from '../logger/index.js';
 import { errorMessage } from './final-usage.js';
 import type { BridgeChannel, CommandContext, CommandResult } from './index.js';
 
-/**
- * Active `!` bash run 的登记项。键是 runId（NOT cwd）：bash 绕过串行队列，
- * 可与同 cwd 的 agent run / 其他 bash run 并行，因此不进 activeRuns（那张表
- * 以 cwd 为键，混用会互相覆盖、/stop 停错对象）。登记是为了让 /stop 能经由
- * interruptCurrentRun 够到本来是局部变量的 BashRunner 实例。
- */
+/** Active `!` bash run 的登记项。 */
 interface ActiveBashRun {
   bashRunner: BashRunner;
   cardSession: BashCardSession;
@@ -24,18 +19,8 @@ interface ActiveBashRun {
 }
 
 /**
- * `!` bash 命令执行：建卡、事件流消费、终态装配
- * 与 runId 登记表。
- *
- * 红线（§9.6 / §9.18）：
- * - bash **绝不 re-chain 到 QueueManager**——enqueue 队列 promise 未 settle 时
- *   re-chain 会自等待死锁（外层 promise 等内层、内层排在外层后面）。
- * - bash 用独立 runId 空间、独立登记表，不进 activeRuns，/stop 不会误杀。
- * - 中断卡的 `cardSession.finish('interrupted')` 不传 exitCode（保持 null），
- *   bash-renderer 的「已手动终止」文案依赖它。
- *
- * 依赖显式注入（与 ApprovalActions / CompactLifecycle / JobWatchLifecycle
- * 同一模式）。
+ * `!` bash 命令执行：建卡、事件流消费、终态装配与 runId 登记表。 — - bash 用独立 runId 空间、独立登记表，不进
+ * activeRuns，/stop 不会误杀。
  */
 interface BashRunLifecycleDeps {
   connector: BridgeChannel;
@@ -56,10 +41,9 @@ export class BashRunLifecycle {
   }
 
   /**
-   * Execute a bash command and stream output to a card.
-   * `!` commands bypass the serial queue entirely (see body comment + §9.6):
-   * bash runs in parallel with same-workspace agent runs, tracked in
-   * `activeBashRuns` separately from `activeRuns`.
+   * Execute a bash command and stream output to a card. — `!` commands bypass the serial queue entirely (see
+   * body comment + §9.6): bash runs in parallel with same-workspace agent runs, tracked in `activeBashRuns`
+   * separately from `activeR…
    */
   async executeBash(command: string, ctx: CommandContext): Promise<void> {
     const cwd = this.deps.resolveCwd(ctx.userId);

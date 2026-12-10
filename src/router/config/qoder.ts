@@ -1,18 +1,11 @@
-/**
- * Qoder config builder — builds fields and handles field changes for Qoder
- * agent (ACP mode, `qodercn --acp`).
- *
- * 模型清单来自 `qodercn --list-models`（宽松解析）；清单为空（命令失败/未
- * 登录）时回退文本输入。推理强度档位动态探测（CLI 校验报错解析，见
- * qoder-config.ts）；探测不成立时同样回退文本输入。权限模式是 ACP 原生
- * 词汇（1.1.84 session/new availableModes 实测），旧 snake_case 值显示前归一。
- */
+/** Qoder（`qodercn --acp`）/config 卡。 */
 
 import { loadQoderConfig, refreshQoderConfig } from '../../config/qoder-config.js';
 import { QODER_PERMISSION_MODES, normalizeQoderPermissionMode } from '../../config/index.js';
 import type { AgentConfigCardBuilder, ConfigField, SelectOption } from './types.js';
 import type { AppConfig } from '../../config/index.js';
 import { permissionModeField } from './common/permission-mode.js';
+import { inputField, selectField } from './common/fields.js';
 
 /** ACP modeId → 卡片说明（描述取自 1.1.84 session/new 的 availableModes）。 */
 const PERMISSION_MODE_TEXT: Record<string, string> = {
@@ -31,53 +24,40 @@ const PERMISSION_MODE_OPTIONS: SelectOption[] = QODER_PERMISSION_MODES.map((mode
 /** 模型：目录可用（--list-models 有输出）→ 下拉，否则文本输入。 */
 function modelField(modelOptions: string[], configured: string): ConfigField {
   if (modelOptions.length === 0) {
-    return {
-      key: 'agents.qoder.model',
-      label: '使用模型',
-      type: 'input',
-      currentValue: configured,
-    };
+    return inputField('agents.qoder.model', '使用模型', configured);
   }
-  return {
-    key: 'agents.qoder.model',
-    label: '使用模型',
-    type: 'select',
-    options: [
+  return selectField(
+    'agents.qoder.model',
+    '使用模型',
+    [
       ...modelOptions.map((value) => ({ value, text: value })),
       ...(configured && !modelOptions.includes(configured)
         ? [{ value: configured, text: `${configured}（现配置，不在探测清单）` }]
         : []),
     ],
-    currentValue: configured,
-  };
+    configured,
+  );
 }
 
 /**
- * 推理强度：有探测档位 → 下拉（首项 'default' = 不传 --reasoning-effort，
- * 跟随 Qoder 自己的 settings.json）；探测不成立 → 文本输入（旧口径）。
- * 现配置值不在探测清单里时追加为可选项（input 时代存下的自由文本，避免空选）。
+ * 推理强度：有探测档位 → 下拉（首项 'default' = 不传 --reasoning-effort，跟随 Qoder 自己的
+ * settings.json）；探测不成立 → 文本输入（旧口径）。
  */
 function effortField(effortOptions: string[], current: string): ConfigField {
   if (effortOptions.length === 0) {
-    return {
-      key: 'agents.qoder.reasoningEffort',
-      label: '推理强度',
-      type: 'input',
-      currentValue: current,
-    };
+    return inputField('agents.qoder.reasoningEffort', '推理强度', current);
   }
   const levels: SelectOption[] = effortOptions.map((value) => ({ value, text: value }));
   const extras: SelectOption[] =
     current && !effortOptions.includes(current)
       ? [{ value: current, text: `${current}（现配置，不在探测清单）` }]
       : [];
-  return {
-    key: 'agents.qoder.reasoningEffort',
-    label: '推理强度',
-    type: 'select',
-    options: [{ value: 'default', text: 'default（跟随 Qoder 默认）' }, ...levels, ...extras],
-    currentValue: current || 'default',
-  };
+  return selectField(
+    'agents.qoder.reasoningEffort',
+    '推理强度',
+    [{ value: 'default', text: 'default（跟随 Qoder 默认）' }, ...levels, ...extras],
+    current || 'default',
+  );
 }
 
 /** 上下文窗口预设档（value = tokens，随 --context-window 下发）。 */
@@ -87,11 +67,7 @@ const CONTEXT_WINDOW_PRESETS: SelectOption[] = [
 ];
 
 /**
- * 上下文窗口：预设下拉（1M/500K）+ 自定义输入，双字段写同一个 key（同 codex
- * 模型字段的「下拉 + 自定义」口径）。'default'（自造值）= 不传
- * --context-window 跟随 CLI/模型（实测默认即 1M，但不钉死，CLI 改默认不漂移）；
- * 自定义值追加进下拉，避免空选。CLI 侧校验只有「正整数」（实测任意正整数
- * 静默通过），预设档只是快捷方式，不是枚举。
+ * 上下文窗口：预设下拉（1M/500K）+ 自定义输入，双字段写同一个 key（同 codex 模型字段的「下拉 + 自定义」口径）。
  */
 function contextWindowFields(contextWindow: number | undefined): ConfigField[] {
   const raw = contextWindow != null ? String(contextWindow) : '';
@@ -101,19 +77,13 @@ function contextWindowFields(contextWindow: number | undefined): ConfigField[] {
     ? [...CONTEXT_WINDOW_PRESETS, { value: custom, text: custom }]
     : CONTEXT_WINDOW_PRESETS;
   return [
-    {
-      key: 'agents.qoder.contextWindow',
-      label: '上下文窗口',
-      type: 'select',
-      options: [{ value: 'default', text: 'default（跟随 CLI/模型）' }, ...presetOptions],
-      currentValue: preset?.value || custom || 'default',
-    },
-    {
-      key: 'agents.qoder.contextWindow',
-      label: '自定义上下文窗口(tokens)',
-      type: 'input',
-      currentValue: custom,
-    },
+    selectField(
+      'agents.qoder.contextWindow',
+      '上下文窗口',
+      [{ value: 'default', text: 'default（跟随 CLI/模型）' }, ...presetOptions],
+      preset?.value || custom || 'default',
+    ),
+    inputField('agents.qoder.contextWindow', '自定义上下文窗口(tokens)', custom),
   ];
 }
 

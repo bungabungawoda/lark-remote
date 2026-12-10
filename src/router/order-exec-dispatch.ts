@@ -4,18 +4,8 @@ import { ORDER_NOT_FOUND_TEXT } from '../order/index.js';
 import { resolveOrderExecForQueue } from './actions/order-actions.js';
 
 /**
- * Dispatch an `order.exec` card action as an equivalent queued user message
- * (Plan A): resolve the order text at the enqueue boundary, then enqueue it
- * through `router.handle(orderText)` — the same path a hand-typed message
- * takes. The real text flows as the queue `messagePreview` (→ queue card
- * display + edit default_value) and as the forwarded content; a unique
- * internal key is used as the queue dedup key instead of the Feishu card
- * messageId (one order card is clickable N times, so the card messageId is
- * 1:N with enqueue actions and must not be reused).
- *
- * Extracted from `src/index.ts` so the enqueue-time contract is unit-testable
- * without wiring up the full `main()` graph. Returns a short status string
- * for the caller to log; performs its own error feedback via `bridge.sendResult`.
+ * Dispatch an `order.exec` card action as an equivalent queued user message (Plan A): resolve the order text
+ * at the enque…
  */
 export async function dispatchOrderExecForQueue(args: {
   router: CommandRouter;

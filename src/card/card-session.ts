@@ -1,9 +1,7 @@
 import type { CardStreamController, CardStreamProducer } from '@larksuite/channel';
 import { getLogger } from '../logger/index.js';
 
-/**
- * Unified channel interface for streaming card sessions.
- */
+/** Unified channel interface for streaming card sessions. */
 export interface CardChannel {
   streamCard(
     chatId: string,
@@ -17,12 +15,9 @@ export interface CardChannel {
 type StreamSettleResult = 'streamed' | 'updated' | 'unsent';
 
 /**
- * Base class for single-card streaming sessions (RunCardSession, BashCardSession).
- * Provides the shared lifecycle: start → (push/update) → finish → settle.
- *
- * Subclasses must implement `renderCard()` to produce the card JSON for their
- * specific state type, and `logPrefix` / `errorPrefix` for differentiated
- * log and error messages.
+ * Base class for single-card streaming sessions (RunCardSession, BashCardSession). — Subclasses must implement
+ * `renderCard()` to produce the card JSON for their specific state type, and `logPrefix` / `errorPrefix` for
+ * differentiated log and error messages.
  */
 export abstract class CardSession<S, RO = unknown> {
   protected readonly connector: CardChannel;
@@ -81,12 +76,7 @@ export abstract class CardSession<S, RO = unknown> {
     this.coalesceMs = opts.coalesceMs ?? 100;
   }
 
-  /**
-   * 调度一次延迟 flush。已有 pending 调度则复用（合批核心）；否则起一个
-   * coalesceMs 定时器。flushInFlight 期间不再起 timer（避免重入叠加），但置
-   * pendingReschedule 以便 in-flight flush 完成后重新调度——否则 in-flight 期间
-   * 到达的 push/update 会停留为 stale 中间帧。
-   */
+  /** 调度一次延迟 flush。 — 已有 pending 调度则复用（合批核心）；否则起一个 coalesceMs 定时器。 */
   protected scheduleFlush(): void {
     if (this.flushTimer) return;
     if (this.flushInFlight) {
@@ -99,14 +89,7 @@ export abstract class CardSession<S, RO = unknown> {
     }, this.coalesceMs);
   }
 
-  /**
-   * 执行一次 render + updateCard。合批窗口到期或 finish 即时 flush 时调用。
-   * flushInFlight 防止 timer 回调与 finish 的即时 flush 重入。
-   *
-   * 终态守卫：若 finish() 已把 state 转为终态，跳过本次 patch——避免 in-flight flush
-   * 用 pre-terminal state 覆盖 finish 已发的终态卡。finish() 自身会 await 任何
-   * in-flight flush 保证顺序，此守卫是双保险。
-   */
+  /** 执行一次 render + updateCard。 */
   protected async flush(): Promise<void> {
     if (this.flushInFlight) return;
     if (!this.isFlushableState()) return;
@@ -131,18 +114,10 @@ export abstract class CardSession<S, RO = unknown> {
     return flushPromise;
   }
 
-  /**
-   * Whether the current state still permits a flush (i.e. is not yet terminal).
-   * Subclasses define their terminal set. Run treats 'finalizing' as non-terminal.
-   */
+  /** Whether the current state still permits a flush (i.e. is not yet terminal). */
   protected abstract isFlushableState(): boolean;
 
-  /**
-   * 取消待 flush 的合批调度（finish/settle 前清理，避免延迟 update 与终态
-   * 渲染竞争）。返回是否有被取消的 pending 调度。同时清掉 pendingReschedule，
-   * 防止 in-flight flush 的 finally 在 finish await 之后又起 dangling timer
-   * （finish 自身会渲染含累积事件的终态卡，无需 follow-up）。
-   */
+  /** 取消待 flush 的合批调度（finish/settle 前清理，避免延迟 update 与终态渲染竞争）。 */
   protected cancelPendingFlush(): boolean {
     this.pendingReschedule = false;
     if (this.flushTimer) {
@@ -167,18 +142,10 @@ export abstract class CardSession<S, RO = unknown> {
     return this.renderCurrentCard();
   }
 
-  /**
-   * 合批窗口（ms）。连续事件各触发一次全卡 render + patch 是流式 CPU 主要
-   * 来源；窗口内多个事件复用同一次延迟 flush。窗口大小可通过 constructor 覆盖
-   * （测试用小窗口/0 禁用）。run/bash 子类共用的 flush 骨架（scheduleFlush/flush/
-   * cancelPendingFlush/settle）下沉到基类。
-   */
+  /** 合批窗口（ms）。 */
   protected readonly coalesceMs: number;
   private flushTimer: NodeJS.Timeout | undefined;
-  private flushInFlight = false; /** in-flight flush 期间到达的 push/update 标记。scheduleFlush 在
-   *  flushInFlight 时早退不调度新 timer，但事件已 reduce 进 state；若无此标志，
-   *  in-flight flush 完成后该事件无 follow-up render，停留为 stale 中间帧。
-   *  finally 检查此标志后重新 scheduleFlush，保证 in-flight 期间累积的事件最终被渲染。 */
+  private flushInFlight = false; /** in-flight flush 期间到达的 push/update 标记。 */
   private pendingReschedule = false;
   /** 终态帧是否已由 confirmTerminalFrame 确认落到飞书。settle 的兜底 patch
    *  据此去重：流异常结束时若终态帧已经确认过，再 patch 一次只是幂等重发。 */
@@ -259,21 +226,12 @@ export abstract class CardSession<S, RO = unknown> {
       return 'unsent';
     }
   }
-  /**
-   * 渲染当前状态对应的卡片（单一渲染入口）。
-   *
-   * 所有生产子类的 renderer 都自带 stringify 级预算保护
-   * （run/bash 的 degraded/extreme 路径）；发送前 Bridge 还会再走一次
-   * enforceCardBudget，因此这里不再重复裁剪。
-   */
+  /** 渲染当前状态对应的卡片（单一渲染入口）。 */
   protected renderCurrentCard(): object {
     return this.renderCard(this.state, this.renderOptions);
   }
 
-  /**
-   * Push an update to the card. Tries controller.update first, falls back to
-   * connector.updateCard if the controller is unavailable or fails.
-   */
+  /** Push an update to the card. */
   protected async updateCard(): Promise<void> {
     const safeCard = this.renderCurrentCard();
 

@@ -16,9 +16,7 @@ import {
   responseWithCard,
 } from './shared.js';
 
-/**
- * resume.use: 从 /resume 列表卡切换到所选会话。
- */
+/** resume.use: 从 /resume 列表卡切换到所选会话。 */
 export async function handleResumeUse(
   host: CommandRouter,
   value: CardActionPayload,
@@ -133,9 +131,7 @@ export async function handleActivePage(
   return responseWithCard(result.card, { type: 'success', content: '' });
 }
 
-/**
- * Handle stop card action: interrupt current run.
- */
+/** Handle stop card action: interrupt current run. */
 export async function handleCardStop(
   host: CommandRouter,
   value: CardActionPayload,
@@ -184,10 +180,9 @@ export async function handleCardStop(
 }
 
 /**
- * Handle a terminal card's 「停止」 on one background job.
- *
- * 任务跨 run 生命周期，所以卡片按钮是唯一入口；失败必须给出可读原因
- * （任务已自行结束、服务重启后快照被回收），不能点了没反应。
+ * Handle a terminal card's 「停止」 on one background job. — 任务跨 run
+ * 生命周期，所以卡片按钮是唯一入口；失败必须给出可读原因（任务已自行结束、服务重启后快照被回收），不能点了没反
+ * 应。
  */
 export async function handleJobKill(
   host: CommandRouter,
@@ -208,10 +203,9 @@ export async function handleJobKill(
 }
 
 /**
- * Resume-card 「终止」: cancel the host turn and replace the clicked card with
- * its post-cancel rendering. The callback is awaited by the entry layer, so the
- * rebuilt card must ride the response; a bare PATCH would be undone by Feishu's
- * pre-click snapshot.
+ * Resume-card 「终止」: cancel the host turn and replace the clicked card with its post-cancel rendering. —
+ * The callback is awaited by the entry layer, so the rebuilt card must ride the response; a bare PATCH would
+ * be undone by Feishu's pre-click snapshot.
  */
 export async function handleStopSession(
   host: CommandRouter,

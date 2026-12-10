@@ -1,21 +1,4 @@
-/**
- * 端点模型清单探测 —— 问一个 API base「你现在服务哪些模型」。
- *
- * 用途：claude / codex 指向自定义 base（relay、自建网关、厂商兼容端点）时，
- * 供 Card 的模型下拉补上端点真正列出的模型。它不是配置的事实源，只是补充：
- * 探到的 id 与原配置求并集，探测失败什么都不改。
- *
- * 候选 URL 与认证沿用此前真机实测的规则：
- * - 一个 base 会围绕它试几个常见清单路径（…/models、…/v1/models、剥掉
- *   /anthropic 后的 root 两种）。真机案例：Claude Code 的 base 是
- *   https://api.deepseek.com/anthropic，该路径下没有清单，root 的 /v1/models 才有。
- * - 带版本段的 base（…/v1、…/api/v3、…/v1beta）本身就是完整 API 路径，
- *   只按原样问 base/models —— 再补 /v1 只会 404，白等一个超时。
- * - 认证同时发 Bearer 与 x-api-key；被 401/403 时再各发一次，免得某个 relay
- *   因为多带了一个头就拒绝。
- * - 分页跟到最后一页；跟不完就把整份清单当成没拿到（半份清单会让调用方误判
- *   「这些模型没了」）。
- */
+/** 自定义端点模型清单探测：补 Card 下拉，不改变配置事实源；失败不生效。 */
 
 import { createHash } from 'node:crypto';
 import { getLogger } from '../logger/index.js';
@@ -98,11 +81,7 @@ interface ParsedPage {
   lastId: string;
 }
 
-/**
- * 解析一页清单。认 `{data:[…]}`（OpenAI）与 `{models:[…]}`（Gemini 等），
- * 每行取 id，缺 id 时取 name 并去掉 `models/` 前缀。不是清单（HTML、错误体、
- * 没有数组）返回 null，由调用方换下一个候选 URL。
- */
+/** 认 `{data}` / `{models}`；非清单返回 null，换下一个 URL。 */
 function parsePage(body: string): ParsedPage | null {
   let json: unknown;
   try {
@@ -151,11 +130,7 @@ async function requestPage(
   return { status: res.status, body: res.status === 200 ? await res.text() : '' };
 }
 
-/**
- * 在 url 上把清单读到最后一页，返回 id 列表；读不全返回 null。
- *
- * 认证按 both → 单发 的顺序试一次：401/403 才换，别的错误直接放弃这个 URL。
- */
+/** 认证 both → 单发；只有 401/403 换认证。读不全返回 null。 */
 async function readListAt(url: string, target: EndpointModelsTarget): Promise<string[] | null> {
   const modes: AuthMode[] = target.apiKey ? ['both', 'bearer', 'x-api-key'] : ['both'];
   for (const mode of modes) {
@@ -276,9 +251,8 @@ function probe(target: EndpointModelsTarget, key: string): Promise<string[] | nu
 }
 
 /**
- * 直接触发一次 `probe` 的测试 seam：生产路径只用 `cachedEndpointModels` /
- * `warmEndpointModels` / `forceEndpointModels`，它们内部都调这个私有函数。
- * 协议方言、认证重试、分页等真实行为都落在 `probe` 上，这里导出供夹具回放测试。
+ * 直接触发一次 `probe` 的测试 seam：生产路径只用 `cachedEndpointModels` / `warmEndpointModels` /
+ * `forceEndpointModels`，它们内部都调这个私有函数。
  */
 export async function _probeEndpointModelsForTest(
   target: EndpointModelsTarget,
@@ -290,13 +264,7 @@ export async function _probeEndpointModelsForTest(
   return probe(target, key);
 }
 
-/**
- * 同步读缓存，顺便在未命中时踢一次后台探测。
- *
- * 卡片构建是同步的：拿不到就返回 undefined（调用方保持原列表）。探测落地后
- * 由 router 比目录签名决定是否补刷卡片（§9.29），本模块不碰视图；冷却期内
- * （含失败）不重复踢。显式刷新走 `forceEndpointModels` 绕过冷却。
- */
+/** 未命中返回 undefined 并后台探测；冷却期内不重复踢。 */
 export function cachedEndpointModels(target: EndpointModelsTarget): string[] | undefined {
   const key = cacheKey(target);
   if (!key) return undefined;
@@ -313,12 +281,7 @@ export function warmEndpointModels(target: EndpointModelsTarget): void {
   void probe(target, key);
 }
 
-/**
- * 配置卡「刷新模型」：绕过成功/失败冷却重探一次。
- *
- * 仍走 `probe` 的按 key 单飞——已有一轮探测在跑时复用它，不并发发请求。
- * 探测失败落负缓存但清单不变，调用方按目录签名判定后不会补刷卡片。
- */
+/** 绕过冷却重探；仍按 key 单飞。 */
 export async function forceEndpointModels(target: EndpointModelsTarget): Promise<string[] | null> {
   const key = cacheKey(target);
   if (!key) return null;

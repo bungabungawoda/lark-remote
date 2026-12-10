@@ -248,11 +248,7 @@ export function readJsonlLines(filePath: string): string[] {
   return lines;
 }
 
-/**
- * cwd guard：按目录编码定位到的会话文件必须真的属于请求的 cwd（编码有损，
- * N-to-N）。搬迁会话含多个 cwd 值，任一行匹配即通过；早停扫描保持单遍解析
- * 计数锚点。claude / codebuddy 两种项目目录编码都走这里。
- */
+/** cwd guard：按目录编码定位到的会话文件必须真的属于请求的 cwd（编码有损， N-to-N）。 */
 export function fileContainsCwd(filePath: string, cwd: string): boolean {
   return (
     findJsonlLine(filePath, (l) => {

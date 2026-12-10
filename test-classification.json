@@ -161,7 +161,8 @@
     "tests/anchor/misc/restart-wait-live-pid.test.ts",
     "tests/misc/index-source-guards.test.ts",
     "tests/misc/import-direction.test.ts",
-    "tests/misc/temp-dir-hygiene.test.ts"
+    "tests/misc/temp-dir-hygiene.test.ts",
+    "tests/contract/code-halving/**/*.test.ts"
   ],
   "agent-claude": [
     "src/runner/claude/**/*.test.ts",

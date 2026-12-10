@@ -1,38 +1,18 @@
 /**
- * UTF-8 byte-safe text truncation primitives.
- *
- * The core `fitUtf8` / `truncateUtf8` / `DEFAULT_TRUNCATE_SUFFIX` primitives
- * live in `src/common/truncate.ts`; this module only adds the card-specific
- * markdown-table helpers. Card callers import the truncation primitives
- * directly from common (no re-export shim).
- *
- * Why byte-safe: Feishu card size limits are measured in UTF-8 bytes, and a
- * naive `str.slice(0, n)` can split a multi-byte CJK/emoji codepoint, yielding
- * invalid UTF-8. `fitUtf8` iterates by Unicode codepoint (via `Array.from` /
+ * UTF-8 byte-safe text truncation primitives. — `fitUtf8` iterates by Unicode codepoint (via `Array.from` /
  * `for...of`) so it never breaks a surrogate pair or a multi-byte sequence.
  */
 
 /** Feishu 11310 limit: max markdown tables per card. */
 export const FEISHU_MAX_TABLES = 5;
 
-/**
- * Feishu 单卡字节上限（安全阈值）。
- *
- * 供 run-renderer（流式卡）、card-budget（静态卡）、bash-renderer（bash 卡）
- * 共用，避免三处各自定义后数值漂移。
- */
+/** Feishu 单卡字节上限（安全阈值）。 */
 export const CARD_BUDGET_BYTES = 28_000;
 
 /** markdown table 分隔行判据：以 `|` 开头，只含 `| - : 空格`。 */
 const TABLE_SEPARATOR_RE = /^\|[-: |]+$/;
 
-/**
- * Count the number of markdown tables in a string.
- *
- * A markdown table is identified by a separator line matching `/^\|[-: |]+\$/m`
- * (i.e. a line that starts with `|` and contains only `|`, `-`, `:`, spaces).
- * Each separator line corresponds to exactly one table.
- */
+/** Count the number of markdown tables in a string. */
 export function countMarkdownTables(text: string): number {
   let count = 0;
   for (const line of text.split('\n')) {
@@ -51,12 +31,7 @@ interface TableBlock {
   end: number;
 }
 
-/**
- * 按文档顺序定位字符串里的 markdown table 块。
- *
- * `truncateMarkdownTables`（单串）与 `enforceCardBudget`（整卡预算）共用这一份
- * 识别口径——两处各写一遍分隔行正数是下一个 bug 的温床。
- */
+/** 按文档顺序定位字符串里的 markdown table 块。 */
 function findMarkdownTableBlocks(text: string): TableBlock[] {
   const lines = text.split('\n');
   const blocks: TableBlock[] = [];
@@ -93,10 +68,8 @@ function findMarkdownTableBlocks(text: string): TableBlock[] {
 }
 
 /**
- * 删掉 `text` 中文档顺序**最旧**的至多 `maxDrop` 个 table 块（保留其余，含最新
- * 的那些），并在最后一个删除点插入省略提示。`maxDrop <= 0` 时原样返回。
- *
- * 与 `truncateMarkdownTables` 同一口径：删最旧、留最新。
+ * 删掉 `text` 中文档顺序**最旧**的至多 `maxDrop` 个 table
+ * 块（保留其余，含最新的那些），并在最后一个删除点插入省略提示。
  */
 export function dropOldestMarkdownTables(text: string, maxDrop: number): string {
   if (maxDrop <= 0) return text;
@@ -130,11 +103,8 @@ export function dropOldestMarkdownTables(text: string, maxDrop: number): string 
 }
 
 /**
- * Truncate markdown tables in a string to at most `maxTables`, keeping the
- * **newest** (last) tables and removing the oldest ones.
- *
- * 注意：`maxTables` 是**这一个字符串**的上限。飞书 11310 数的是**整卡**，
- * 表分散在多个字段时必须走 `card-budget.ts` 的整卡预算，不能逐字段调用本函数。
+ * Truncate markdown tables in a string to at most `maxTables`, keeping the **newest** (last) tables and
+ * removing the olde…
  */
 export function truncateMarkdownTables(
   text: string,

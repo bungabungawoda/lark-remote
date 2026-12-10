@@ -29,10 +29,7 @@ export interface SessionIndexEntry {
 interface SessionIndexOptions {
   /** Minimum interval between refresh scans (ms). Default 5000. */
   refreshIntervalMs?: number;
-  /**
-   * 平台注入（测试用）；默认当前宿主。cwd 判等键（pathKey）按它取归一口径，
-   * win32 语义（大小写 + `\`/`/` 分隔符不敏感）可在任意宿主上单测。
-   */
+  /** 平台注入（测试用）；默认当前宿主。 */
   platform?: NodeJS.Platform;
 }
 
@@ -47,23 +44,14 @@ export const CLAUDE_MAPPING: ContentBlockMapping = {
 };
 
 /**
- * Detect Claude CLI sub-agent completion notification text.
- * Claude CLI injects a `type:"user"` record with string content starting
- * with `<task-notification>` when a sub-agent (Agent tool) finishes.
- * These must be excluded from displayTitle/summary — they are machine
- * injections, not real user input. Primary criterion: extracted text
- * starts with `<task-notification` (works for both string and array
- * content since `extractText` is called first). Secondary (optional):
- * `origin.kind === 'task-notification'` (not all CLI versions write it).
+ * Detect Claude CLI sub-agent completion notification text. — These must be excluded from displayTitle/summary
+ * — they are machine injections, not real user input.
  */
 export function isTaskNotificationText(text: string): boolean {
   return text.trimStart().startsWith('<task-notification');
 }
 
-/**
- * Extract first text from a user message.
- * Used by parseSessionJsonl and sessions.ts readSessionContent.
- */
+/** Extract first text from a user message. */
 export function extractText(content: unknown): string | null {
   if (typeof content === 'string' && content.trim()) {
     return content.trim();
@@ -74,12 +62,7 @@ export function extractText(content: unknown): string | null {
   return null;
 }
 
-/**
- * 用户可见标题行 → 标题文本。qoder 的 `custom-title`（-n / rename 落盘）复用
- * claude 内核，claude 自身只有 `ai-title`；行类型与字段名只在这里定义，两个
- * 消费点（`parseSessionJsonl` / `sessions.collectAiTitle`）都走本函数。
- * 显式命名会 trim；自动摘要（`ai-title`）保留原值。
- */
+/** 用户可见标题行 → 标题文本。 */
 export function titleFromRow(obj: Record<string, unknown>): string | undefined {
   if (obj.type === 'ai-title' && typeof obj.aiTitle === 'string' && obj.aiTitle) {
     return obj.aiTitle as string;
@@ -96,17 +79,13 @@ export function titleFromRow(obj: Record<string, unknown>): string | undefined {
 interface ParsedSession {
   cwdSet: Set<string>;
   summary: string;
-  /**
-   * 用户可见的会话命名行（qoder 的 `custom-title`，`-n` / rename 落盘；
-   * claude 文件没有此行 → undefined）。取最后一次命名（可重命名）。
-   */
+  /** 用户可见的会话命名行（qoder 的 `custom-title`，`-n` / rename 落盘； claude 文件没有此行 → undefined）。 */
   title?: string;
 }
 
 /**
- * Unified parser: single streaming scan of a JSONL file producing both
- * the complete set of cwd values AND the first real user message summary.
- * Replaces the split readCwdFromJsonl (first-cwd) + fileContainsCwd (any-cwd).
+ * Unified parser: single streaming scan of a JSONL file producing both the complete set of cwd values AND the
+ * first real…
  */
 export function parseSessionJsonl(filePath: string): ParsedSession {
   const cwdSet = new Set<string>();
@@ -167,11 +146,7 @@ export function parseSessionJsonl(filePath: string): ParsedSession {
 
 // ─── buildFingerprint ───────────────────────────────────────
 
-/**
- * Build a fingerprint string from file stat metadata.
- * Uses `size + mtimeNs + ctimeNs + dev + ino` (bigint stat).
- * `size`/`mtime` are required; the rest are best-effort.
- */
+/** Build a fingerprint string from file stat metadata. */
 export function buildFingerprint(filePath: string): string {
   let st: fs.BigIntStats;
   try {
@@ -220,13 +195,8 @@ function normalizeCwdSet(raw: Set<string>, platform: NodeJS.Platform): Set<strin
 }
 
 /**
- * In-memory session index with three query views:
- *   byPath:      path → entry
- *   bySessionId: sessionId → Set<path>
- *   byCwd:       cwd → Set<path>
- *
- * Build once, refresh on demand (throttled). Single-file parse failure
- * doesn't affect other files; readdir failure preserves old index.
+ * In-memory session index with three query views: byPath: path → entry bySessionId: sessionId → Set<path>
+ * byCwd: cwd → Se…
  */
 export class SessionIndex {
   private readonly projectsDir: string;
@@ -252,10 +222,7 @@ export class SessionIndex {
     return this.built;
   }
 
-  /**
-   * 最近一次全量扫描的非 ENOENT 失败（undefined = 上次扫描正常）。
-   * list 路径用它把「读不到」与「真的没有」区分开。
-   */
+  /** 最近一次全量扫描的非 ENOENT 失败（undefined = 上次扫描正常）。 */
   get lastScanError(): unknown {
     return this.scanError;
   }
@@ -280,10 +247,7 @@ export class SessionIndex {
 
   // ── Query: listByCwd ────────────────────────────────────
 
-  /**
-   * 该 cwd 的全部会话（newest first）。分页不在这里：`listSessions` 的
-   * offset/limit 契约由 reader 用共享 `paginate()` 完成，索引只负责有序全集。
-   */
+  /** 该 cwd 的全部会话（newest first）。 */
   listByCwd(cwd: string): SessionIndexEntry[] {
     const paths = this.byCwd.get(pathKey(cwd, { platform: this.platform }));
     if (!paths || paths.size === 0) return [];
@@ -310,16 +274,7 @@ export class SessionIndex {
 
   // ── Query: findBySessionIdAndCwd ────────────────────────
 
-  /**
-   * Find a session entry by sessionId and cwd.
-   * Re-stats the file to verify fingerprint before returning (拍板 3):
-   *   - fingerprint unchanged → trust index cwdSet
-   *   - fingerprint changed → re-parse that one file, update index, re-check
-   * Returns undefined if not found or cwd doesn't match.
-   *
-   * Note: we re-stat ALL paths for the sessionId regardless of the old cwdSet,
-   * because a fingerprint change may have added the target cwd to the set.
-   */
+  /** Find a session entry by sessionId and cwd. */
   findBySessionIdAndCwd(sessionId: string, cwd: string): SessionIndexEntry | undefined {
     const paths = this.bySessionId.get(sessionId);
     if (!paths || paths.size === 0) return undefined;
@@ -487,9 +442,7 @@ export class SessionIndex {
     }
   }
 
-  /**
-   * 删除已不存在的文件条目；读取失败的目录除外——本轮没读到不代表文件已删除。
-   */
+  /** 删除已不存在的文件条目；读取失败的目录除外——本轮没读到不代表文件已删除。 */
   private pruneMissing(currentPaths: Set<string>, unreadableDirs: Set<string>): void {
     for (const p of [...this.byPath.keys()]) {
       if (!currentPaths.has(p) && !unreadableDirs.has(path.dirname(p))) {

@@ -1,23 +1,10 @@
 /**
- * ACP prompt-response error text.
- *
- * ACP's PromptResponse only carries a coarse `stopReason`; the real provider
- * error is out-of-band. CodeBuddy reports every non-special failure as
- * `stopReason:'refusal'` and puts the real error in
- * `_meta['codebuddy.ai/errorMessage']` (JSON `{code,message,data}`); the ACP
- * schema also allows a top-level `error` variant.
- *
- * Rule: surface the upstream message verbatim when present; otherwise state
- * only what is known (the stopReason). Never invent a cause — a wrong cause is
- * worse than "unknown", because it sends the user down the wrong path.
+ * ACP prompt-response error text. — Rule: surface the upstream message verbatim when present; otherwise state
+ * only what is known (the stopReason).
  */
 import type { SessionPromptResult } from './protocol-types.js';
 
-/**
- * stopReasons whose meaning is defined by the protocol itself. `refusal` is
- * deliberately absent: some servers use it as a catch-all for provider errors
- * (CodeBuddy does), so interpreting it would reintroduce the guess.
- */
+/** stopReasons whose meaning is defined by the protocol itself. */
 const STOP_REASON_HINTS: Record<string, string> = {
   max_tokens: '输出达到模型 token 上限',
   max_turn_requests: '达到单轮请求次数上限',
@@ -61,15 +48,7 @@ export function isAuthenticationFailure(text: string | undefined): boolean {
   return AUTH_PHRASE.test(text);
 }
 
-/**
- * Classify a whole prompt response. Three accepted signals, all upstream:
- * human-readable `401 + auth phrase`, structured `code|status: 401`, or
- * `data.category: 'auth'` plus an auth phrase. The last one covers the
- * unauthenticated-ACP case (real capture 2026-11-09: `code:-32000`,
- * `message:'Authentication required'`, `data.category:'auth'`), which carries
- * no 401 anywhere. Still conservative: a bare auth category without an auth
- * phrase is not enough, because a false positive drops the user's session.
- */
+/** Classify a whole prompt response. */
 export function isPromptAuthenticationFailure(result: SessionPromptResult): boolean {
   if (isAuthenticationFailure(upstreamPromptError(result))) return true;
   const meta = asRecord(result._meta);
@@ -143,10 +122,7 @@ function parseMaybeJson(value: unknown): unknown {
   }
 }
 
-/**
- * Normalize an error value to a readable message. Accepts a plain string, a
- * JSON string, or an object shaped like `{code, message, data:{message|details}}`.
- */
+/** Normalize an error value to a readable message. */
 function errorMessageOf(value: unknown): string | undefined {
   const parsed = parseMaybeJson(value);
   const direct = nonEmptyString(parsed);

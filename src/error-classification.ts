@@ -12,14 +12,7 @@
  */
 type RejectionVerdict = 'recoverable' | 'fatal';
 
-/**
- * 传输层瞬态错误码（Node errno + axios 包装码）。
- *
- * 这些错误代表"这次请求没送出去/连接断了"，重试或忽略都是安全的；
- * 它们不携带任何"程序状态损坏"的信息。典型场景：本地 mitmdump 代理重启
- * （ECONNREFUSED）、Wi-Fi 抖动（ENOTFOUND/EAI_AGAIN）、对端关连接
- * （ECONNRESET/EPIPE/ERR_SOCKET_CLOSED）。
- */
+/** 传输层瞬态错误码（Node errno + axios 包装码）。 */
 const TRANSIENT_TRANSPORT_CODES = new Set([
   'ETIMEDOUT',
   'ECONNRESET',
@@ -35,10 +28,9 @@ const TRANSIENT_TRANSPORT_CODES = new Set([
 ]);
 
 /**
- * Whether `reason` is a transient transport failure (connection/socket level).
- *
- * Exported because the card-patch retry path needs the same judgement:
- * one definition, so "retry" and "don't kill the process" never drift apart.
+ * Whether `reason` is a transient transport failure (connection/socket level). — Exported because the
+ * card-patch retry path needs the same judgement: one definition, so "retry" and "don't kill the process"
+ * never drift apart.
  */
 export function isTransientTransportError(reason: unknown): boolean {
   if (reason == null || typeof reason !== 'object') return false;

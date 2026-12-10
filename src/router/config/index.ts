@@ -1,9 +1,4 @@
-/**
- * Config card builder registry — provides getConfigBuilder(agent) factory.
- *
- * Each agent implements AgentConfigCardBuilder in its own file.
- * Adding a new agent = add a file + register here (no upstream changes needed).
- */
+/** Config card builder registry — provides getConfigBuilder(agent) factory. */
 
 import type { AgentKind } from '../../agent-kinds.js';
 import type { AgentConfigCardBuilder } from './types.js';
@@ -16,11 +11,7 @@ import { DshConfigBuilder } from './dsh.js';
 import { CodebuddyConfigBuilder } from './codebuddy.js';
 import { QoderConfigBuilder } from './qoder.js';
 
-/**
- * 首次启动默认展示的 Coding Agent 顺序：Codex → Claude → OpenCode → Pi → Kimi
- * → DSH → CodeBuddy → Qoder。未安装（availability === false）的 agent 在展示时
- * 排到后面（见 sortAgentsForDisplay），同组内保持本顺序。
- */
+/** 首次启动默认展示的 Coding Agent 顺序：Codex → Claude → OpenCode → Pi → Kimi → DSH → CodeBuddy → Qoder。 */
 export const DEFAULT_AGENT_ORDER: readonly AgentKind[] = [
   'codex',
   'claude',
@@ -65,9 +56,8 @@ export function listRegisteredAgents(): AgentKind[] {
 }
 
 /**
- * 按展示规则排序 agent 列表：明确未安装（availability === false）的排后，
- * 已安装/未知的在前；同组内保持传入顺序（canonical order）。
- * Array.prototype.sort 是稳定排序，因此按可用性分组不会打乱组内顺序。
+ * 按展示规则排序 agent 列表：明确未安装（availability ===
+ * false）的排后，已安装/未知的在前；同组内保持传入顺序（canonical order）。
  */
 export function sortAgentsForDisplay(
   agents: readonly AgentKind[],
