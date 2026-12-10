@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.10] - 2026-12-10
+
+### 新增
+
+- **bash 命令卡展示执行耗时**：状态行新增 `⏱ 已用时`，建卡时记录起点、终态定格；命令文本单独一行，避免长命令在手机窄屏把状态行撑断
+
+### 修复
+
+- **reaction 瞬态失败重试**：`Typing` 与终态表情复用卡片 patch 的传输层瞬态判定，`ECONNRESET`、超时与 5xx 重试 2 次；业务错误（非法 emoji、消息不存在）立即失败，不再因一次连接抖动永久丢失表情
+
+### 变更
+
+- **源码注释与重复实现收敛**：长注释压成首行摘要，完整原文归档到 `docs/zh/architecture/inline-notes.md`；新增 `budget` / `budget:check` 与 code-halving 契约测试，源码行数降至 59,095 行（2026-12-10 实测）。无用户可见行为变化
+
+### 测试
+
+- 新增 reaction 重试、bash 卡片计时与窄屏状态行、code-halving 行为矩阵与 fixture 格式校验用例
+
+### 文档
+
+- 新增行内注释归档与 fixture 采集/脱敏说明，`design.md` 补充注释归档入口
+
 ## [0.7.9] - 2026-12-02
 
 ### 修复
