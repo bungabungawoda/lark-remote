@@ -32,6 +32,7 @@ export class BashCardSession extends CardSession<BashState, BashRenderOptions> {
         stderr: '',
         exitCode: null,
         command: opts.command,
+        startedAt: Date.now(),
       },
       {
         connector: opts.connector,
@@ -90,6 +91,7 @@ export class BashCardSession extends CardSession<BashState, BashRenderOptions> {
     this.state = {
       ...this.state,
       terminal,
+      finishedAt: Date.now(),
       ...(meta.exitCode !== undefined ? { exitCode: meta.exitCode } : {}),
       ...(meta.stderr !== undefined ? { stderr: capBashOutput(meta.stderr) } : {}),
       ...(meta.output !== undefined ? { output: capBashOutput(meta.output) } : {}),

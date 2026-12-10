@@ -205,7 +205,7 @@ describe('BashCardSession settle/start budget protection symmetry (anchor)', () 
  * 修复契约：renderBashCard 自带 stringify 级 degraded/extreme fallback（与
  * renderRunCard 对称），保证：
  * ① 所有返回路径 `Buffer.byteLength(JSON.stringify(card),'utf8') <= 28_000`
- * ② 超限降级仍保留 command 文本（status row 内 `⏱ <command>`）
+ * ② 超限降级仍保留 command 文本（独立命令行）
  * ③ 终态时保留 exitCode 文本（`退出码: <code>` 或 `已手动终止`/`已完成`）
  *
  * RED 主目标：高转义 output+stderr 同时超限时，renderBashCard 返回卡 >28KB。

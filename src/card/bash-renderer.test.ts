@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderBashCard, type BashState } from './bash-renderer.js';
 import { expectNoV1ActionContainer } from '../../tests/lib/card-view.js';
 
@@ -106,5 +106,74 @@ describe('renderBashCard2 (CardKit 2.0)', () => {
   it('interrupted card surfaces 已手动终止', () => {
     const json = JSON.stringify(render2(makeState({ terminal: 'interrupted', exitCode: null })));
     expect(json).toContain('已手动终止');
+  });
+});
+
+describe('renderBashCard elapsed timing', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function elementsOf(card: object): Array<Record<string, unknown>> {
+    return (card as { body?: { elements?: Array<Record<string, unknown>> } }).body?.elements ?? [];
+  }
+
+  function statusTextOf(card: object): string {
+    const first = elementsOf(card)[0] as
+      { tag?: string; text?: { content?: string; text_size?: string } } | undefined;
+    expect(first?.tag).toBe('div');
+    expect(first?.text?.text_size).toBe('notation');
+    return first?.text?.content ?? '';
+  }
+
+  it('running card shows elapsed on the status row and keeps the command on its own line', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-06T04:00:12Z'));
+    const card = renderBashCard(
+      makeState({
+        startedAt: Date.parse('2026-12-06T04:00:00Z'),
+        command: 'npm test',
+      }),
+    );
+    const elements = elementsOf(card);
+    expect(statusTextOf(card)).toBe('运行中 · ⏱ 12s');
+    expect(JSON.stringify(elements[0])).not.toContain('npm test');
+    expect((elements[1] as { text?: { content?: string } }).text?.content).toBe('$ npm test');
+    // 改卡必须守住 2.0 卡片的 200861 铁律
+    expectNoV1ActionContainer(JSON.stringify(card));
+  });
+
+  it('freezes elapsed once the command reaches a terminal state', () => {
+    const startedAt = Date.parse('2026-12-06T04:00:00Z');
+    const finishedAt = startedAt + 133_000;
+    const state = makeState({ terminal: 'done', exitCode: 0, startedAt, finishedAt });
+
+    vi.useFakeTimers();
+    vi.setSystemTime(finishedAt + 3_600_000);
+    expect(statusTextOf(renderBashCard(state))).toBe('成功 · ⏱ 2m13s');
+  });
+
+  it('narrow screen: status row stays a single div with short segments', () => {
+    const displayUnits = (text: string): number => {
+      let units = 0;
+      for (const ch of text) {
+        const code = ch.codePointAt(0) ?? 0;
+        units += code > 0x2e80 ? 1 : 0.5;
+      }
+      return units;
+    };
+    const state = makeState({
+      startedAt: Date.parse('2026-12-06T04:00:00Z'),
+      finishedAt: Date.parse('2026-12-06T06:03:00Z'),
+      command: 'bun run build --filter some-quite-long-package-name',
+    });
+    const line = statusTextOf(renderBashCard(state));
+    expect(line).not.toContain('column_set');
+    for (const segment of line.split(' · ')) {
+      expect(displayUnits(segment), `分段「${segment}」太宽，手机上会自身折行`).toBeLessThanOrEqual(
+        8,
+      );
+    }
+    expect(displayUnits(line)).toBeLessThanOrEqual(26);
   });
 });

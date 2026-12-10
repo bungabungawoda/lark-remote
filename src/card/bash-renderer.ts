@@ -3,6 +3,7 @@ import { terminalToColor, terminalToLabel, stopButton } from './card-shared.js';
 import { markdownDiv } from './collapsible.js';
 import { CARD_BUDGET_BYTES } from './text-truncate.js';
 import { truncateUtf8, truncate } from '../common/truncate.js';
+import { formatElapsed } from './time.js';
 
 /** 飞书卡片大小限制（安全阈值，与 run-renderer 一致）。 */
 
@@ -27,13 +28,23 @@ export interface BashState {
   stderr: string;
   exitCode: number | null;
   command: string;
+  /** 计时起点（epoch ms）：卡片建立时写入。 */
+  startedAt?: number;
+  /** 终态时刻（epoch ms）：终态后耗时定格，不再随渲染时刻增长。 */
+  finishedAt?: number;
 }
 
-/** Build the status row element. */
+/** Build the status row element：**一行、一个 div、只放短状态与计时**。 */
 function buildStatusRow(state: BashState): object {
-  const { terminal, exitCode, command } = state;
-  const statusLabel = bashStatusTagLabel(terminal, exitCode);
-  return markdownDiv(`${statusLabel} · ⏱ ${truncateCommand(command, 40)}`, 'notation');
+  const parts = [bashStatusTagLabel(state.terminal, state.exitCode)];
+  const elapsed = formatElapsed(state.startedAt, state.finishedAt);
+  if (elapsed) parts.push(`⏱ ${elapsed}`);
+  return markdownDiv(parts.join(' · '), 'notation');
+}
+
+/** 命令单独一行：长路径/长参数放进状态行会在窄屏把整行撑断。 */
+function buildCommandRow(state: BashState): object {
+  return markdownDiv(`$ ${truncateCommand(state.command, 40)}`);
 }
 
 /** Build the exit code footer elements (terminal states only). */
@@ -67,7 +78,7 @@ function assembleCard(state: BashState, elements: object[]): object {
  */
 function buildOutputElements(state: BashState, maxBytes: number): object[] {
   const { terminal, runId, output, stderr } = state;
-  const elements: object[] = [buildStatusRow(state)];
+  const elements: object[] = [buildStatusRow(state), buildCommandRow(state)];
 
   const truncatedOutput = output
     ? truncateUtf8(output, maxBytes, true, '…（输出已截断，共 ' + output.length + ' 字符）')
@@ -104,7 +115,7 @@ function buildDegradedElements(state: BashState): object[] {
  */
 function buildExtremeFallbackElements(state: BashState): object[] {
   const { terminal, runId } = state;
-  const elements: object[] = [buildStatusRow(state)];
+  const elements: object[] = [buildStatusRow(state), buildCommandRow(state)];
 
   elements.push(markdownDiv('_⚠️ 输出过大已省略_'));
 

@@ -895,7 +895,9 @@ evict 旧实例再新建。不要在 `hasRunCompact` / `killBackgroundJob` 这�
 通过 `connector.streamCard` 建一张卡，`update()` 推 stdout/stderr patch，`finish()`
 转终态，`settle()` 等 stream 关闭 + `updateCard` fallback。**不要**用多张
 `sendWithRetry`（会发成多张独立卡片）。bash 卡片 running 状态带「⏹ 终止」按钮，
-终态无按钮（`src/card/bash-renderer.ts`）。
+终态无按钮（`src/card/bash-renderer.ts`）。状态行与 run 卡同口径带
+`⏱ 已用时`（起点在建卡时写入，终态 `finishedAt` 定格；随输出帧刷新），
+命令文本单独一行——长命令放进状态行会在窄屏把整行撑断。
 
 **死锁历史**：曾经 `!` 走 `enqueue → router → executeBash`，而 `executeBash` 又
 复用 `this.queues` 二次排队 + `await taskDone`，形成自等待死锁（enqueue 的队列

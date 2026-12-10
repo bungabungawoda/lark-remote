@@ -82,6 +82,30 @@ describe('BashCardSession', () => {
     await session.settle();
   });
 
+  it('records startedAt at construction and freezes finishedAt on the first terminal transition', async () => {
+    const { connector } = makeBashTestConnector();
+    const session = new BashCardSession({
+      connector,
+      chatId: 'chat-1',
+      runId: 'bash-timing',
+      command: 'echo hi',
+      coalesceMs: 0,
+    });
+
+    expect(typeof session.currentState.startedAt).toBe('number');
+
+    await session.start();
+    await session.update({ output: 'hi\n' });
+    await session.finish('done', { exitCode: 0 });
+    const finishedAt = session.currentState.finishedAt;
+    expect(typeof finishedAt).toBe('number');
+
+    // 第二个终态（例如 /stop 与自然收尾竞争）不能移动结束时刻
+    await session.finish('error', { exitCode: -1 });
+    expect(session.currentState.finishedAt).toBe(finishedAt);
+    await session.settle();
+  });
+
   it('patches the terminal frame at finish instead of at settle', async () => {
     const updated: Array<{ messageId: string; card: object }> = [];
     const controller: CardStreamController = {

@@ -26,7 +26,7 @@ import { truncateUtf8, truncateUtf8WithOmissionMarker } from '../common/truncate
 import { fitsCardBudget, MAX_CARD_ELEMENTS } from './card-budget.js';
 import { displayWidth, truncateToDisplayWidth } from '../common/text-width.js';
 import { isContentFilterFailure } from '../common/turn-failure.js';
-import { formatClock, formatTimestamp } from './time.js';
+import { formatClock, formatElapsed, formatTimestamp } from './time.js';
 import { formatTokenK, formatUsageStats } from './usage-format.js';
 import { mkNonce, renderApprovalArea, renderApprovalAreaCompact } from './approval-render.js';
 
@@ -656,17 +656,7 @@ export function statusLine(state: RunState): string {
 
 /** 耗时文案：`12s` / `2m13s` / `1h04m` / `2d3h`。空 = 无时间戳。 */
 function elapsedLabel(state: RunState): string {
-  if (state.startedAt === undefined) return '';
-  const end = state.finishedAt ?? Date.now();
-  const ms = end - state.startedAt;
-  if (!Number.isFinite(ms) || ms < 0) return '';
-  const totalSeconds = Math.floor(ms / 1000);
-  if (totalSeconds < 60) return `${totalSeconds}s`;
-  const minutes = Math.floor(totalSeconds / 60);
-  if (minutes < 60) return `${minutes}m${String(totalSeconds % 60).padStart(2, '0')}s`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h${String(minutes % 60).padStart(2, '0')}m`;
-  return `${Math.floor(hours / 24)}d${String(hours % 24).padStart(2, '0')}h`;
+  return formatElapsed(state.startedAt, state.finishedAt);
 }
 
 /** 状态行元素（full/degraded/extreme/skeleton 共用）。 */
