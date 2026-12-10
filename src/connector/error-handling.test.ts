@@ -3,7 +3,7 @@ import axios from 'axios';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { FeishuConnector } from './index.js';
+import { FeishuConnector, REACTION_MAX_RETRIES } from './index.js';
 import { AppConfigSchema, type AppConfig } from '../config/index.js';
 
 vi.mock('@larksuite/channel', () => ({
@@ -14,6 +14,8 @@ vi.mock('@larksuite/channel', () => ({
     send: vi.fn(),
     stream: vi.fn(),
     updateCard: vi.fn(),
+    addReaction: vi.fn(),
+    removeReactionByEmoji: vi.fn(),
   }),
 }));
 
@@ -345,5 +347,56 @@ describe('FeishuConnector.disconnect', () => {
     await connector.disconnect();
 
     expect(connector.connected).toBe(false);
+  });
+});
+
+describe('FeishuConnector reaction retry', () => {
+  let connector: FeishuConnector;
+  let addReaction: ReturnType<typeof vi.fn>;
+  let removeReactionByEmoji: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    connector = new FeishuConnector(config);
+    addReaction = connector.channel.addReaction as ReturnType<typeof vi.fn>;
+    removeReactionByEmoji = connector.channel.removeReactionByEmoji as ReturnType<typeof vi.fn>;
+  });
+
+  it('retries a transient addReaction failure and succeeds', async () => {
+    addReaction
+      .mockRejectedValueOnce({ code: 'ECONNRESET', message: 'socket closed unexpectedly' })
+      .mockResolvedValueOnce('reaction-1');
+
+    await connector.addReaction('msg-1', 'Typing');
+
+    expect(addReaction).toHaveBeenCalledTimes(2);
+  });
+
+  it('gives up after the retry limit without throwing', async () => {
+    addReaction.mockRejectedValue({ code: 'ECONNRESET', message: 'socket closed unexpectedly' });
+
+    await expect(connector.addReaction('msg-1', 'Typing')).resolves.toBeUndefined();
+
+    expect(addReaction).toHaveBeenCalledTimes(REACTION_MAX_RETRIES + 1);
+  });
+
+  it('does not retry a business rejection', async () => {
+    addReaction.mockRejectedValueOnce({
+      message: 'invalid emoji',
+      response: { status: 400, data: { code: 230027 } },
+    });
+
+    await connector.addReaction('msg-1', 'Typing');
+
+    expect(addReaction).toHaveBeenCalledTimes(1);
+  });
+
+  it('retries a transient removeReactionByEmoji failure', async () => {
+    removeReactionByEmoji
+      .mockRejectedValueOnce({ code: 'ETIMEDOUT', message: 'request timed out' })
+      .mockResolvedValueOnce(true);
+
+    await connector.removeReactionByEmoji('msg-1', 'Typing');
+
+    expect(removeReactionByEmoji).toHaveBeenCalledTimes(2);
   });
 });

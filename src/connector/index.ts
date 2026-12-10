@@ -274,6 +274,14 @@ interface PatchableMessageService {
 export const PATCH_MAX_RETRIES = 3;
 /** 重试退避基数（ms）；第 n 次重试前等待 n × 基数，给对端恢复的时间。 */
 const PATCH_RETRY_BASE_DELAY_MS = 150;
+/**
+ * 表情 reaction 的重试上限。
+ *
+ * reaction 是 fire-and-forget，但它是用户可见的状态信号（Typing / 终态表情）。
+ * 与卡片 patch 共用传输层瞬态错误判定；业务错误（非法 emoji、消息不存在）不重试。
+ */
+export const REACTION_MAX_RETRIES = 2;
+const REACTION_RETRY_BASE_DELAY_MS = 150;
 
 /** 媒体上传单次超时（ms）。大文件走慢链路，比普通 API 调用宽得多。 */
 const MEDIA_UPLOAD_TIMEOUT_MS = 120_000;
@@ -294,8 +302,8 @@ function formatErrorForLog(err: unknown): string {
   return String(err);
 }
 
-/** 卡片 patch 是否值得重试：传输层瞬态失败 + 5xx。 */
-function isRetryablePatchError(err: unknown): boolean {
+/** 请求是否值得重试：传输层瞬态失败 + 5xx（卡片 patch / reaction 共用）。 */
+function isRetryableDeliveryError(err: unknown): boolean {
   if (isTransientTransportError(err)) return true;
   if (err == null || typeof err !== 'object') return false;
   const status = (err as { response?: { status?: number } }).response?.status;
@@ -375,7 +383,7 @@ async function patchWithRetry(
       return await patchFn(request, options);
     } catch (err) {
       lastError = err;
-      if (attempt === PATCH_MAX_RETRIES || !isRetryablePatchError(err)) throw err;
+      if (attempt === PATCH_MAX_RETRIES || !isRetryableDeliveryError(err)) throw err;
       const delayMs = PATCH_RETRY_BASE_DELAY_MS * (attempt + 1);
       getLogger().warn(
         `[feishu] message.patch transient failure ` +
@@ -768,7 +776,7 @@ export class FeishuConnector {
 
   async addReaction(messageId: string, emoji: string): Promise<void> {
     try {
-      await this.channel.addReaction(messageId, emoji);
+      await this.retryReaction('addReaction', () => this.channel.addReaction(messageId, emoji));
     } catch (err) {
       getLogger().error('[feishu] addReaction failed:', formatErrorForLog(err));
     }
@@ -777,10 +785,33 @@ export class FeishuConnector {
   /** Remove a reaction by emoji (e.g. retract the Typing indicator). */
   async removeReactionByEmoji(messageId: string, emoji: string): Promise<void> {
     try {
-      await this.channel.removeReactionByEmoji(messageId, emoji);
+      await this.retryReaction('removeReactionByEmoji', () =>
+        this.channel.removeReactionByEmoji(messageId, emoji),
+      );
     } catch (err) {
       getLogger().error('[feishu] removeReactionByEmoji failed:', formatErrorForLog(err));
     }
+  }
+
+  /** reaction 传输层瞬态失败的就地重试；业务错误立即失败。 */
+  private async retryReaction<T>(label: string, op: () => Promise<T>): Promise<T> {
+    let lastError: unknown;
+    for (let attempt = 0; attempt <= REACTION_MAX_RETRIES; attempt += 1) {
+      try {
+        return await op();
+      } catch (err) {
+        lastError = err;
+        if (attempt === REACTION_MAX_RETRIES || !isRetryableDeliveryError(err)) throw err;
+        const delayMs = REACTION_RETRY_BASE_DELAY_MS * (attempt + 1);
+        getLogger().warn(
+          `[feishu] ${label} transient failure ` +
+            `(attempt ${attempt + 1}/${REACTION_MAX_RETRIES + 1}), retrying in ${delayMs}ms: ` +
+            `${formatErrorForLog(err)}`,
+        );
+        await sleep(delayMs);
+      }
+    }
+    throw lastError;
   }
 
   /** sendFile/sendImage 共用：校验文件存在与大小上限（30MB，对齐飞书 im/v1 上传 API）。 */
