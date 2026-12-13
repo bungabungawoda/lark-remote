@@ -33,13 +33,14 @@ Please **do not** file public issues for security vulnerabilities.
 | Authentication | Feishu app credentials stored locally in `config.yaml` (never committed) |
 | Agent permissions | Configurable per agent. Claude defaults to `auto` (low-risk actions run automatically; high-risk actions ask for approval on the Feishu card); `bypassPermissions` disables approval. Codex defaults to approval mode; Kimi to `manual`. |
 | Network | WebSocket long-poll to Feishu servers only |
-| Data | All data stays on the host machine; no external data forwarding |
+| Data | Agent output, command results, cards, and workspace metadata (paths, branch/worktree names) are sent to Feishu. No data is forwarded to any other third party. |
 
 ### Known Risks
 
 1. **Host access**: In the default configuration (Claude `auto`) high-risk actions wait for approval, but approved actions still execute with the same permissions as the user running lark-remote, so they can read, modify, or delete any file accessible to that user. `bypassPermissions` removes even that confirmation step — approval is a human gate, not a sandbox.
 2. **No sandboxing**: There is no sandbox or permission boundary between agents and the host system. An approval prompt controls *whether* a command runs, not what it can reach once approved.
 3. **Credential storage**: Feishu app credentials are stored in plaintext in `config.yaml`. Protect this file with appropriate filesystem permissions.
+4. **Feishu data exposure**: Anything an agent prints — file contents, command output, diffs, local paths, branch/worktree names — is sent to your Feishu private chat. Use the bot only in a private chat with an account you trust.
 
 ---
 
@@ -72,10 +73,11 @@ lark-remote 按各 agent 的**配置**权限模式运行。Claude 的默认配�
 | 认证 | 飞书应用凭据存储在本地 `config.yaml`（不提交到仓库） |
 | 代理权限 | 按 agent 可配置。Claude 默认 `auto`（低风险自动放行，高风险在飞书卡片上审批）；`bypassPermissions` 不弹审批。Codex 默认审批模式，Kimi 默认 `manual`。 |
 | 网络 | 仅 WebSocket 长连接飞书服务器 |
-| 数据 | 所有数据留在宿主机；不转发到外部 |
+| 数据 | agent 输出、命令结果、卡片与工作区元数据（路径、分支/worktree 名称）会发送到飞书；不向其他第三方转发。 |
 
 ### 已知风险
 
 1. **宿主访问**：默认配置（Claude `auto`）下高风险操作会先等审批，但批准后的操作仍以运行 lark-remote 的用户相同权限执行，可读、改、删该用户可访问的任何文件。`bypassPermissions` 连这一步确认也去掉——审批是人工闸门，不是沙箱。
 2. **无沙箱**：代理与宿主系统之间没有沙箱或权限边界。审批提示决定的是命令**是否执行**，而不是执行后能触及什么。
 3. **凭据存储**：飞书应用凭据以明文存储在 `config.yaml` 中。请用适当的文件系统权限保护此文件。
+4. **飞书数据暴露**：agent 打印的任何内容——文件内容、命令输出、diff、本地路径、分支/worktree 名称——都会发送到你的飞书私聊。请只在可信账号的私聊中使用，不要拉群。

@@ -93,13 +93,13 @@ describe('formatStatusGitLines', () => {
     ]);
   });
 
-  it('caps the worktree list and appends +N more', () => {
+  it('caps the worktree list and appends the remaining count', () => {
     const worktrees = Array.from({ length: 7 }, (_, i) =>
       worktree({ path: `/repo/wt-${i}`, branch: `feat/${i}`, current: i === 0 }),
     );
     const state: GitState = { snapshot: snapshot(), worktrees };
     const lines = formatStatusGitLines(state, 5);
-    expect(lines.some((line) => line.includes('+2 more'))).toBe(true);
+    expect(lines.some((line) => line.includes('另有 2 个'))).toBe(true);
     expect(lines.some((line) => line.includes('feat/4'))).toBe(true);
     expect(lines.some((line) => line.includes('feat/5'))).toBe(false);
   });

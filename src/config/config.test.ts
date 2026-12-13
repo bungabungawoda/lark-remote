@@ -34,7 +34,7 @@ function writeConfig(yaml: string) {
 
 const VALID_CONFIG = `feishu:
   appId: cli_test123
-  appSecret: secret_test123
+  appSecret: test-secret
 
 claude:
   model: claude-opus-4-8
@@ -46,7 +46,7 @@ describe('loadConfig', () => {
     const p = writeConfig(VALID_CONFIG);
     const config = loadConfig(p);
     expect(config.feishu.appId).toBe('cli_test123');
-    expect(config.feishu.appSecret).toBe('secret_test123');
+    expect(config.feishu.appSecret).toBe('test-secret');
 
     expect(config.claude.model).toBe('claude-opus-4-8');
     expect(config.claude.stopGraceMs).toBe(5000);
@@ -55,7 +55,7 @@ describe('loadConfig', () => {
   it('fills defaults for optional fields', () => {
     const minimal = `feishu:
   appId: cli_test123
-  appSecret: secret_test123
+  appSecret: test-secret
 `;
     const p = writeConfig(minimal);
     const config = loadConfig(p);
@@ -83,7 +83,7 @@ describe('loadConfig', () => {
 
   it('accepts a DSH credentials file override', () => {
     const config = AppConfigSchema.parse({
-      feishu: { appId: 'cli_test123', appSecret: 'secret_test123' },
+      feishu: { appId: 'cli_test123', appSecret: 'test-secret' },
       agents: { dsh: { credentialsFile: '/tmp/dsh/.credentials.yaml' } },
     });
     expect(config.agents?.dsh?.credentialsFile).toBe('/tmp/dsh/.credentials.yaml');
@@ -110,7 +110,7 @@ describe('loadConfig', () => {
     ]) {
       const p = writeConfig(`feishu:
   appId: cli_test123
-  appSecret: secret_test123
+  appSecret: test-secret
 claude:
   permissionMode: ${mode}
 `);
@@ -122,7 +122,7 @@ claude:
   it('claude custom approvalTimeoutMs and idleTtlMinutes are honored', () => {
     const p = writeConfig(`feishu:
   appId: cli_test123
-  appSecret: secret_test123
+  appSecret: test-secret
 claude:
   approvalTimeoutMs: 120000
   idleTtlMinutes: 0
@@ -185,7 +185,7 @@ claude:
     // 名单加新 agent 时这里自动跟随，不再依赖手抄字面量的同步。
     for (const kind of AGENT_KINDS) {
       const config = AppConfigSchema.parse({
-        feishu: { appId: 'cli_test123', appSecret: 'secret_test123' },
+        feishu: { appId: 'cli_test123', appSecret: 'test-secret' },
         defaultAgent: kind,
       });
       expect(config.defaultAgent).toBe(kind);
@@ -328,7 +328,7 @@ describe('setConfigValue', () => {
       `# 全局注释：不能被保存动作吃掉
 feishu:
   appId: cli_test123
-  appSecret: secret_test123
+  appSecret: test-secret
 
 # schema 不认识的手工键，留给新版本用
 futureTuning:
@@ -355,7 +355,7 @@ claude:
   it('把旧 agentChoices 迁移进 agents 槽位，并在写盘时删除该键', () => {
     const p = writeConfig(`feishu:
   appId: cli_test123
-  appSecret: secret_test123
+  appSecret: test-secret
 
 defaultAgent: codex
 
@@ -377,7 +377,7 @@ agentChoices:
   it('清空 agents 字段后重启不会被旧 agentChoices 复活', () => {
     const p = writeConfig(`feishu:
   appId: cli_test123
-  appSecret: secret_test123
+  appSecret: test-secret
 
 defaultAgent: codebuddy
 

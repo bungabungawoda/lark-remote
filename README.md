@@ -12,6 +12,8 @@ Designed for a single-user, peer-to-peer private chat. The agent's system prompt
 
 ![Streaming card demo](docs/images/demo.gif)
 
+> Demo from an earlier version; the bot UI is currently Chinese-only, and the agent list now also includes DSH / CodeBuddy / Qoder.
+
 > **New here? Start with [docs/en/getting-started.md](docs/en/getting-started.md).**
 
 ## Prerequisites
@@ -137,6 +139,7 @@ Full docs under [`docs/`](docs/):
 - Getting started: [`docs/en/getting-started.md`](docs/en/getting-started.md)
 - Usage guide (install, commands, workflows): [`docs/en/usage.md`](docs/en/usage.md)
 - Overall design, JSONL events, known pitfalls: [`docs/en/architecture/design.md`](docs/en/architecture/design.md)
+- Git awareness (`/status` + Run card): [`docs/en/architecture/git-awareness.md`](docs/en/architecture/git-awareness.md)
 - Single-card streaming architecture and Feishu acceptance: [`docs/en/architecture/streaming-card.md`](docs/en/architecture/streaming-card.md)
 - Template for adding a new agent: [`docs/en/guides/add-new-agent.md`](docs/en/guides/add-new-agent.md)
 - Codex config card guide: [`docs/en/guides/codex-config.md`](docs/en/guides/codex-config.md)

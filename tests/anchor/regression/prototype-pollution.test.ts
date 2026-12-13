@@ -17,7 +17,7 @@ afterEach(() => {
 
 const VALID_CONFIG = `feishu:
   appId: cli_test123
-  appSecret: secret_test123
+  appSecret: test-secret
 
 claude:
   model: claude-opus-4-8

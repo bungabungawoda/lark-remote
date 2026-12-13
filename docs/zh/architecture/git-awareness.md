@@ -1,6 +1,8 @@
+[English](../../en/architecture/git-awareness.md) | 简体中文
+
 # Git 感知：状态栏、worktree 观测与边界
 
-> 状态：P1/P2 已实现（2026-12-11）。English translation pending。首期范围与关键边界见下文。
+> 状态：P1/P2 已实现（2026-12-11）。首期范围与关键边界见下文。
 
 ## 1. 读者与目标
 
@@ -159,13 +161,13 @@ git -C <workspace> worktree list --porcelain
 
 ```text
 - git: 🌿 lark-remote@main · wt:feat-x · ±3 · ↑2↓1
-- worktree: /path/to/feat-x (linked)
+- worktree: /path/to/feat-x（关联）
 - worktrees: main (/path), feat-x (/path)
 ```
 
 - 非 Git 目录：`- git: 非 git 目录`。
 - 读取超时：`- git: 读取超时`。
-- Worktree 列表最多显示 5 条，超出显示 `+N more`。
+- Worktree 列表最多显示 5 条，超出显示「另有 N 个」。
 - `cmdStatus` 改为 async，等待 Snapshot；Inventory 读缓存。
 
 ### 7.2 Run 卡
@@ -189,7 +191,7 @@ Run 结束时的额外 notice（最多一行）：
 
 `RunState` 增加可选 `git?: GitStateView`；`RunCardSession` 增加 `setGitSnapshot()`，只更新卡片状态，不进入 agent 事件流。
 
-新 worktree notice 最多显示一条；多个新增时显示第一个并追加 `+N more`，完整清单进 `/status`。notice 下方单独一行放「切换到此 worktree」按钮，不并入底部 action row：手机窄屏下三个 auto 列会把按钮压成省略号。
+新 worktree notice 最多显示一条；多个新增时显示第一个并追加「另有 N 个」，完整清单进 `/status`。notice 下方单独一行放「切换到此 worktree」按钮，不并入底部 action row：手机窄屏下三个 auto 列会把按钮压成省略号。
 
 - 按钮 payload：`{ cmd: 'git.useWorktree', path: '<absolute path>' }`。
 - handler 先用当前 Repository 的 Inventory 校验 path 属于已发现的 worktree，再调用 `switchCwdAndNotify()`；不直接执行 `git` 命令。
@@ -270,13 +272,13 @@ git:
 
 1. Worktree Inventory 在 Run 结束刷新；`/status` 在缓存为空时补一次，之后读缓存。
 2. 没有 `/wt` 命令；Run 卡提供「切换」按钮，复用 `/cd` 语义，会清空当前 session。
-3. Run 卡与 `/status` 显示 `repo@branch`；`/status` 最多列 5 个 worktree，超出显示 `+N more`。
+3. Run 卡与 `/status` 显示 `repo@branch`；`/status` 最多列 5 个 worktree，超出显示「另有 N 个」。
 4. 首期不注入 prompt、不做 main 分支保护。
 5. agent 拥有 worktree 生命周期；bridge 只读观测，不创建、不删除、不自动切换。
 
 ## 14. 实现口径
 
-- 新 worktree notice 只显示第一条；多个新增时追加 `+N more`，避免卡片按钮过多。
+- 新 worktree notice 只显示第一条；多个新增时追加「另有 N 个」，避免卡片按钮过多。
 - 首次 Run 没有 Inventory 基线时，Run 开始会异步补一次基线；这是一次额外扫描，不阻塞 Run。
 - 「切换」按钮只在 Run 卡发现新 worktree 时出现，不是每张卡都有。
 - 当前 worktree 消失只提示，不自动切 cwd；避免 Run 结束后目录被静默换掉。

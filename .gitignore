@@ -15,6 +15,9 @@ config.yaml
 config.yml
 credentials*
 
+# adversarial TDD scratchpad (per global rule)
+.adversarial-tdd/
+
 # 临时截图 / 后台输出
 image.png
 nohup.out
@@ -69,6 +72,12 @@ playbook*.md
 docs/feishu-card-*/
 docs/images/*.original.gif
 scripts/*.sh
+
+# 架构重设计思想实验（未实施草案，不入库）
+docs/redesign-thought-experiment.md
+
+# 本机诊断/验收探针临时目录（可随时重建，不入库）
+.probe-tmp/
 
 # AI 会话记忆 / 计划草稿（含本机路径与环境探测结论，不入库）
 .workbuddy-ai/

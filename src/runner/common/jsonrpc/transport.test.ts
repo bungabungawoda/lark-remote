@@ -142,8 +142,8 @@ describe('JsonlRpcTransport safety and cleanup', () => {
         `const keys = ['OPENAI_API_KEY', 'DEEPSEEK_API_KEY', 'HTTP_PROXY', 'HTTPS_PROXY', 'SECRET_TEST_VAR'];\n` +
         `writeFileSync(${JSON.stringify(dumpFile)}, keys.map((k) => k + '=' + (process.env[k] ?? '')).join('\\n') + '\\n');\n`,
     );
-    process.env.OPENAI_API_KEY = 'sk-test-openai';
-    process.env.DEEPSEEK_API_KEY = 'sk-test-deepseek';
+    process.env.OPENAI_API_KEY = 'test-openai-key';
+    process.env.DEEPSEEK_API_KEY = 'test-deepseek-key';
     process.env.HTTP_PROXY = 'http://127.0.0.1:7890';
     process.env.HTTPS_PROXY = 'http://127.0.0.1:7890';
     process.env.SECRET_TEST_VAR = 'passes-through';
@@ -157,8 +157,8 @@ describe('JsonlRpcTransport safety and cleanup', () => {
     const lines = readFileSync(dumpFile, 'utf8').split('\n').filter(Boolean);
     const env = Object.fromEntries(lines.map((l) => l.split('=')));
     // provider 认证键（官方 + 自定义 env_key）与代理键必须全部到达子进程
-    expect(env.OPENAI_API_KEY).toBe('sk-test-openai');
-    expect(env.DEEPSEEK_API_KEY).toBe('sk-test-deepseek');
+    expect(env.OPENAI_API_KEY).toBe('test-openai-key');
+    expect(env.DEEPSEEK_API_KEY).toBe('test-deepseek-key');
     expect(env.HTTP_PROXY).toBe('http://127.0.0.1:7890');
     expect(env.HTTPS_PROXY).toBe('http://127.0.0.1:7890');
     // 普通 process.env 键同样全量透传
@@ -175,12 +175,12 @@ describe('JsonlRpcTransport safety and cleanup', () => {
       `import { writeFileSync } from 'node:fs';\n` +
         `writeFileSync(${JSON.stringify(dumpFile)}, 'OPENAI_API_KEY=' + (process.env.OPENAI_API_KEY ?? '') + '\\n' + 'PATH=' + (process.env.PATH ?? '') + '\\n');\n`,
     );
-    process.env.OPENAI_API_KEY = 'sk-process-env';
+    process.env.OPENAI_API_KEY = 'test-process-env';
 
     const transport = new JsonlRpcTransport({
       ...nodeLaunch(script),
       cwd: tmpDir,
-      env: { OPENAI_API_KEY: 'sk-caller-override' },
+      env: { OPENAI_API_KEY: 'test-caller-override' },
     });
 
     await new Promise<void>((resolve) => {
@@ -188,7 +188,7 @@ describe('JsonlRpcTransport safety and cleanup', () => {
     });
 
     const dump = readFileSync(dumpFile, 'utf8');
-    expect(dump.trim()).toContain('OPENAI_API_KEY=sk-caller-override');
+    expect(dump.trim()).toContain('OPENAI_API_KEY=test-caller-override');
     expect(dump.trim()).toContain('PATH=');
   });
 

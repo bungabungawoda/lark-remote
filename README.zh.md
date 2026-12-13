@@ -12,6 +12,8 @@
 
 ![流式卡片演示](docs/images/demo.gif)
 
+> 演示录制于较早版本；bot 界面目前为中文，agent 列表现已包含 DSH / CodeBuddy / Qoder。
+
 > **第一次接触本项目？先看 [docs/zh/getting-started.md](docs/zh/getting-started.md)。**
 
 ## 前置条件
@@ -141,6 +143,7 @@ FEISHU_LIVE_TEST=1 bun run test tests/feishu-live/feishu-reaction-emoji-live.tes
 - 入门指南：[`docs/zh/getting-started.md`](docs/zh/getting-started.md)
 - 使用指南（安装、命令、工作流示例）：[`docs/zh/usage.md`](docs/zh/usage.md)
 - 整体设计、JSONL 事件、已知坑点：[`docs/zh/architecture/design.md`](docs/zh/architecture/design.md)
+- Git 感知（`/status` + Run 卡）：[`docs/zh/architecture/git-awareness.md`](docs/zh/architecture/git-awareness.md)
 - 单卡流式架构与飞书验收：[`docs/zh/architecture/streaming-card.md`](docs/zh/architecture/streaming-card.md)
 - 新增 agent 接入模板：[`docs/zh/guides/add-new-agent.md`](docs/zh/guides/add-new-agent.md)
 - Codex 配置卡片指南：[`docs/zh/guides/codex-config.md`](docs/zh/guides/codex-config.md)

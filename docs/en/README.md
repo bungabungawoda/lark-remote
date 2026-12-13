@@ -18,6 +18,7 @@ Browse by topic:
 - [architecture/design.md](architecture/design.md) — Overall design, JSONL events, config semantics, §9 known pitfalls (the most important design document).
 - [architecture/streaming-card.md](architecture/streaming-card.md) — Single-card streaming architecture (RunCardSession / BashCardSession lifecycle, degradation, concurrency control).
 - [architecture/token-usage-scope.md](architecture/token-usage-scope.md) — Token usage semantics, per-reader responsibilities, and regression history.
+- [architecture/git-awareness.md](architecture/git-awareness.md) — Git awareness: `/status` and Run-card branch/worktree/Change Set observation, plus the agent-owned worktree boundary.
 - [cardkit-layout.md](cardkit-layout.md) — Feishu CardKit 2.0 card layout pitfall guide.
 
 ## Guides

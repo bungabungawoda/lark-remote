@@ -456,7 +456,7 @@ selected 的批次。题目可带 `detail` 正文（plan-review 提问用它承�
 用 legacy blocking 版，不走这条路径）。
 
 `session/follow` 的重连快照按**消息**截取（host 的 paginate 只数 user/assistant
-message，工具事件随消息组搭车；经 deepseek-harness 源码验证）：断连
+message，工具事件随消息组搭车；经 DSH Host 源码验证）：断连
 期间积压超过快照预算（200 条消息）时快照首条会越过 `lastSeq`，缺口经
 `session/page` 的 `throughSeq` 游标向前翻页回填（`replaySnapshotGap`，best-effort，
 页数上限 20×200 条）。事件落盘顺序为 `agent/inbox/spliced`（提交）→

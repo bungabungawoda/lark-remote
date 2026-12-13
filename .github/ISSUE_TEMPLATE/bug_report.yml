@@ -17,6 +17,9 @@ body:
         - opencode
         - pi
         - kimi
+        - dsh
+        - codebuddy
+        - qoder
     validations:
       required: true
   - type: textarea

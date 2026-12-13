@@ -92,13 +92,13 @@ export function formatStatusGitLines(state: GitState, maxWorktrees: number): str
   }
   const lines = [`- git: 🌿 ${formatGitLine(state.snapshot)}`];
   if (state.snapshot.linkedWorktree) {
-    lines.push(`- worktree: \`${state.snapshot.repoRoot}\` (linked)`);
+    lines.push(`- worktree: \`${state.snapshot.repoRoot}\`（关联）`);
   }
   if (state.worktrees.length > 1) {
     const shown = state.worktrees.slice(0, maxWorktrees);
     const text = shown.map((worktree) => `${worktreeName(worktree)} (${worktree.path})`).join(', ');
     const more = state.worktrees.length - shown.length;
-    lines.push(`- worktrees: ${text}${more > 0 ? ` +${more} more` : ''}`);
+    lines.push(`- worktrees: ${text}${more > 0 ? ` 另有 ${more} 个` : ''}`);
   }
   return lines;
 }
@@ -127,7 +127,7 @@ export function toGitStateView(end: GitRunEnd, startSnapshot?: GitSnapshot): Git
       worktrees: end.state.worktrees,
       notice:
         `🧵 新 worktree: ${worktreeName(firstNew)} · ${firstNew.path}` +
-        (more > 0 ? ` +${more} more` : ''),
+        (more > 0 ? ` 另有 ${more} 个` : ''),
       switchTo: { path: firstNew.path, name: worktreeName(firstNew) },
     };
   }

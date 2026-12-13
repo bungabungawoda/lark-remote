@@ -2077,7 +2077,7 @@
 /**
  * CodeBuddy 目录探针（一次性 `codebuddy --acp` 会话）。目录 = f(登录态, 区域)，
  * 只随 session/new 下发；缓存按 env + settings.json 指纹分区。区域优先宿主
- * V3/env，其次 WorkBuddy 缓存，最后双探针。模型可用性归 model-state，本文件
+ * V3/env，其次桌面端缓存，最后双探针。模型可用性归 model-state，本文件
  * 只提供展示名/费率。见 design.md §9.27/§9.29。
  */
 ```
@@ -2096,7 +2096,7 @@
 
 ```text
 /**
-   * WorkBuddy V3 产品配置缓存目录（宿主区域声明的本地副本）。生产入口传入
+   * 桌面端 V3 产品配置缓存目录（宿主区域声明的本地副本）。生产入口传入
    * `defaultCodebuddyProductConfigCacheDir()`；不传 = 不看缓存（双探针语义）。
    */
 ```
