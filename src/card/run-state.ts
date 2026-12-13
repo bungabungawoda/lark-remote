@@ -20,6 +20,7 @@ import type {
 import { keepTail, frontOmissionMarker, FRONT_OMISSION_MARKER_RE } from '../common/truncate.js';
 import { asRecord } from '../common/tool-summary.js';
 import type { UsageSnapshot } from '../session-contract.js';
+import type { GitStateView } from '../git/index.js';
 
 const MAX_REASONING_CHARS = 4_000;
 const MAX_TEXT_CHARS = 12_000;
@@ -211,6 +212,8 @@ export interface RunState extends UsageSnapshot {
   goal?: GoalView;
   /** goal 是否被成功观测过。 */
   goalKnown?: boolean;
+  /** 当前 Workspace 的 Git 观测（只读展示，不参与业务判断）。 */
+  git?: GitStateView;
 }
 
 /** 终态卡片的一次性元信息；用量部分与 `RunState` 同源（`UsageSnapshot`）。 */

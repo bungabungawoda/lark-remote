@@ -827,7 +827,7 @@ describe('DshClient config-plane unary methods', () => {
     });
   });
 
-  it('listModels uses session/modelCatalog and returns groups', async () => {
+  it('listModels uses models/catalog on DSH 0.3 and returns groups', async () => {
     let method = '';
     const catalog = {
       groups: [
@@ -848,7 +848,36 @@ describe('DshClient config-plane unary methods', () => {
       fetchImpl,
     });
     const value = await client.listModels();
-    expect(method).toBe('session/modelCatalog');
+    expect(method).toBe('models/catalog');
+    expect(value.groups[0].models[0].id).toBe('deepseek-v4-flash');
+  });
+
+  it('listModels falls back to session/modelCatalog on DSH 0.2.x', async () => {
+    const methods: string[] = [];
+    const catalog = {
+      groups: [
+        {
+          id: 'deepseek-official',
+          name: 'DeepSeek Official',
+          models: [{ id: 'deepseek-v4-flash', name: 'Flash' }],
+        },
+      ],
+      failures: [],
+    };
+    const fetchImpl = (async (input: RequestInfo | URL) => {
+      const method = String(input).split('/api/')[1] ?? '';
+      methods.push(method);
+      if (method === 'models/catalog') {
+        return jsonRpcError('gateway/method-unavailable', 'method "models/catalog" is unavailable');
+      }
+      return jsonResponse(catalog);
+    }) as typeof fetch;
+    const client = new DshClient('http://127.0.0.1:3080', {
+      credentialsFile: NO_CREDENTIALS_FILE,
+      fetchImpl,
+    });
+    const value = await client.listModels();
+    expect(methods).toEqual(['models/catalog', 'session/modelCatalog']);
     expect(value.groups[0].models[0].id).toBe('deepseek-v4-flash');
   });
 

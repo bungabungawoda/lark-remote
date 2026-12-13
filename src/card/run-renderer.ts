@@ -29,6 +29,7 @@ import { isContentFilterFailure } from '../common/turn-failure.js';
 import { formatClock, formatElapsed, formatTimestamp } from './time.js';
 import { formatTokenK, formatUsageStats } from './usage-format.js';
 import { mkNonce, renderApprovalArea, renderApprovalAreaCompact } from './approval-render.js';
+import { formatRunCardGitLine } from '../git/index.js';
 
 const REASONING_BYTES = 4_500;
 const TEXT_BYTES = 10_000;
@@ -566,7 +567,11 @@ function buildFallbackElements(
     Math.max(0, allToolBlocks.length - tier.toolKeep) +
     omittedPlanOrFileChange;
 
-  const elements: object[] = [statusRow(state), ...omittedStepsHint(totalOmitted)];
+  const elements: object[] = [
+    statusRow(state),
+    ...gitRow(state),
+    ...omittedStepsHint(totalOmitted),
+  ];
 
   // notices 作为普通消息按时间插入内容流（与正常路径同语义）；降级只裁剪
   // 内容块，不裁剪运行期通知。
@@ -664,6 +669,37 @@ function statusRow(state: RunState): object {
   return markdownDiv(statusLine(state), 'notation');
 }
 
+/** Git 行 + Run 结束 notice；非 Git / 读取失败时省略 Git 行（notice 例外）。 */
+function gitRow(state: RunState): object[] {
+  const elements: object[] = [];
+  if (state.git?.snapshot) {
+    elements.push(markdownDiv(`🌿 ${formatRunCardGitLine(state.git.snapshot)}`, 'notation'));
+  }
+  if (state.git?.notice) {
+    elements.push(markdownDiv(`_${state.git.notice}_`, 'notation'));
+  }
+  // 切换按钮跟着新 worktree notice 走，不挤进底部操作行：手机窄屏下
+  // 3 个 auto 列会把按钮压成「Co…」「…」。
+  if (state.git?.switchTo) {
+    elements.push({
+      tag: 'column_set',
+      columns: [
+        {
+          tag: 'column',
+          width: 'auto',
+          elements: [
+            cardButton('🧵 切换到此 worktree', {
+              cmd: 'git.useWorktree',
+              path: state.git.switchTo.path,
+            }),
+          ],
+        },
+      ],
+    });
+  }
+  return elements;
+}
+
 /**
  * Minimal skeleton card — the final safety net when even the extreme fallback exceeds the 28KB budget
  * (pathological high-…
@@ -672,6 +708,7 @@ function buildSkeletonElements(state: RunState, options: RunCardRenderOptions): 
   const elements: object[] = [];
 
   elements.push(statusRow(state));
+  elements.push(...gitRow(state));
   elements.push(
     markdownDiv('_⚠️ 输出过大且含大量转义字符，已省略全部内容以避免超限；完整内容请查日志_'),
   );
@@ -766,6 +803,7 @@ function renderTimelineRunCard(state: RunState, options: RunCardRenderOptions): 
   const prepared = prepareGroupContent(groups);
   const elements: object[] = [
     statusRow(state),
+    ...gitRow(state),
     ...buildChronologicalContent(state, prepared, groups, state.omittedBlocks ?? 0),
     ...buildSummaryContent(state, { includeNotices: false }),
     ...actionRow(state, options),
@@ -806,6 +844,7 @@ function renderTimelineRunCard(state: RunState, options: RunCardRenderOptions): 
     body: {
       elements: [
         statusRow(state),
+        ...gitRow(state),
         markdownDiv('_⚠️ 输出过大_'),
         ...approvalAreaCompact(state),
         ...actionRow(state, options),
@@ -819,6 +858,7 @@ function renderTimelineRunCard(state: RunState, options: RunCardRenderOptions): 
   const firstApproval = state.approvals?.find((approval) => !approval.expired);
   return assembleRunCard(state, options, [
     statusRow(state),
+    ...gitRow(state),
     markdownDiv('_⚠️ 输入过大，已显示最小操作卡_'),
     markdownDiv('✋ **等待审批**（完整内容请查终端 / Web UI）'),
     ...(firstApproval
@@ -856,7 +896,7 @@ function buildFinalAnswerPriorityCard(
   const ts = formatTimestamp(finalAnswer.timestamp);
   const answerElements = renderTextBlock(safeAnswer, ts);
   const baseOmitted = state.omittedBlocks ?? 0;
-  const fixedStart = [statusRow(state)];
+  const fixedStart = [statusRow(state), ...gitRow(state)];
   const summary = buildSummaryContent(state, { includeNotices: false });
   const controls = [...actionRow(state, options), ...approvalArea(state)];
 

@@ -55,9 +55,9 @@ export interface DshSessionSummary {
   running: boolean;
   blank: boolean;
   cwd?: string;
-  /** `'subagent'` for a session derived by delegation; absent for top-level sessions. */
+  /** `'subagent'` / `'side'` for child conversations; `'rewind'` stays a normal top-level session. */
   origin?: string;
-  /** Parent session of a subagent (absent on top-level sessions). */
+  /** Parent session of a child conversation (absent on top-level sessions). */
   parentSessionId?: string;
   /** Legacy top-level preset (pre-0.2 DSH). */
   agentPreset?: string;
@@ -97,7 +97,7 @@ export interface DshSessionPageValue {
   hasMore: boolean;
 }
 
-/** One model entry inside a provider group (session/modelCatalog / session/selectModel groups[].models[]). */
+/** One model entry inside a provider group (models/catalog / session/selectModel groups[].models[]). */
 interface DshCatalogModel {
   id: string;
   name: string;
@@ -105,14 +105,14 @@ interface DshCatalogModel {
   reasoning?: { efforts: Array<{ id: string; name: string }>; defaultEffort?: string };
 }
 
-/** One provider group of the model catalog (session/modelCatalog groups[]). */
+/** One provider group of the model catalog (models/catalog groups[]). */
 interface DshModelGroup {
   id: string;
   name: string;
   models: DshCatalogModel[];
 }
 
-/** session/modelCatalog → value. */
+/** `models/catalog` → value（DSH 0.2.x 为 `session/modelCatalog`）。 */
 export interface DshModelCatalogValue {
   default?: DshModelSelection;
   routableProviders?: string[];
@@ -130,7 +130,8 @@ export interface DshModelSelection {
 /** One preset row of agentPresets/list. */
 interface DshPresetEntry {
   id: string;
-  trust: 'system' | 'user';
+  /** Present on DSH 0.2.x; removed from the 0.3 roster. */
+  trust?: 'system' | 'user';
   isDefault: boolean;
   name?: string;
   description?: string;

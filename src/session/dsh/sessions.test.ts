@@ -151,6 +151,40 @@ describe('DshSessionReader', () => {
     expect(reader.getNewestSession(CWD)?.sessionId).toBe(SID_A);
   });
 
+  it('listSessions 排除 0.3 的 side conversation（origin=side）', () => {
+    const server = new FakeDshServer();
+    let pageCalls = 0;
+    server.register('session/list', () => ({
+      ok: true,
+      value: {
+        items: [
+          { sessionId: SID_A, updatedAt: 1000, running: false, blank: false, cwd: CWD },
+          {
+            sessionId: SID_B,
+            updatedAt: 9000,
+            running: false,
+            blank: false,
+            cwd: CWD,
+            origin: 'side',
+            parentSessionId: SID_A,
+          },
+        ],
+      },
+    }));
+    server.register('session/page', () => {
+      pageCalls += 1;
+      return { ok: true, value: { records: [], hasMore: false } };
+    });
+
+    const reader = makeReader(server);
+    expect(reader.listSessions(CWD).sessions.map((s) => s.sessionId)).toEqual([SID_A]);
+    expect(reader.getNewestSession(CWD)?.sessionId).toBe(SID_A);
+    // 按 id 解析同样不能把 side conversation 当普通会话读。
+    expect(reader.readSessionContent(SID_B, CWD)).toEqual({ events: [] });
+    expect(pageCalls).toBe(0);
+    expect(reader.isSessionActive(SID_B, CWD)).toBe(false);
+  });
+
   it('subagent 会话 fail-closed：不读历史、不报活动（即便 running）', () => {
     const server = new FakeDshServer();
     let pageCalls = 0;

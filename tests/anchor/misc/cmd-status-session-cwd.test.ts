@@ -47,19 +47,19 @@ describe('cmdStatus sessionCwd display', () => {
     }).router;
   });
 
-  it('anchor_cmdStatus_shows_sessionCwd_when_different', () => {
+  it('anchor_cmdStatus_shows_sessionCwd_when_different', async () => {
     store.setCwd('u1', '/main');
     store.setSessionIdAndSessionCwd('u1', 'claude', 's1', '/worktree');
-    const result = router.cmdStatus({ userId: 'u1' });
+    const result = await router.cmdStatus({ userId: 'u1' });
     expect(result.markdown).toContain('/main');
     expect(result.markdown).toContain('/worktree');
     expect(result.markdown).toContain('会话目录');
   });
 
-  it('anchor_cmdStatus_single_line_when_same', () => {
+  it('anchor_cmdStatus_single_line_when_same', async () => {
     store.setCwd('u1', '/main');
     store.setSessionIdAndSessionCwd('u1', 'claude', 's1', '/main');
-    const result = router.cmdStatus({ userId: 'u1' });
+    const result = await router.cmdStatus({ userId: 'u1' });
     expect(result.markdown).not.toContain('会话目录');
     expect(result.markdown).toContain('/main');
   });

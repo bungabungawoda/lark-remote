@@ -89,6 +89,11 @@ function isDshAuthError(error: unknown): error is DshError {
   );
 }
 
+/** Whether a Remote call named an endpoint this Host does not mount. */
+function isDshMissingMethod(error: unknown): boolean {
+  return error instanceof DshError && error.code === 'gateway/method-unavailable';
+}
+
 interface UnaryContext {
   signal: AbortSignal | undefined;
   timeoutSignal: AbortSignal | undefined;
@@ -849,12 +854,24 @@ export class DshClient {
     return value.selected;
   }
 
-  /** Read the model catalog (session/modelCatalog). */
+  /**
+   * Read the model catalog. DSH 0.3 moved it from `session/modelCatalog` to the
+   * Host-level `models/catalog`; keep the old endpoint as a fallback so both
+   * 0.2.x and 0.3.x hosts work.
+   */
   async listModels(opts?: {
     signal?: AbortSignal;
     timeoutMs?: number;
   }): Promise<DshModelCatalogValue> {
-    return (await this.unary('session/modelCatalog', {}, opts)) as DshModelCatalogValue;
+    try {
+      return (await this.unary('models/catalog', {}, opts)) as DshModelCatalogValue;
+    } catch (err) {
+      if (!isDshMissingMethod(err)) throw err;
+      getLogger().debug(
+        '[dsh] models/catalog unavailable; falling back to session/modelCatalog (DSH 0.2.x)',
+      );
+      return (await this.unary('session/modelCatalog', {}, opts)) as DshModelCatalogValue;
+    }
   }
 
   /**

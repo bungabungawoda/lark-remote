@@ -39,6 +39,7 @@ import { pageInfo } from '../paging.js';
 import type { CommandRouter } from '../index.js';
 import { ACTIVE_PAGE_SIZE, applyNewSession } from './shared.js';
 import { deliverFileToFeishu } from './shared.js';
+import { formatStatusGitLines } from '../../git/index.js';
 
 export function cmdHelp(_host: CommandRouter): CommandResult {
   // 按钮组（可直接点击触发；按钮 label 只保留子命令，不含参数）
@@ -190,7 +191,7 @@ export function cmdHelp(_host: CommandRouter): CommandResult {
   };
 }
 
-export function cmdStatus(host: CommandRouter, ctx: CommandContext): CommandResult {
+export async function cmdStatus(host: CommandRouter, ctx: CommandContext): Promise<CommandResult> {
   const entry = host.sessionStore.get(ctx.userId);
   const cwd = entry?.cwd ?? '(未设置)';
   const sessionId = entry?.sessions.get(host.config.defaultAgent) ?? '(无)';
@@ -238,19 +239,34 @@ export function cmdStatus(host: CommandRouter, ctx: CommandContext): CommandResu
   }
 
   const sessionCwd = host.sessionStore.getSessionCwd(ctx.userId, host.config.defaultAgent);
-  const sessionCwdLine =
-    sessionCwd && sessionCwd !== cwd ? `- 会话目录: \`${sessionCwd}\`（会话实际目录）\n` : '';
+  const lines = ['**当前状态：**', `- cwd: \`${cwd}\``];
+  if (cwd !== '(未设置)') {
+    lines.push(...(await gitStatusLines(host, cwd)));
+  }
+  lines.push(`- session_id: \`${sessionId}\``);
+  if (sessionCwd && sessionCwd !== cwd) {
+    lines.push(`- 会话目录: \`${sessionCwd}\`（会话实际目录）`);
+  }
+  lines.push(...agentLines.map((l) => `- ${l}`));
+  lines.push(
+    `- 进程: ${running ? '运行中' : '空闲'}`,
+    `- 进程号: ${pid}`,
+    `- 配置目录: ${configDir}`,
+    `- 日志文件: ${logFile}`,
+  );
+  return { markdown: lines.join('\n') };
+}
 
-  return {
-    markdown: `**当前状态：**
-- cwd: \`${cwd}\`
-- session_id: \`${sessionId}\`
-${sessionCwdLine}${agentLines.map((l) => `- ${l}`).join('\n')}
-- 进程: ${running ? '运行中' : '空闲'}
-- 进程号: ${pid}
-- 配置目录: ${configDir}
-- 日志文件: ${logFile}`,
-  };
+async function gitStatusLines(host: CommandRouter, cwd: string): Promise<string[]> {
+  const observer = host.bridge.git;
+  if (!observer?.enabled) return [];
+  try {
+    const state = await observer.state(cwd);
+    return formatStatusGitLines(state, host.config.git?.maxWorktreesInStatus ?? 5);
+  } catch (err) {
+    getLogger().debug('[router] git status failed:', err);
+    return [];
+  }
 }
 
 export function cmdPs(host: CommandRouter, ctx: CommandContext): CommandResult {
@@ -627,6 +643,8 @@ export function switchCwdAndNotify(
   canonical: string,
   _ctx: CommandContext,
 ): CommandResult {
+  // cwd 切换后旧目录的 Snapshot 不再代表当前 Workspace；下一次 /status 重新观测。
+  host.bridge.git?.invalidate(canonical);
   host.sessionStore.setCwd(userId, canonical);
   // Auto-resume newest session if exists (读取失败不阻断切换，给可见提示)
   let newestSession: AgentSession | null;

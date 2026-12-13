@@ -1983,9 +1983,19 @@ describe('Bridge.forwardToClaude run lifecycle', () => {
     ).toBe(1);
 
     // 3. activeRuns.delete emitted — THIS IS THE BUG WE'RE GUARDING AGAINST
+    // 按本轮 runId 过滤：前一用例的异步收尾可能在本用例清空日志后才落地，
+    // 不能把别的 run 的 delete 记到这一轮头上（慢速 CI 上必现）。
+    const setLog = callsAt(
+      'info',
+      (m) => typeof m === 'string' && m.includes('[lark-remote] activeRuns.set'),
+    ).at(-1);
+    const runId = /runId=([\w-]+)/u.exec(String(setLog?.[0]))?.[1];
     const deleteLogs = callsAt(
       'info',
-      (m) => typeof m === 'string' && m.includes('[lark-remote] activeRuns.delete'),
+      (m) =>
+        typeof m === 'string' &&
+        m.includes('[lark-remote] activeRuns.delete') &&
+        (!runId || m.includes(runId)),
     );
     expect(deleteLogs.length).toBe(1);
 

@@ -10,6 +10,7 @@ import {
   type RunState,
 } from './run-state.js';
 import { renderRunCard, type RunCardRenderOptions } from './run-renderer.js';
+import type { GitStateView } from '../git/index.js';
 
 export type { CardChannel as RunCardChannel };
 
@@ -70,6 +71,12 @@ export class RunCardSession extends CardSession<RunState, RunCardRenderOptions> 
       return;
     }
     this.scheduleFlush();
+  }
+
+  /** Git 观测到达（Run 开始或结束）：只更新卡片状态，不进入 agent 事件流。 */
+  async setGitState(git: GitStateView): Promise<void> {
+    this.state = { ...this.state, git };
+    await this.updateCard();
   }
 
   async finish(terminal: RunFinalTerminal, meta: FinishMeta = {}): Promise<void> {

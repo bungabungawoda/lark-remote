@@ -32,6 +32,7 @@ const DSH_ARGS_KEY: Record<string, string | null | true> = {
   'session/updateQueue': 'request',
   'job/list': 'request',
   'job/kill': 'request',
+  'models/catalog': null,
   'session/modelCatalog': null,
   'agentPresets/list': null,
   'permissionPresets/catalog': null,

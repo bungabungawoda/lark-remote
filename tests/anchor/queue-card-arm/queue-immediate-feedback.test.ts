@@ -22,6 +22,7 @@ import {
 } from '../../lib/bridge-stubs.js';
 import { mockLogger } from '../../lib/logger-mock.js';
 import { createRouterFixture } from '../../lib/router-fixture.js';
+import { rmRf } from '../../lib/tmp-cleanup.js';
 
 vi.mock('../../../src/logger/index.js', async () =>
   (await import('../../lib/logger-mock.js')).loggerModuleMock(),
@@ -56,7 +57,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
-  fs.rmSync(tmpDir, { recursive: true, force: true });
+  rmRf(tmpDir);
 });
 
 describe('queue.immediate final feedback must say the target STARTED when it began during the interrupt window', () => {

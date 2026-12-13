@@ -214,7 +214,7 @@ const DshConfigSchema = z.object({
   provider: z.string().optional(),
   /** 模型 ID。留空 = 跟随服务端默认。 */
   model: z.string().optional(),
-  /** 档位跟随 session/modelCatalog；留空跟随服务端默认。 */
+  /** 档位跟随 models/catalog；留空跟随服务端默认。 */
   reasoningEffort: z.string().optional(),
 });
 
@@ -352,6 +352,20 @@ const InboundMediaConfigSchema = z.object({
   maxFileSizeMb: z.number().int().min(1).default(DEFAULT_INBOUND_MEDIA_MAX_SIZE_MB),
 });
 
+/** Git 只读观测配置；不写也能用默认值。 */
+const GitConfigSchema = z.object({
+  enabled: z.boolean().default(true),
+  statusTimeoutMs: z.number().int().min(100).default(800),
+  inventoryTimeoutMs: z.number().int().min(100).default(1000),
+  snapshotTtlMs: z.number().int().min(0).default(5000),
+  inventoryTtlMs: z.number().int().min(0).default(30000),
+  /** Run 结束刷新 Snapshot + Inventory 的总预算。 */
+  runEndBudgetMs: z.number().int().min(100).default(1000),
+  maxWorktreesInStatus: z.number().int().min(1).default(5),
+});
+
+export type GitConfig = z.infer<typeof GitConfigSchema>;
+
 export const AppConfigSchema = z.object({
   feishu: FeishuConfigSchema,
   /** Claude config (top-level; other agents live under `agents`). */
@@ -362,6 +376,8 @@ export const AppConfigSchema = z.object({
   logging: LoggingConfigSchema.default(LoggingConfigSchema.parse({})),
   /** 入站媒体（图片/文件）落盘配置。 */
   inboundMedia: InboundMediaConfigSchema.default(InboundMediaConfigSchema.parse({})),
+  /** Git 只读观测（状态栏 / worktree 发现）。 */
+  git: GitConfigSchema.default(GitConfigSchema.parse({})),
   /** Default agent for new runs. */
   defaultAgent: z.enum(AGENT_KINDS).default('claude'),
   /** Check for updates on lark-remote startup (default: false). */
@@ -387,6 +403,15 @@ idle:
 
 logging:
   level: info
+
+git:
+  enabled: true
+  statusTimeoutMs: 800
+  inventoryTimeoutMs: 1000
+  snapshotTtlMs: 5000
+  inventoryTtlMs: 30000
+  runEndBudgetMs: 1000
+  maxWorktreesInStatus: 5
 
 defaultAgent: claude
 `;

@@ -28,6 +28,7 @@ import {
 import * as sessionActions from './actions/session-actions.js';
 import * as queueActions from './actions/queue-actions.js';
 import * as lsActions from './actions/ls-actions.js';
+import * as gitActions from './actions/git-actions.js';
 import * as orderActions from './actions/order-actions.js';
 import * as configActions from './actions/config-actions.js';
 import {
@@ -336,6 +337,7 @@ const CARD_ACTION_SPECS = new Map<string, CardActionHandler>([
   ['ls.switch', (host, value, ctx) => lsActions.handleLsSwitch(host, value, ctx)],
   ['ls.page', (host, value, ctx) => lsActions.handleLsPage(host, value, ctx)],
   ['ls.filter', (host, value, ctx) => lsActions.handleLsFilter(host, value, ctx)],
+  ['git.useWorktree', (host, value, ctx) => gitActions.handleGitUseWorktree(host, value, ctx)],
   ['ws.page', (host, value, ctx) => orderActions.handleWsPage(host, value, ctx)],
   ['ws.filter', (host, value, ctx) => orderActions.handleWsFilter(host, value, ctx)],
   ['ws.use', (host, value, ctx) => orderActions.handleWsUse(host, value, ctx)],
@@ -815,7 +817,7 @@ export class CommandRouter {
     return commandActions.cmdHelp(this);
   }
 
-  cmdStatus(ctx: CommandContext): CommandResult {
+  cmdStatus(ctx: CommandContext): Promise<CommandResult> {
     return commandActions.cmdStatus(this, ctx);
   }
 

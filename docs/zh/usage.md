@@ -154,7 +154,7 @@ Qoder 走 ACP 模式接入（`qodercn --acp`，stdio 上的 JSON-RPC 长连接�
 
 ### DSH agent（DeepSeek Harness，HTTP+WS 直连）
 
-DSH 与其他 7 个 agent 不同：agent runner 不持有本地子进程，而是连到**全机共享**的 DSH Web Host（默认 `http://127.0.0.1:3080`，HTTP+WebSocket）。DSH 未运行时，lark-remote 会在后台 detached 拉起 `dsh web`，lark-remote 退出不会停止它；已在运行则直接复用。DSH 0.2.x 的 `/api/*` 和 `/api/remote.mux` 要求认证。lark-remote 读取 DSH 的持久凭据文件（`$DSH_HOME/.credentials.yaml`，未设置 `DSH_HOME` 时为 `~/.dsh/.credentials.yaml`），用其中 `client-connection/browser-session` 的签名密钥现签一个短时效 v1 cookie；这个 cookie 在 `dsh web` 重启后仍然有效，所以不需要每次手动更新 token。
+DSH 与其他 7 个 agent 不同：agent runner 不持有本地子进程，而是连到**全机共享**的 DSH Web Host（默认 `http://127.0.0.1:3080`，HTTP+WebSocket）。DSH 未运行时，lark-remote 会在后台 detached 拉起 `dsh web`，lark-remote 退出不会停止它；已在运行则直接复用。DSH 0.2.x / 0.3.x 的 `/api/*` 和 `/api/remote.mux` 要求认证。lark-remote 读取 DSH 的持久凭据文件（`$DSH_HOME/.credentials.yaml`，未设置 `DSH_HOME` 时为 `~/.dsh/.credentials.yaml`），用其中 `client-connection/browser-session` 的签名密钥现签一个短时效 v1 cookie；这个 cookie 在 `dsh web` 重启后仍然有效，所以不需要每次手动更新 token。
 
 后台拉起的 DSH 工作目录是 `DSH_HOME`，不会读取某个项目目录下的 `.env`。需要给 DSH 进程注入环境变量时，放在 `$DSH_HOME/.env` 或 lark-remote 的启动环境中。一个 `DSH_HOME` 约定只跑一个 DSH；端口用固定值（默认 3080），不要用 `--port 0`。
 
@@ -232,7 +232,7 @@ lark-remote 运行期间会**阻止系统自动休眠**，以免远程连接不�
 | `/resume <id>`                              | -    | 手动切换到指定 session id                                                                                                                                    |
 | `/active`                                   | -    | 列出本进程内存中正在进行中的任务（包括 Agent 任务和 Bash 命令）                                                                                              |
 | `/new`                                      | -    | 清空当前 session（清 `sessionId` + `sessionCwds`，**工作目录保留**），下次消息开新对话                                                                       |
-| `/status`                                   | `/s` | 显示工作目录、会话目录（不同时）、session、模型、进程状态                                                                                                    |
+| `/status`                                   | `/s` | 显示工作目录、Git 仓库/分支/worktree、会话目录（不同时）、session、模型、进程状态                                                                            |
 | `/stop`                                     | `/t` | 终止当前 agent 进程（SIGTERM 后立即 SIGKILL，不等宽限期）                                                                                                    |
 | `/ps`                                       | -    | 查询是否有进程在跑                                                                                                                                           |
 | `/config`                                   | `/c` | 查看配置（卡片交互：下拉/输入选择，保存按钮落盘）                                                                                                            |
@@ -256,6 +256,22 @@ lark-remote 运行期间会**阻止系统自动休眠**，以免远程连接不�
 - **`/ls <file>`** 传文件路径时不再报 `Not a directory`，而是渲染一张单文件卡片（路径、大小、修改时间，附「下载」与「上级」按钮），方便先确认文件是否存在再决定是否下载。
 - **分页跳转**：`/ls`、`/ws`、`/resume`、`/active`、`/order` 的列表超过一页时，分页栏除「上一页/下一页」外还有一个页码输入框；输入页码后按回车提交即可直接跳到该页（超出范围会 clamp 到最后一页，非法输入给出提示且不刷新卡片）。
 - **关键词搜索**：`/ls` 与 `/ws` 卡片上半区各有一行搜索输入框，输入关键词后**按回车提交**（飞书 CardKit 的 input 没有逐键回调，只能整条提交）。`/ws` 匹配别名或完整路径，`/ls` 只匹配**当前层**条目名（不递归子目录），均大小写不敏感、子串包含。筛选态下翻页/刷新/排序/使用/删除会保留关键词，进子目录/上级/返回/切换则清除筛选（换目录后旧关键词无意义）；取消筛选点搜索行右侧的**「清除筛选」**按钮（清空输入框再回车在部分客户端不会触发回调，不作依赖）。计数与页码都按过滤后的结果计算。
+
+#### Git 感知：`/status` 与 Run 卡
+
+工作目录在 Git 仓库内时，`/status` 和 Run 卡状态行会显示同一份只读快照：
+
+```text
+🌿 lark-remote@feat/git-awareness · wt:feat-x · ±3 · ↑2↓1
+```
+
+- `repo@branch`：仓库名与当前分支；detached HEAD 显示 `detached:<short>`，未提交分支显示 `main(new)`。
+- `wt:<name>`：linked worktree 才显示；主 checkout 省略。
+- `±N`：staged、unstaged、untracked、conflicted 四类改动的总数。
+- `↑N↓M`：相对 upstream 的 ahead / behind；没有 upstream 时省略。
+- 进行中的 merge / rebase / cherry-pick / revert / bisect 会追加操作名。
+
+Run 结束时，卡片会刷新一次 Git 状态；分支发生变化或 agent 新建了 worktree 时，额外显示一行 notice。发现新 worktree 时，操作行会出现「🧵 切换」按钮，点击等价于 `/cd <worktree 路径>`（会清空当前 session）。bridge 只读观测，不创建、删除或切换 worktree；worktree 的创建与清理由你和 agent 通过普通对话完成。非 Git 目录不显示 Git 行，读取超时也不阻塞消息和 Run。
 
 #### `/download`：直接下载文件
 

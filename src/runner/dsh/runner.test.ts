@@ -135,6 +135,15 @@ function sessionEventFrame(sessionId: string, ev: DshSessionEvent): object {
   return { type: 'session/event', sessionId, event: ev };
 }
 
+/** Register both the 0.3 and 0.2 model-catalog endpoints with one handler. */
+function registerModelCatalog(
+  server: FakeDshServer,
+  handler: () => { ok: true; value: unknown },
+): void {
+  server.register('models/catalog', handler);
+  server.register('session/modelCatalog', handler);
+}
+
 /**
  * One forwarded `ask_user_question` waterfall frame for the fake `$events` stream.
  * `extraRequest` carries protocol fields beside `questions` (e.g. `wait.timed`).
@@ -1438,7 +1447,7 @@ describe('DshClient / DshRunner integration', () => {
     server = new FakeDshServer();
     let selectPayload: unknown;
     server.register('session/create', () => ({ ok: true, value: { sessionId: SID } }));
-    server.register('session/modelCatalog', () => ({
+    registerModelCatalog(server, () => ({
       ok: true,
       value: {
         default: {
@@ -1506,7 +1515,7 @@ describe('DshClient / DshRunner integration', () => {
     server = new FakeDshServer();
     let selectPayload: Record<string, unknown> | undefined;
     server.register('session/create', () => ({ ok: true, value: { sessionId: SID } }));
-    server.register('session/modelCatalog', () => ({
+    registerModelCatalog(server, () => ({
       ok: true,
       value: {
         default: { provider: 'anthropic', model: 'claude-sonnet-4-5' },
@@ -1562,7 +1571,7 @@ describe('DshClient / DshRunner integration', () => {
     server = new FakeDshServer();
     let prompted = false;
     server.register('session/create', () => ({ ok: true, value: { sessionId: SID } }));
-    server.register('session/modelCatalog', () => ({
+    registerModelCatalog(server, () => ({
       ok: true,
       value: {
         default: { provider: 'deepseek-official', model: 'deepseek-flash' },

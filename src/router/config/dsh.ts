@@ -34,7 +34,7 @@ const FALLBACK_PRESET_OPTIONS: SelectOption[] = [
 /** 固定兜底模型清单（DSH 0.2.x 实测；动态拉取失败时使用）。 */
 const FALLBACK_MODEL_OPTIONS = ['deepseek-flash', 'deepseek-v4-pro'];
 
-/** 固定兜底推理档位（session/modelCatalog 实际档位；动态拉取失败时使用）。 */
+/** 固定兜底推理档位（models/catalog 实际档位；动态拉取失败时使用）。 */
 const FALLBACK_EFFORT_OPTIONS = ['off', 'low', 'high', 'max'] as const;
 
 /** 固定兜底权限预设（DSH 0.2.x 实测；动态拉取失败时使用）。 */
@@ -81,7 +81,7 @@ export class DshConfigBuilder implements AgentConfigCardBuilder {
       this.modelCatalog = models.value;
     } else {
       getLogger().warn(
-        `[dsh-config] session/modelCatalog prefetch failed (falling back to fixed catalog): ${(models.reason as Error).message}`,
+        `[dsh-config] models/catalog prefetch failed (falling back to fixed catalog): ${(models.reason as Error).message}`,
       );
       this.modelCatalog = undefined;
     }

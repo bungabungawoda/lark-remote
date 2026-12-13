@@ -46,6 +46,7 @@ import {
 import { InboundMediaHandler } from './inbound-media.js';
 import type { InboundMediaPayload } from '../connector/index.js';
 import type { MediaOutcome } from '../inbound/turn.js';
+import { GitObserver, toGitStateView, type GitRunTracker } from '../git/index.js';
 
 /** Bridge 审批入口的入参类型直接取自 ApprovalActions，避免 7 份手写字面量漂移。 */
 type ApprovalOpts<K extends keyof ApprovalActions> = Parameters<ApprovalActions[K]>[0];
@@ -286,6 +287,8 @@ export interface ActiveRun {
   agentKind: AgentKind;
   /** Session id this run actually used (from system.init / turn_started). */
   sessionId?: string;
+  /** 本轮 Git 观测的起始基线；Run 结束时对比新增 worktree。 */
+  gitTracker?: GitRunTracker;
 }
 
 /** `startIdleWatchdog` 的句柄：事件到达时 `touch()`，流结束/收尾时 `stop()`。 */
@@ -301,6 +304,8 @@ export interface IdleWatchdog {
 export class Bridge {
   /** 飞书连接通道（public：集成测试的 seam，替代 as unknown as 访问）。 */
   connector: BridgeChannel;
+  /** Git 只读观测（public：Router 的 /status 与卡片动作共用同一份缓存）。 */
+  git: GitObserver;
   /** 会话存储（public：测试辅助读取/写入 cwd 等，替代私有访问）。 */
   sessionStore: SessionStore;
   private config: AppConfig;
@@ -371,6 +376,7 @@ export class Bridge {
     this.connector = deps.connector;
     this.sessionStore = deps.sessionStore;
     this.config = deps.config;
+    this.git = new GitObserver(this.config.git);
     this.workspaceStore = deps.workspaceStore;
     this.idleTimeoutMs = deps.idleTimeoutMs ?? IDLE_TIMEOUT_MS;
     this.agentRegistry = deps.agentRegistry;
@@ -493,6 +499,7 @@ export class Bridge {
   /** Update the config reference (call after `/config set` reloads). */
   setConfig(config: AppConfig): void {
     this.config = config;
+    this.git.setConfig(config.git);
     this.agentRegistry.updateConfig(config);
   }
 
@@ -1467,6 +1474,16 @@ export class Bridge {
         sessionFallbackAvailable: !!this.sessionStore.getSessionId(ctx.userId, agentKind),
       },
     });
+    const gitTracker = this.git.enabled ? this.git.beginRun(cwd) : undefined;
+    if (gitTracker) {
+      void gitTracker.primePromise.then(() => {
+        const snapshot = gitTracker.startSnapshot;
+        if (!snapshot || !isRunActive(cardSession.currentState.terminal)) return;
+        void cardSession
+          .setGitState({ snapshot, worktrees: gitTracker.startWorktrees ?? [] })
+          .catch((err) => getLogger().debug('[lark-remote] git start state apply failed:', err));
+      });
+    }
     const activeRun: ActiveRun = {
       runId,
       userId: ctx.userId,
@@ -1475,6 +1492,7 @@ export class Bridge {
       cwd,
       runner,
       agentKind,
+      gitTracker,
     };
     this.activeRuns.set(cwd, activeRun);
     getLogger().info(`[lark-remote] activeRuns.set cwd=${cwd} runId=${runId}`);
@@ -2105,6 +2123,14 @@ export class Bridge {
       getLogger().debug(
         `[lark-remote] finally settle runId=${runId} state.terminal=${cardSession.currentState.terminal}`,
       );
+      if (activeRun.gitTracker) {
+        try {
+          const end = await this.git.endRun(activeRun.gitTracker);
+          await cardSession.setGitState(toGitStateView(end, activeRun.gitTracker.startSnapshot));
+        } catch (err) {
+          getLogger().debug('[lark-remote] git end state apply failed:', err);
+        }
+      }
       const settleResult = await cardSession.settle();
       // 卡片收尾后仍要能点「详情」：把终态 state 与当时的渲染选项留一份。
       // 与 fallback 卡共用同一份 options（能力门控一致，展开后按钮语义不变）。

@@ -265,7 +265,7 @@ export class DshSessionReader implements AgentSessionReader {
     try {
       const value = this.unary('session/list', {}) as DshSessionListValue;
       const filtered = (value.items ?? [])
-        .filter((item) => !isSubagentSession(item))
+        .filter((item) => !isChildSession(item))
         .filter((item) => item.cwd !== undefined && samePath(item.cwd, cwd))
         .map((item) => ({
           sessionId: String(item.sessionId),
@@ -357,7 +357,7 @@ export class DshSessionReader implements AgentSessionReader {
     const value = this.unary('session/list', {}) as DshSessionListValue;
     return (value.items ?? []).find(
       (item) =>
-        !isSubagentSession(item) &&
+        !isChildSession(item) &&
         String(item.sessionId) === sessionId &&
         item.cwd !== undefined &&
         samePath(item.cwd, cwd),
@@ -373,8 +373,14 @@ export class DshSessionReader implements AgentSessionReader {
   }
 }
 
-function isSubagentSession(item: { origin?: string }): boolean {
-  return item.origin === 'subagent';
+/**
+ * Whether a Session is a child conversation that cannot be resumed as a
+ * normal workspace Session. DSH 0.3 adds side conversations (`origin: 'side'`)
+ * alongside subagents; both are hidden from the Web sidebar and must not win
+ * automatic resume or appear in `/resume`.
+ */
+function isChildSession(item: { origin?: string }): boolean {
+  return item.origin === 'subagent' || item.origin === 'side';
 }
 
 function sessionPreset(item: {
