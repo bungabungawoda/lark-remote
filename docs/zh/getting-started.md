@@ -227,7 +227,8 @@ lark-remote/
 │       ├── architecture/       ← 设计与坑点
 │       └── guides/             ← 操作手册
 ├── scripts/            ← 运维脚本
-├── README.md           ← 项目说明
+├── README.md           ← 英文项目说明
+├── README.zh.md        ← 中文项目说明
 └── package.json        ← 项目依赖与脚本
 ```
 

@@ -11,7 +11,7 @@
     "!dist/**/*.d.ts.map",
     "!dist/config/codex-bundled-test-helpers.*",
     "README.md",
-    "README.en.md",
+    "README.zh.md",
     "LICENSE",
     "CHANGELOG.md"
   ],

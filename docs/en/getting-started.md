@@ -221,7 +221,8 @@ lark-remote/
 │   ├── architecture/       ← Design and pitfalls
 │   └── guides/             ← How-to manuals
 ├── scripts/            ← Operations scripts
-├── README.md           ← Project readme
+├── README.md           ← Project readme (English)
+├── README.zh.md        ← Chinese readme
 └── package.json        ← Project dependencies and scripts
 ```
 

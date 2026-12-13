@@ -34,7 +34,7 @@ English documentation: [../en/README.md](../en/README.md)
 
 ## 项目根文档
 
-- [../../README.md](../../README.md) — 项目总览（安装/运行/命令一览）。
+- [../../README.zh.md](../../README.zh.md) — 项目总览（安装/运行/命令一览）。
 
 ## 文档维护约定
 

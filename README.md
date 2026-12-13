@@ -1,156 +1,152 @@
 # lark-remote
 
-[English](README.en.md) | 简体中文
+English | [简体中文](README.zh.md)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![npm](https://img.shields.io/npm/v/lark-remote.svg)](https://www.npmjs.com/package/lark-remote)
 [![CI](https://github.com/bungabungawoda/lark-remote/actions/workflows/ci.yml/badge.svg)](https://github.com/bungabungawoda/lark-remote/actions/workflows/ci.yml)
 
-飞书私聊 ↔ 本地 Coding Agent 桥接。在飞书里和 Claude Code（或 Codex / opencode / pi / Kimi / DSH / CodeBuddy / Qoder）对话，agent 在你指定的本地目录里读写文件、跑命令，执行过程以 CardKit 2.0 卡片**单卡实时流式**呈现。
+A bridge between Feishu (Lark) private chat and local coding agents. Talk to Claude Code (or Codex / opencode / pi / Kimi / DSH / CodeBuddy / Qoder) from Feishu — the agent reads/writes files and runs commands in a local directory you pick, with execution streamed live into a single CardKit 2.0 card.
 
-单用户、p2p 私聊场景设计，不修改 agent 的 system prompt。
+Designed for a single-user, peer-to-peer private chat. The agent's system prompt is never modified.
 
-![流式卡片演示](docs/images/demo.gif)
+![Streaming card demo](docs/images/demo.gif)
 
-> **第一次接触本项目？先看 [docs/zh/getting-started.md](docs/zh/getting-started.md)。**
+> **New here? Start with [docs/en/getting-started.md](docs/en/getting-started.md).**
 
-## 前置条件
+## Prerequisites
 
-- 操作系统：macOS / Linux / Windows 10+（原生 Windows 支持已完成真机验证，行为与 macOS/Linux 对齐）
-- Node.js 20+（开发时用 [Bun](https://bun.sh/)）
-- 飞书自建应用（二选一）：扫码创建（首次启动终端弹二维码，飞书 App 扫码即自动创建并写入凭据）；或手动在开放平台建应用——开启机器人能力，订阅 `im.message.receive_v1` 和 `card.action.trigger`，订阅方式选「长连接」（WebSocket，无需公网地址），权限至少 `im:message`。
-- Claude Code CLI：本地安装并在终端完成一次登录（`claude` → 浏览器 OAuth）。使用其他 agent（codex / opencode / pi / kimi / codebuddy / qoder）同理，先装好对应 CLI；DSH 需本地安装 `dsh` CLI，lark-remote 会在 DSH Web Host 未运行时后台拉起它（默认 `http://127.0.0.1:3080`，lark-remote 退出不影响 DSH）。lark-remote 会读取 DSH 的 `$DSH_HOME/.credentials.yaml`（默认 `~/.dsh/.credentials.yaml`）自动签发短期 cookie，`dsh web` 重启后无需重新复制 token；`agents.dsh.token` 仅作为凭据文件不可用时的 YAML 兜底，不在 `/config` 卡片展示。
+- OS: macOS / Linux / Windows 10+ (native Windows support is verified on real hardware, with behavior matching macOS/Linux)
+- Node.js 20+ ([Bun](https://bun.sh/) for development)
+- A Feishu custom app (either way): scan-to-create (a QR code pops up in the terminal on first launch; scan it with the Feishu app to create the app and write credentials automatically); or create one manually in the Open Platform — enable bot capability, subscribe to `im.message.receive_v1` and `card.action.trigger` via **long connection** (WebSocket, no public address needed), with at least the `im:message` scope.
+- Claude Code CLI installed locally and logged in once in a terminal (`claude` → browser OAuth). Same idea for other agents (codex / opencode / pi / kimi / codebuddy / qoder): install the corresponding CLI first. DSH connects to a local DSH Web Host via HTTP+WebSocket (no local subprocess), default address `http://127.0.0.1:3080`. lark-remote reads `$DSH_HOME/.credentials.yaml` (default `~/.dsh/.credentials.yaml`) and mints short-lived cookies automatically, so a `dsh web` restart needs no manual token update; `agents.dsh.token` is only a fallback when that file is unavailable.
 
-## 安装
+## Installation
 
-方式一：npm / npx（无需 clone）：
+Option 1: npm / npx (no clone needed):
 
 ```bash
-npx lark-remote          # 直接运行
-# 或全局安装
+npx lark-remote          # run directly
+# or install globally
 npm install -g lark-remote
 lark-remote
 ```
 
-方式二：从源码安装：
+Option 2: from source:
 
 ```bash
 git clone https://github.com/bungabungawoda/lark-remote.git
 cd lark-remote
 bun install
 bun run build
-bun install -g "$(pwd)"  # 全局安装为 lark-remote 命令（相对路径 `.` 会触发 bun unsafe name bug，须绝对路径）
+bun install -g "$(pwd)"  # install globally as lark-remote command (bun parses `.` as an empty package name; use an absolute path)
 ```
 
-## 配置
+## Configuration
 
-首次启动若检测不到飞书凭据：交互式终端会进入扫码创建向导（终端打印二维码，飞书 App 扫码即创建应用并写入凭据，随后继续启动）；非交互环境则在 `~/.lark-remote/config.yaml` 生成模板并退出，填写凭据后重启。完整字段见 [`docs/zh/usage.md`](docs/zh/usage.md)，关键项：
+On first launch, if no Feishu credentials are found: an interactive terminal enters the scan-to-create wizard (a QR code is printed; scan it with the Feishu app to create the app, write credentials, and continue startup); non-interactive environments generate a template at `~/.lark-remote/config.yaml` and exit — fill in your credentials and restart. See [`docs/en/usage.md`](docs/en/usage.md) for all fields. Key options:
 
 ```yaml
 feishu:
   appId: cli_xxx
   appSecret: xxx
 
-# 默认 agent：claude | codex | opencode | pi | kimi | dsh | codebuddy | qoder，默认 claude
+# default agent: claude | codex | opencode | pi | kimi | dsh | codebuddy | qoder (default: claude)
 defaultAgent: claude
 
 claude:
   model: claude-opus-4-8
   effort: medium            # low | medium | high | xhigh | max
-  permissionMode: auto  # Claude 官方 --permission-mode：default | acceptEdits | auto | bypassPermissions | manual | dontAsk | plan（`/config` 卡片可切换；auto 为默认：低风险放行、高风险审批）
+  permissionMode: auto  # Claude official --permission-mode: default | acceptEdits | auto | bypassPermissions | manual | dontAsk | plan (switchable via /config card; auto is the default: low-risk actions run, high-risk actions ask)
   stopGraceMs: 5000
 
 logging:
   level: info               # debug | info | warn | error
 
 idle:
-  watchdogMinutes: 15       # 0 关闭空闲超时自动停止
+  watchdogMinutes: 15       # 0 disables the idle timeout auto-stop
 ```
 
-配置目录可用 `-c` / `--config-dir <path>` 覆盖；不带值的 `-c` 会交互选择本机已有配置目录（列出对应飞书应用名）。Claude settings 路径可用 `--settings <path>` 或 `CLAUDE_SETTINGS_PATH` 环境变量覆盖。
+Override the config directory with `-c` / `--config-dir <path>`; a bare `-c` lets you pick an existing local config dir interactively (each row shows its Feishu app name). Override the Claude settings path with `--settings <path>` or the `CLAUDE_SETTINGS_PATH` environment variable.
 
-## 运行
+## Running
 
 ```bash
-lark-remote                                     # 全局安装 / npx 后直接用
-bun run dev                                     # 开发（bun 直跑 TS）
-bun run build && node dist/index.js             # 编译后运行
+lark-remote                                     # after global install / via npx
+bun run dev                                     # development (run TS directly with bun)
+bun run build && node dist/index.js             # run the compiled output
 
-# CLI 参数
-lark-remote -c                                  # 交互选择本机已有配置目录（显示飞书应用名）
-lark-remote --config-dir ~/.lark-remote-test    # 自定义配置目录（同机多实例）
-lark-remote --settings ~/.claude/settings.json  # 指定 Claude 配置文件
+# CLI flags
+lark-remote -c                                  # pick an existing config dir (shows Feishu app names)
+lark-remote --config-dir ~/.lark-remote-test    # custom config dir (multiple instances on one machine)
+lark-remote --settings ~/.claude/settings.json  # specify Claude settings file
 ```
 
-lark-remote 启动后不在终端输出，运行日志写入 `~/.lark-remote/logs/YYYY-MM-DD/lark-remote-<pid>.log`（按日期轮转，每天一个子目录）。同一 `configDir` 只允许一个 `lark-remote` 实例，重复启动会直接报错并提示已有 pid。连接飞书成功后会向最近私聊用户发送启动通知，包含启动时间和进程号。
+lark-remote prints nothing to the terminal after startup; logs go to `~/.lark-remote/logs/YYYY-MM-DD/lark-remote-<pid>.log` (rotated daily, one subdirectory per day). Only one `lark-remote` instance is allowed per `configDir` — a duplicate start fails with the existing pid. After connecting to Feishu, a startup notification (with start time and pid) is sent to the most recent private chat.
 
-每次 agent 运行会创建一张 CardKit 2.0 卡片，并在原地实时更新 thinking、正文和工具摘要。
-卡片会读取 JSONL 的 `timestamp`，以本地时间 `YYYY-MM-DD HH:mm` 显示 thinking、正文、tool call/result 和会话历史事件。
-结束时卡片明确显示完成、出错、中断或空闲超时；运行中的「⏹ 终止」按钮与 `/stop` 等价。
-卡片采用有损滚动摘要，超长历史不会完整保留。
-你的原消息上会收到表情回应：处理中先打 `Typing`，结束时按终态补打 `Done`（完成）/ `ERROR`（出错）/ `Alarm`（空闲超时）/ `SHHH`（你主动 `/stop`）；`!` bash 命令结束时固定打 `Done`。
+Each agent run creates one CardKit 2.0 card that updates in place with thinking, body text, and tool summaries in real time.
+Timestamps are read from the JSONL and shown in local time as `YYYY-MM-DD HH:mm` for thinking, body, tool call/result, and session history events.
+The card clearly shows completion, error, interruption, or idle timeout at the end; the in-card "⏹ Stop" button is equivalent to `/stop`.
+Cards use a lossy rolling summary — very long histories are not kept in full.
+Your original message also gets an emoji reaction: `Typing` while the run is in progress, then the terminal-state emoji at the end — `Done` (finished), `ERROR` (failed), `Alarm` (idle timeout), or `SHHH` (you stopped it with `/stop`). `!` bash commands always end with `Done`.
 
-## 命令
+## Commands
 
-| 命令 | 别名 | 行为 |
-|------|------|------|
-| `/help` | `/h` | 命令列表 |
-| `/cd <path>` | - | 切换 agent 工作目录（支持 `~`、绝对/相对路径，清空会话） |
-| `/ls [dir\|file]` | - | 弹出目录/文件卡片；点击目录切换，点击 30MB 内文件发送到飞书；条目 >30 时支持翻页与直接输入页码跳转，卡片内可按关键词筛选本层条目。传文件路径时直接列出该文件（可下载） |
-| `/download <path>` | `/d` | 直接下载（发送）指定文件到飞书（支持 `~`、绝对/相对路径，上限 30MB） |
-| `/ws save\|use\|remove` | - | 命名目录别名管理（`/ws` 默认列出，可按名称/路径关键词筛选） |
-| `/resume [agent] [N\|id]` | `/r` | 列出/切换当前目录的 agent session（卡片） |
-| `/active` | - | 列出所有正在进行中的 session |
-| `/new` | - | 清空当前会话（保留工作目录） |
-| `/status` | `/s` | 当前目录、session、模型、进程状态 |
-| `/stop` | `/t` | 终止当前 agent 进程（SIGKILL） |
-| `/ps` | - | 是否有进程在跑 |
-| `/restart` | - | 原地自重启 lark-remote（新进程同 config 接管） |
-| `/clone [name]` | - | 复制分身：克隆当前配置到新目录并扫码创建新飞书应用，完成后自动绑定、同步状态并拉起新实例 |
-| `/update` | `/u` | 查询 npm 最新版本并自升级（`/update check` 只查不装；`--dev` 源码模式不支持自升级） |
-| `/config get\|set` | `/c` | 查改运行时配置（agent-aware 卡片） |
-| `/order save\|list\|edit\|alias` | `/o` | 收藏常用指令；`/order edit` 修改指令文本（保留别名/使用统计）；`/order alias` 注册快捷别名（输入 `$name` 展开） |
-| `!<cmd>` | - | 执行 bash 命令并流式输出到卡片（绕过串行队列） |
-| `/exit` | `/e` | 退出 lark-remote |
+| Command | Alias | Behavior |
+|---------|-------|----------|
+| `/help` | `/h` | Command list |
+| `/cd <path>` | - | Switch agent working directory (`~`, absolute/relative; clears the session) |
+| `/ls [dir\|file]` | - | Directory/file card; click a directory to browse, click a file ≤30MB to send it to Feishu; paginates beyond 30 entries with a page-number jump input, and current-level entries can be filtered by keyword. Passing a file path lists that file itself |
+| `/download <path>` | `/d` | Send a local file straight to the chat (`~`, absolute/relative paths, 30MB cap) |
+| `/ws save\|use\|remove` | - | Named directory aliases (`/ws` lists by default, filterable by alias name or path keyword) |
+| `/resume [agent] [N\|id]` | `/r` | List/switch agent sessions for the current directory (card) |
+| `/active` | - | List all running sessions |
+| `/new` | - | Clear the current session (keeps cwd) |
+| `/status` | `/s` | Current directory, session, model, process status |
+| `/stop` | `/t` | Kill the current agent process (SIGKILL) |
+| `/ps` | - | Whether a process is running |
+| `/restart` | - | In-place lark-remote self-restart (new process takes over with the same config) |
+| `/clone [name]` | - | Clone lark-remote: copies the current config into a new directory and walks you through creating a brand-new Feishu app by QR scan; on success it binds, syncs state, and launches the new instance |
+| `/update` | `/u` | Check npm for the latest version and self-update (`/update check` only checks; unsupported under `--dev`) |
+| `/config get\|set` | `/c` | View/change runtime config (agent-aware card) |
+| `/order save\|list\|edit` | `/o` | Save, list, or edit frequently used prompts |
+| `!<cmd>` | - | Run a bash command with streaming card output (bypasses the serial queue) |
+| `/exit` | `/e` | Exit lark-remote |
 
-直接发非 `/` 开头的消息即转发给当前默认 agent。
+Any message not starting with `/` is forwarded to the current default agent.
 
-**复制分身（`/clone`）**：想在另一个项目/机器目录旁跑一个独立 lark-remote 实例时，发 `/clone 名字` 即可——当前配置目录会被克隆为 `<configDir>-<名字>`（除飞书凭据外全部复制），二维码以图片消息发进私聊引导你扫码创建一个全新飞书应用；扫码成功后自动完成绑定，workspace 别名、常用指令、工作目录与会话状态一并迁移，新实例自动拉起并可直接续聊。也可直接点 `/help` 卡片上的「/clone」按钮。详见 [docs/zh/usage.md](docs/zh/usage.md)。
+**Clone the bridge (`/clone`)**: to run an independent bridge instance next to another project directory, send `/clone <name>` — the current config directory is cloned to `<configDir>-<name>` (everything except the Feishu credentials), a QR code is sent into the chat as an image to create a brand-new Feishu app, and once you scan it the new app is bound automatically with workspace aliases, saved prompts, working directory, and session state carried over; the new instance launches itself and is ready to chat. You can also hit the "/clone" button on the `/help` card. See [docs/en/usage.md](docs/en/usage.md) for details.
 
-往飞书私聊发**图片/文件**会自动保存到当前目录的 `.lark-remote-temp/<YYYYMMDDHHmm>/`
-（建议把 `.lark-remote-temp/` 加进项目 `.gitignore`），保存提示里会带上目录完整路径，
-随后说「请处理刚才保存的文件」（或直接把提示转给 agent）即可让 agent 直接读本地文件。
-更多用法见 [docs/zh/usage.md](docs/zh/usage.md)。
-
-## 测试
+## Testing
 
 ```bash
-bun run test          # vitest（单元/集成测试，全部离线可跑）
+bun run test          # vitest (unit/integration tests, all run offline)
 bun run typecheck     # tsc --noEmit
 bun run lint          # eslint
 
-# 真实飞书 API 集成测试（默认跳过，需要 ~/.lark-remote-test 下的有效凭据）
+# Live Feishu API integration tests (skipped by default; need valid
+# credentials under ~/.lark-remote-test)
 FEISHU_LIVE_TEST=1 bun run test tests/feishu-live/feishu-card-form-error.test.ts
 FEISHU_LIVE_TEST=1 bun run test tests/feishu-live/feishu-reaction-emoji-live.test.ts
 ```
 
-## 文档
+## Documentation
 
-完整文档目录 [`docs/`](docs/)：
+Full docs under [`docs/`](docs/):
 
-- 入门指南：[`docs/zh/getting-started.md`](docs/zh/getting-started.md)
-- 使用指南（安装、命令、工作流示例）：[`docs/zh/usage.md`](docs/zh/usage.md)
-- 整体设计、JSONL 事件、已知坑点：[`docs/zh/architecture/design.md`](docs/zh/architecture/design.md)
-- 单卡流式架构与飞书验收：[`docs/zh/architecture/streaming-card.md`](docs/zh/architecture/streaming-card.md)
-- 新增 agent 接入模板：[`docs/zh/guides/add-new-agent.md`](docs/zh/guides/add-new-agent.md)
-- Codex 配置卡片指南：[`docs/zh/guides/codex-config.md`](docs/zh/guides/codex-config.md)
-- 飞书 CardKit 2.0 组件参考：[飞书开放平台官方文档](https://open.feishu.cn/document/feishu-cards/card-json-v2-components/component-json-v2-overview)
+- Getting started: [`docs/en/getting-started.md`](docs/en/getting-started.md)
+- Usage guide (install, commands, workflows): [`docs/en/usage.md`](docs/en/usage.md)
+- Overall design, JSONL events, known pitfalls: [`docs/en/architecture/design.md`](docs/en/architecture/design.md)
+- Single-card streaming architecture and Feishu acceptance: [`docs/en/architecture/streaming-card.md`](docs/en/architecture/streaming-card.md)
+- Template for adding a new agent: [`docs/en/guides/add-new-agent.md`](docs/en/guides/add-new-agent.md)
+- Codex config card guide: [`docs/en/guides/codex-config.md`](docs/en/guides/codex-config.md)
+- Feishu CardKit 2.0 component reference: [Official Feishu docs](https://open.feishu.cn/document/feishu-cards/card-json-v2-components/component-json-v2-overview)
 
-> 本包为纯 CLI 工具，不提供编程 API。
+> This package is a CLI tool only — no programmatic API is exposed.
 
-## 致谢
+## Acknowledgments
 
-本项目受到了 [lark-coding-agent-bridge](https://github.com/zarazhangrui/lark-coding-agent-bridge) 的启发，感谢该项目展示了飞书与本地 Coding Agent 桥接的可行性。
+This project was inspired by [lark-coding-agent-bridge](https://github.com/zarazhangrui/lark-coding-agent-bridge) — thanks for demonstrating the feasibility of bridging Feishu with local coding agents.
 
 ## License
 

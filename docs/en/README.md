@@ -31,7 +31,7 @@ Browse by topic:
 
 ## Root-level Docs
 
-- [../../README.en.md](../../README.en.md) — Project overview (install / run / command reference).
+- [../../README.md](../../README.md) — Project overview (install / run / command reference).
 
 ## Maintenance Conventions
 
