@@ -5,6 +5,31 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.11] - 2026-12-13
+
+### 新增
+
+- **Git 感知**：`/status` 与 Run 卡状态行显示当前仓库、分支、worktree、Change Set、ahead/behind 与进行中的 Git 操作。Run 结束刷新一次；发现新 worktree 时在卡片上给出「🧵 切换」按钮，等价于 `/cd <worktree 路径>` 并清空当前 session。bridge 只读观测，不创建、删除或自动切换 worktree
+- **DSH 0.3 兼容**：模型目录改用 `models/catalog`，Host 返回 `gateway/method-unavailable` 时回退 0.2 的 `session/modelCatalog`；排除 `origin=side` 的 side conversation，避免其进入 `/resume` 与自动恢复；preset roster 的 `trust` 改为可选（0.3 已移除）
+
+### 变更
+
+- **默认 README 改为英文**：`README.md` 为英文、`README.zh.md` 为中文，文档入口同步；README 注明演示录制于较早版本、bot 界面目前为中文，agent 列表现已包含 DSH / CodeBuddy / Qoder
+- **移除 SLOC 代码行数预算门禁**：删除 `budget.json` 与 `sloc-budget.ts`，移除 `budget` 命令和 CI 的 `budget:check` 步骤；新增功能不再受历史行数基线限制
+
+### 修复
+
+- **隐私说明与本地化**：`SECURITY.md` 如实说明 agent 输出、命令结果、卡片与工作区元数据（路径、分支/worktree 名称）会发送到飞书，并补充「飞书数据暴露」已知风险；公开文档中的内部产品名与配置细节改为中性描述；issue 模板补充 dsh / codebuddy / qoder
+- **文案与测试夹具**：Git 状态文案统一为中文（`（关联）`、`另有 N 个`）；测试夹具移除密钥形态值
+
+### 文档
+
+- 新增英文 `docs/en/architecture/git-awareness.md` 并与中文版互链；`/status` 与 Run 卡文档补充 Git 感知说明
+
+### 测试
+
+- 新增 Git 解析/状态/格式化、Run 卡 Git 行、`/status` 与 worktree 切换按钮用例；补充 DSH 0.3 模型目录与 side conversation 用例
+
 ## [0.7.10] - 2026-12-10
 
 ### 新增
