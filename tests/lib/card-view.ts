@@ -1,5 +1,6 @@
 import { expect } from 'vitest';
 import { unescapeMarkdown } from '../../src/card/collapsible.js';
+import { restoreFeishuMarkdownTags } from '../../src/card/markdown-neutralize.js';
 
 /**
  * Minimal structural view of a CardKit card for tests that inspect
@@ -71,6 +72,9 @@ export function collectCallbackCmds(card: unknown): string[] {
 /** 内容经 `markdownDiv` 做反斜杠转义的文本组件 tag。 */
 const ESCAPED_MARKDOWN_TAGS = new Set(['lark_md']);
 
+/** 内容经 `<link` 中和的文本组件 tag（面板标题也是 markdown 组件）。 */
+const MARKDOWN_NEUTRALIZED_TAGS = new Set(['lark_md', 'markdown']);
+
 /** 所有文本组件 tag（header 标题、面板标题、div 文本）。 */
 const TEXT_TAGS = new Set(['lark_md', 'plain_text', 'markdown']);
 
@@ -94,7 +98,8 @@ export function collectCardTexts(card: unknown): string[] {
     const obj = v as Record<string, unknown>;
     const { tag, content } = obj;
     if (typeof tag === 'string' && TEXT_TAGS.has(tag) && typeof content === 'string') {
-      out.push(ESCAPED_MARKDOWN_TAGS.has(tag) ? unescapeMarkdown(content) : content);
+      const restored = ESCAPED_MARKDOWN_TAGS.has(tag) ? unescapeMarkdown(content) : content;
+      out.push(MARKDOWN_NEUTRALIZED_TAGS.has(tag) ? restoreFeishuMarkdownTags(restored) : restored);
       return;
     }
     for (const inner of Object.values(obj)) visit(inner);

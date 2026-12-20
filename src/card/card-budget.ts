@@ -6,6 +6,7 @@ import {
 } from './text-truncate.js';
 import { truncateUtf8 } from '../common/truncate.js';
 import { cardWithHeader } from './card-shared.js';
+import { neutralizeFeishuMarkdownTags } from './markdown-neutralize.js';
 
 /** 飞书单卡「元素」总量上限（实测）。 */
 export const MAX_CARD_ELEMENTS = 90;
@@ -137,7 +138,7 @@ function tableFields(card: object): Array<{ el: CardElementNode; tables: number 
 /**
  * 按整卡预算删除 markdown table：超出预算的最旧 table 整块删除、保留最新 `maxTables` 张。
  */
-function capCardMarkdownTables(card: CardNode, maxTables: number): number {
+export function capCardMarkdownTables(card: object, maxTables = FEISHU_MAX_TABLES): number {
   const fields = tableFields(card);
   const total = fields.reduce((sum, f) => sum + f.tables, 0);
   let dropped = 0;
@@ -223,7 +224,12 @@ function insertOmittedHint(ctx: BudgetCtx): void {
     const base = ctx.truncationHint.replace('{count}', String(ctx.omitted));
     content = optionNote ? `${base}（另有 ${optionNote}未显示）` : base;
   }
-  if (content) ctx.elements.unshift({ tag: 'div', text: { tag: 'lark_md', content } });
+  if (content) {
+    ctx.elements.unshift({
+      tag: 'div',
+      text: { tag: 'lark_md', content: neutralizeFeishuMarkdownTags(content) },
+    });
+  }
 }
 
 function tryFinish(ctx: BudgetCtx, wasTruncated: boolean): BudgetResult | undefined {

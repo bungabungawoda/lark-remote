@@ -24,7 +24,7 @@ import { columnSet } from './card-kit.js';
 import { toolBodyMd, toolHeaderText } from './tool-render.js';
 import { truncateMarkdownTables } from './text-truncate.js';
 import { truncateUtf8, truncateUtf8WithOmissionMarker } from '../common/truncate.js';
-import { fitsCardBudget, MAX_CARD_ELEMENTS } from './card-budget.js';
+import { capCardMarkdownTables, fitsCardBudget, MAX_CARD_ELEMENTS } from './card-budget.js';
 import { displayWidth, truncateToDisplayWidth } from '../common/text-width.js';
 import { isContentFilterFailure } from '../common/turn-failure.js';
 import { formatClock, formatElapsed, formatTimestamp } from './time.js';
@@ -491,7 +491,7 @@ function assembleRunCard(
   options: RunCardRenderOptions,
   elements: object[],
 ): object {
-  return {
+  const card = {
     schema: '2.0',
     config: { wide_screen_mode: true, update_multi: true },
     header: {
@@ -502,6 +502,8 @@ function assembleRunCard(
     // 第几轮"出现在折叠面板之前；它只有 2–3 个元素，兜底档位也扛得住。
     body: { elements: insertAfterStatusRow(elements, buildGoalSection(state)) },
   };
+  capCardMarkdownTables(card);
+  return card;
 }
 
 /** 把目标区块插到状态行之后。 */

@@ -11,7 +11,8 @@ import { renderRunCardDetailed, FINAL_ANSWER_OVERFLOW_MARKER } from './run-rende
 import { countCardElements, MAX_CARD_ELEMENTS } from './card-budget.js';
 import { HEADER_DISPLAY_MAX } from './tool-render.js';
 import { displayWidth } from '../common/text-width.js';
-import { expectNoV1ActionContainer } from '../../tests/lib/card-view.js';
+import { collectCardTexts, expectNoV1ActionContainer } from '../../tests/lib/card-view.js';
+import { countMarkdownTables } from './text-truncate.js';
 import { frontOmissionMarker } from '../common/truncate.js';
 
 describe('front-omission marker in rendered thinking blocks', () => {
@@ -117,6 +118,39 @@ describe('renderRunCard', () => {
     // 最新表格保留，最旧的一张被删并在原位留省略提示（卡内可见，非静默）。
     expect(json).toContain('表 6');
     expect(json).toContain('前 1 个表格已省略');
+  });
+
+  it('caps markdown tables across thinking and plan panels in streaming cards', () => {
+    const table = (n: number): string =>
+      [`**表 ${n}**`, '| 列 A | 列 B |', '|---|---|', `| a${n} | b${n} |`].join('\n');
+    const state = {
+      ...createInitialRunState('run-panel-tables'),
+      blocks: [
+        {
+          kind: 'thinking' as const,
+          content: [1, 2, 3].map(table).join('\n\n'),
+          active: false,
+        },
+        {
+          kind: 'plan' as const,
+          content: [4, 5, 6].map(table).join('\n\n'),
+          active: true,
+        },
+      ],
+    } as RunState;
+
+    const card = renderRunCard(state);
+    const tables = collectCardTexts(card).reduce(
+      (total, text) => total + countMarkdownTables(text),
+      0,
+    );
+    const json = JSON.stringify(card);
+
+    expect(tables).toBe(5);
+    expect(json).toContain('前 1 个表格已省略');
+    expect(json).not.toContain('| a1 | b1 |');
+    expect(json).toContain('| a2 | b2 |');
+    expect(json).toContain('表 6');
   });
 
   it('preserves the full final answer before cutting progress components', () => {

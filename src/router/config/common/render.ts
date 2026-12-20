@@ -16,6 +16,7 @@ import {
   plainTextDiv,
   selectStatic,
 } from '../../../card/card-kit.js';
+import { neutralizeFeishuMarkdownTags } from '../../../card/markdown-neutralize.js';
 import type { ConfigField } from '../types.js';
 
 /** A tab/section in the config card. */
@@ -36,7 +37,10 @@ function buildFieldElements(fields: ConfigField[], displayConfig: AppConfig): ob
       elements.push(buildSelectElement(field, currentValue));
     } else if (field.type === 'note') {
       // 纯说明行：无 config.* 回调，只渲染 label 为 markdown 文本。
-      elements.push({ tag: 'div', text: { tag: 'lark_md', content: field.label } });
+      elements.push({
+        tag: 'div',
+        text: { tag: 'lark_md', content: neutralizeFeishuMarkdownTags(field.label) },
+      });
     } else {
       elements.push(buildInputElement(field, currentValue));
     }

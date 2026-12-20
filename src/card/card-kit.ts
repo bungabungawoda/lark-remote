@@ -1,5 +1,7 @@
 /** CardKit 2.0 primitives. All card JSON construction goes through this module. */
 
+import { neutralizeFeishuMarkdownTags, restoreFeishuMarkdownTags } from './markdown-neutralize.js';
+
 export type PanelBorder = 'grey' | 'red' | 'blue' | 'green' | 'orange';
 
 export interface CardDocumentOptions {
@@ -51,11 +53,11 @@ export interface CollapsiblePanelOptions {
 }
 
 export function escapeMarkdown(content: string): string {
-  return content ? content.replace(/\\/g, '\\\\') : content;
+  return content ? neutralizeFeishuMarkdownTags(content).replace(/\\/g, '\\\\') : content;
 }
 
 export function unescapeMarkdown(content: string): string {
-  return content ? content.replace(/\\\\/g, '\\') : content;
+  return content ? restoreFeishuMarkdownTags(content.replace(/\\\\/g, '\\')) : content;
 }
 
 export function markdownDiv(content: string, textSize?: string): object {
@@ -159,7 +161,8 @@ export function collapsiblePanel(opts: CollapsiblePanelOptions): object {
     tag: 'collapsible_panel',
     expanded: opts.expanded,
     header: {
-      title: { tag: 'markdown', content: opts.title },
+      // 面板标题也是 markdown 组件：模型/命令里的 `<link`、`<at` 同样会让整卡失败。
+      title: { tag: 'markdown', content: neutralizeFeishuMarkdownTags(opts.title) },
       vertical_align: 'center',
       icon: {
         tag: 'standard_icon',

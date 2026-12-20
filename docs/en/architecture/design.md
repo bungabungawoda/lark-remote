@@ -518,6 +518,8 @@ Secondary information for all card types is wrapped in CardKit `collapsible_pane
 
 **Key constraint**: Folding is **visual hiding**; the JSON payload still contains all content, and the 28KB byte budget (`CARD_BUDGET_BYTES`) still applies. Folding reduces visual height, not serialized size.
 
+**Feishu control-tag constraint**: `lark_md` parses `<link ...>` as a link tag; without `href` the whole card fails with 11311 (markdown content parse error). An invalid `<at user_id="...">` fails with 100290 (invalid user resource). A reasoning block containing `<link rel="alternate">` or an example `<at user_id="ou_x">` therefore breaks both run-card updates and the result fallback. `escapeMarkdown` and `collapsiblePanel` titles both pass through `neutralizeFeishuMarkdownTags` (`src/card/markdown-neutralize.ts`), which only rewrites tag-shaped `<link`/`<at` outside code fences and inline code (name followed by whitespace, a line break, or `>`, including closing tags); `unescapeMarkdown` restores it when reading card text. Any new escaping strategy needs a real Feishu failure case first (`tests/feishu-live/escape-link-tag-regression.test.ts`).
+
 **Run card folding strategy** (`src/card/run-renderer.ts` + `src/card/tool-render.ts`):
 
 | Content                       | Folding behavior                                                                                         | Rationale                                                                                                          |

@@ -790,6 +790,16 @@ JSON 取 `lark_md` 文本断言原样路径时必须先还原（`tests/lib/card-
 `collectCardTexts` / `unescapeMarkdown`）。不还原时断言只在 Windows 上红——
 Windows 路径天然含反斜杠，POSIX 宿主永远绿。
 
+**飞书控制标签约束**：`lark_md` 把 `<link ...>` 当链接标签解析，缺 `href` 时
+整卡 11311（markdown content parse error）；无效 `<at user_id="...">` 触发
+100290（invalid user resource）。agent reasoning 里出现
+`<link rel="alternate">` 或示例 `<at user_id="ou_x">` 就会让 run 卡更新与结果
+回退全失败。`escapeMarkdown` 与 `collapsiblePanel` 标题统一走
+`neutralizeFeishuMarkdownTags`（`src/card/markdown-neutralize.ts`），只中和
+代码围栏和行内代码之外的标签形态（名称后接空白、换行或 `>`，含关闭标签）；
+取文侧 `unescapeMarkdown` 负责还原。新增转义策略前必须有真实飞书失败用例
+（`tests/feishu-live/escape-link-tag-regression.test.ts`）。
+
 **Run card 折叠策略**（`src/card/run-renderer.ts` + `src/card/tool-render.ts`）：
 
 | 内容                    | 折叠行为                                                             | 理由                                             |
