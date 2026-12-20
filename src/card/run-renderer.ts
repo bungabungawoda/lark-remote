@@ -609,6 +609,7 @@ function buildFallbackElements(
 
   elements.push(...buildSummaryContent(state, { includeNotices: false }));
   elements.push(...actionRow(state, options));
+  elements.push(...worktreeSwitchRow(state));
   elements.push(...approvalArea(state));
 
   return elements;
@@ -678,26 +679,43 @@ function gitRow(state: RunState): object[] {
   if (state.git?.notice) {
     elements.push(markdownDiv(`_${state.git.notice}_`, 'notation'));
   }
-  // 切换按钮跟着新 worktree notice 走，不挤进底部操作行：手机窄屏下
-  // 3 个 auto 列会把按钮压成「Co…」「…」。
-  if (state.git?.switchTo) {
-    elements.push({
+  return elements;
+}
+
+/**
+ * 底部 worktree 切换行：单独一行，不并进 actionRow。
+ *
+ * 运行中底部已有 stop + Compact + 新会话，再塞一个 auto 列会在手机窄屏
+ * （320–360px）把文案挤成省略号。这里单独一行、按钮占满卡片宽度（`fill`），
+ * 标签带上 worktree 名（截断到 16 个显示单位），滚到底部也能看清切到哪。
+ */
+function worktreeSwitchRow(state: RunState): object[] {
+  const switchTo = state.git?.switchTo;
+  if (!switchTo) return [];
+  const name = truncateToDisplayWidth(switchTo.name || '此 worktree', 16);
+  return [
+    { tag: 'div', text: { content: '‎', tag: 'lark_md' } }, // spacer
+    {
       tag: 'column_set',
       columns: [
         {
           tag: 'column',
-          width: 'auto',
+          width: 'weighted',
+          weight: 1,
           elements: [
-            cardButton('🧵 切换到此 worktree', {
-              cmd: 'git.useWorktree',
-              path: state.git.switchTo.path,
-            }),
+            cardButton(
+              `🧵 切换到 ${name}`,
+              {
+                cmd: 'git.useWorktree',
+                path: switchTo.path,
+              },
+              { width: 'fill' },
+            ),
           ],
         },
       ],
-    });
-  }
-  return elements;
+    },
+  ];
 }
 
 /**
@@ -723,6 +741,7 @@ function buildSkeletonElements(state: RunState, options: RunCardRenderOptions): 
   // Bottom action row: stop (if running/finalizing) + compact (if applicable) + new session (always).
   // Degraded paths must keep the action buttons reachable (design constraint).
   elements.push(...actionRow(state, options));
+  elements.push(...worktreeSwitchRow(state));
 
   return elements;
 }
@@ -807,6 +826,7 @@ function renderTimelineRunCard(state: RunState, options: RunCardRenderOptions): 
     ...buildChronologicalContent(state, prepared, groups, state.omittedBlocks ?? 0),
     ...buildSummaryContent(state, { includeNotices: false }),
     ...actionRow(state, options),
+    ...worktreeSwitchRow(state),
     ...approvalArea(state),
   ];
   const card = assembleRunCard(state, options, elements);
@@ -848,6 +868,7 @@ function renderTimelineRunCard(state: RunState, options: RunCardRenderOptions): 
         markdownDiv('_⚠️ 输出过大_'),
         ...approvalAreaCompact(state),
         ...actionRow(state, options),
+        ...worktreeSwitchRow(state),
       ],
     },
   };
@@ -874,6 +895,7 @@ function renderTimelineRunCard(state: RunState, options: RunCardRenderOptions): 
       : []),
     ...(isRunActive(state.terminal) ? [stopButton(state.runId)] : []),
     newSessionButton(),
+    ...worktreeSwitchRow(state),
   ]);
 }
 
@@ -898,7 +920,11 @@ function buildFinalAnswerPriorityCard(
   const baseOmitted = state.omittedBlocks ?? 0;
   const fixedStart = [statusRow(state), ...gitRow(state)];
   const summary = buildSummaryContent(state, { includeNotices: false });
-  const controls = [...actionRow(state, options), ...approvalArea(state)];
+  const controls = [
+    ...actionRow(state, options),
+    ...worktreeSwitchRow(state),
+    ...approvalArea(state),
+  ];
 
   const buildWithProgress = (start: number, includeSummary: boolean): object => {
     const renderedProgress = renderContentGroups(state, prepared, groups.slice(start));

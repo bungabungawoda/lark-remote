@@ -271,7 +271,7 @@ lark-remote 运行期间会**阻止系统自动休眠**，以免远程连接不�
 - `↑N↓M`：相对 upstream 的 ahead / behind；没有 upstream 时省略。
 - 进行中的 merge / rebase / cherry-pick / revert / bisect 会追加操作名。
 
-Run 结束时，卡片会刷新一次 Git 状态；分支发生变化或 agent 新建了 worktree 时，额外显示一行 notice。发现新 worktree 时，操作行会出现「🧵 切换」按钮，点击等价于 `/cd <worktree 路径>`（会清空当前 session）。bridge 只读观测，不创建、删除或切换 worktree；worktree 的创建与清理由你和 agent 通过普通对话完成。非 Git 目录不显示 Git 行，读取超时也不阻塞消息和 Run。
+Run 结束时，卡片会刷新一次 Git 状态；分支发生变化或 agent 新建了 worktree 时，额外显示一行 notice。发现新 worktree 时，卡片底部会出现「🧵 切换到 <worktree>」按钮（单独一行、占满宽度，移动端不会被挤断），点击等价于 `/cd <worktree 路径>`（会清空当前 session）。bridge 只读观测，不创建、删除或切换 worktree；worktree 的创建与清理由你和 agent 通过普通对话完成。非 Git 目录不显示 Git 行，读取超时也不阻塞消息和 Run。
 
 #### `/download`：直接下载文件
 

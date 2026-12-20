@@ -193,7 +193,7 @@ Additional Run-end notices (at most one line):
 
 `RunState` gains an optional `git?: GitStateView`; `RunCardSession` gains `setGitSnapshot()`, which only updates card state and never enters the agent event stream.
 
-The new-worktree notice shows at most one entry; when several are new, show the first and append `另有 N 个` (N more); the full list lives in `/status`. The "switch to this worktree" button sits on its own line below the notice rather than in the bottom action row: on narrow phone screens, three auto columns squeeze the button into an ellipsis.
+The new-worktree notice shows at most one entry; when several are new, show the first and append `另有 N 个` (N more); the full list lives in `/status`. The notice is text only; the "switch to <worktree>" button sits at the bottom of the card on its own full-width line after the main action row (with the worktree name truncated to fit). It is not packed into the stop/Compact/new-session row: four auto columns would squeeze the labels into ellipses on narrow phone screens.
 
 - Button payload: `{ cmd: 'git.useWorktree', path: '<absolute path>' }`.
 - The handler first validates the path against the current Repository's Inventory, then calls `switchCwdAndNotify()`; it never runs a `git` command itself.

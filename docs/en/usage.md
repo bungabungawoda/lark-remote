@@ -234,7 +234,7 @@ When the working directory is inside a Git repository, `/status` and the Run car
 - `↑N↓M`: ahead / behind relative to upstream; omitted when there is no upstream.
 - An in-progress merge / rebase / cherry-pick / revert / bisect appends the operation name.
 
-At Run end the card refreshes Git state once; if the branch changed or the agent created a worktree, it also shows a one-line notice. When a new worktree is found, the action row shows a "🧵 Switch" button; clicking it is equivalent to `/cd <worktree path>` and clears the current session. The bridge only observes — it never creates, deletes, or switches worktrees; worktree creation and cleanup stay between you and the agent in normal chat. Non-Git directories show no Git line, and a read timeout never blocks messages or Runs.
+At Run end the card refreshes Git state once; if the branch changed or the agent created a worktree, it also shows a one-line notice. When a new worktree is found, the bottom of the card shows a full-width "🧵 Switch to <worktree>" button on its own row, so it stays readable and easy to tap on mobile; clicking it is equivalent to `/cd <worktree path>` and clears the current session. The bridge only observes — it never creates, deletes, or switches worktrees; worktree creation and cleanup stay between you and the agent in normal chat. Non-Git directories show no Git line, and a read timeout never blocks messages or Runs.
 
 #### `/download`: Send a File Directly
 

@@ -191,7 +191,7 @@ Run 结束时的额外 notice（最多一行）：
 
 `RunState` 增加可选 `git?: GitStateView`；`RunCardSession` 增加 `setGitSnapshot()`，只更新卡片状态，不进入 agent 事件流。
 
-新 worktree notice 最多显示一条；多个新增时显示第一个并追加「另有 N 个」，完整清单进 `/status`。notice 下方单独一行放「切换到此 worktree」按钮，不并入底部 action row：手机窄屏下三个 auto 列会把按钮压成省略号。
+新 worktree notice 最多显示一条；多个新增时显示第一个并追加「另有 N 个」，完整清单进 `/status`。notice 只留提示；「切换到 <worktree>」按钮放在卡片底部、主操作行之后单独一行（占满卡片宽度，标签带截断后的 worktree 名），不并进 stop/Compact/新会话 那一排——手机窄屏下四个 auto 列会把文案挤成省略号。
 
 - 按钮 payload：`{ cmd: 'git.useWorktree', path: '<absolute path>' }`。
 - handler 先用当前 Repository 的 Inventory 校验 path 属于已发现的 worktree，再调用 `switchCwdAndNotify()`；不直接执行 `git` 命令。

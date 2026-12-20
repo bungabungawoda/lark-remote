@@ -71,7 +71,7 @@ describe('run card git row', () => {
     expect(displayWidth(match![1])).toBeLessThanOrEqual(48);
   });
 
-  it('renders a new-worktree notice with a switch button', () => {
+  it('renders the new-worktree notice at the top and the switch button at the bottom', () => {
     const { card, json } = render({
       snapshot: snapshot(),
       worktrees: [],
@@ -80,17 +80,34 @@ describe('run card git row', () => {
     });
     expect(json).toContain('新 worktree');
     expect(json).toContain('git.useWorktree');
-    expect(json).toContain('🧵 切换到此 worktree');
+    expect(json).toContain('🧵 切换到 feat/x');
     expect(json).toContain('/repo/wt');
     expectNoV1ActionContainer(json);
 
     const sets = columnSets(card);
-    const switchRow = sets.find((set) => JSON.stringify(set).includes('git.useWorktree'));
-    expect(switchRow?.columns).toHaveLength(1);
-    // 底部操作行最多两个按钮（Compact + 新会话），切换按钮不再挤进去。
-    const actionRow = sets.at(-1);
-    expect(actionRow?.columns?.length).toBeLessThanOrEqual(2);
-    expect(JSON.stringify(actionRow)).not.toContain('git.useWorktree');
+    const switchIndex = sets.findIndex((set) => JSON.stringify(set).includes('git.useWorktree'));
+    const actionIndex = sets.findIndex((set) => JSON.stringify(set).includes('new-session'));
+    // 切换按钮在底部：主操作行之后、body 的最后一个 column_set。
+    expect(switchIndex).toBeGreaterThan(actionIndex);
+    expect(switchIndex).toBe(sets.length - 1);
+    // 单独一行，不和 stop/Compact/新会话挤在同一排。
+    expect(sets[switchIndex].columns).toHaveLength(1);
+    // 占满卡片宽度，移动端点击区域更大。
+    expect(sets[switchIndex].columns?.[0]?.width).toBe('weighted');
+    expect(JSON.stringify(sets[switchIndex])).toContain('"width":"fill"');
+    expect(JSON.stringify(sets[actionIndex])).not.toContain('git.useWorktree');
+  });
+
+  it('truncates a long worktree name so the bottom button stays narrow-screen safe', () => {
+    const { json } = render({
+      snapshot: snapshot(),
+      worktrees: [],
+      switchTo: { path: '/repo/wt', name: 'feature/very-long-worktree-name' },
+    });
+    const match = /🧵 切换到 ([^"\\]+)/u.exec(json);
+    expect(match).not.toBeNull();
+    expect(displayWidth(match![1])).toBeLessThanOrEqual(16);
+    expect(match![1].endsWith('…')).toBe(true);
   });
 
   it('renders the missing-worktree warning even without a snapshot', () => {
