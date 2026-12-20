@@ -6,6 +6,7 @@ import { getLogger } from '../logger/index.js';
 import type { GitConfig } from '../config/index.js';
 import {
   canonicalGitPath,
+  parseNumstat,
   parseRevParse,
   parseStatusV2,
   sameGitPath,
@@ -229,26 +230,53 @@ export class GitObserver {
     const parsedRoots = parseRevParse(roots.stdout);
     if (!parsedRoots) return { snapshot: null, error: 'unavailable' };
 
-    const status = await this.exec(
-      [
-        '-c',
-        'core.fsmonitor=false',
-        '--no-optional-locks',
-        'status',
-        '--porcelain=v2',
-        '--branch',
-        '--untracked-files=normal',
-      ],
-      cwd,
-      this.opts.statusTimeoutMs,
-    );
+    const [status, diff, operation] = await Promise.all([
+      this.exec(
+        [
+          '-c',
+          'core.fsmonitor=false',
+          '--no-optional-locks',
+          'status',
+          '--porcelain=v2',
+          '--branch',
+          '--untracked-files=normal',
+        ],
+        cwd,
+        this.opts.statusTimeoutMs,
+      ),
+      this.exec(
+        [
+          '-c',
+          'core.fsmonitor=false',
+          '--no-optional-locks',
+          'diff',
+          '--no-ext-diff',
+          '--no-textconv',
+          '--numstat',
+          '-z',
+          '-M',
+          'HEAD',
+        ],
+        cwd,
+        this.opts.statusTimeoutMs,
+      ),
+      this.detectOperation(parsedRoots.gitDir),
+    ]);
     if (status.timedOut) return { snapshot: null, error: 'timeout' };
     if (status.code !== 0 || status.spawnError) {
       return { snapshot: null, error: 'unavailable' };
     }
 
     const parsed = parseStatusV2(status.stdout);
-    const operation = await this.detectOperation(parsedRoots.gitDir);
+    const lineChanges =
+      parsed.changes.untracked === 0 &&
+      parsed.changes.conflicted === 0 &&
+      parsed.branch.kind !== 'unborn' &&
+      !diff.timedOut &&
+      !diff.spawnError &&
+      diff.code === 0
+        ? (parseNumstat(diff.stdout) ?? undefined)
+        : undefined;
     return {
       snapshot: {
         worktreeRoot: parsedRoots.worktreeRoot,
@@ -257,6 +285,7 @@ export class GitObserver {
         linkedWorktree: !sameGitPath(parsedRoots.gitDir, parsedRoots.commonDir),
         branch: parsed.branch,
         changes: parsed.changes,
+        ...(lineChanges ? { lineChanges } : {}),
         operation,
         observedAt: Date.now(),
       },

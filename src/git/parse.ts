@@ -23,6 +23,11 @@ export interface GitChanges {
   conflicted: number;
 }
 
+export interface GitLineChanges {
+  additions: number;
+  deletions: number;
+}
+
 export interface GitSnapshot {
   worktreeRoot: string;
   gitDir: string;
@@ -30,6 +35,8 @@ export interface GitSnapshot {
   linkedWorktree: boolean;
   branch: GitBranchInfo;
   changes: GitChanges;
+  /** 仅在工作树改动可完整统计时存在；二进制、冲突等不可计条目会使其缺席。 */
+  lineChanges?: GitLineChanges;
   operation?: 'merge' | 'rebase' | 'cherry-pick' | 'revert' | 'bisect';
   observedAt: number;
 }
@@ -118,6 +125,37 @@ export function parseStatusV2(text: string): {
 
   const branch = buildBranchInfo(oid, head, upstream, ahead, behind);
   return { branch, changes: { staged, unstaged, untracked, conflicted } };
+}
+
+/**
+ * 解析 `git diff --numstat -z`。
+ *
+ * 二进制记录与不完整输出返回 null，避免把“不可统计”显示成零行变更。
+ */
+export function parseNumstat(text: string): GitLineChanges | null {
+  let additions = 0;
+  let deletions = 0;
+  const fields = text.split('\0');
+  for (let index = 0; index < fields.length; index += 1) {
+    const record = fields[index];
+    if (record === '') continue;
+    const firstTab = record.indexOf('\t');
+    const secondTab = record.indexOf('\t', firstTab + 1);
+    if (firstTab < 0 || secondTab < 0) return null;
+    const rawAdditions = record.slice(0, firstTab);
+    const rawDeletions = record.slice(firstTab + 1, secondTab);
+    const pathPart = record.slice(secondTab + 1);
+    if (!/^\d+$/u.test(rawAdditions) || !/^\d+$/u.test(rawDeletions)) return null;
+    additions += Number(rawAdditions);
+    deletions += Number(rawDeletions);
+    if (pathPart === '') {
+      if (index + 2 >= fields.length || fields[index + 1] === '' || fields[index + 2] === '') {
+        return null;
+      }
+      index += 2;
+    }
+  }
+  return { additions, deletions };
 }
 
 function buildBranchInfo(

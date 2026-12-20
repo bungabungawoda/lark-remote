@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { renderRunCard } from './run-renderer.js';
 import { createInitialRunState, finishRun } from './run-state.js';
-import { expectNoV1ActionContainer } from '../../tests/lib/card-view.js';
+import { collectCardTexts, expectNoV1ActionContainer } from '../../tests/lib/card-view.js';
 import type { GitSnapshot, GitStateView } from '../git/index.js';
 import { displayWidth } from '../common/text-width.js';
 
@@ -24,10 +24,10 @@ function snapshot(overrides: Partial<GitSnapshot> = {}): GitSnapshot {
   };
 }
 
-function render(git: GitStateView): { json: string } {
+function render(git: GitStateView): { card: unknown; json: string } {
   const state = finishRun(createInitialRunState('run-1'), 'done');
   const card = renderRunCard({ ...state, git });
-  return { json: JSON.stringify(card) };
+  return { card, json: JSON.stringify(card) };
 }
 
 describe('run card git row', () => {
@@ -37,8 +37,20 @@ describe('run card git row', () => {
     expectNoV1ActionContainer(json);
   });
 
-  it('keeps the git line within the narrow-screen budget', () => {
+  it('renders final line changes instead of the change count', () => {
     const { json } = render({
+      snapshot: snapshot({
+        changes: { staged: 1, unstaged: 1, untracked: 0, conflicted: 0 },
+        lineChanges: { additions: 12, deletions: 3 },
+      }),
+    });
+    expect(json).toContain('+12 -3');
+    expect(json).not.toContain('±2');
+    expectNoV1ActionContainer(json);
+  });
+
+  it('keeps the git line within the narrow-screen budget', () => {
+    const { card, json } = render({
       snapshot: snapshot({
         worktreeRoot: '/repo/a-very-long-worktree-name-that-should-be-dropped',
         linkedWorktree: true,
@@ -52,23 +64,25 @@ describe('run card git row', () => {
         changes: { staged: 1, unstaged: 2, untracked: 0, conflicted: 0 },
       }),
     });
-    const match = /🌿 ([^"\\]+)/u.exec(json);
-    expect(match).not.toBeNull();
-    expect(displayWidth(match![1])).toBeLessThanOrEqual(48);
-    expect(match![1]).not.toContain('wt:');
+    const gitLine = collectCardTexts(card).find((text) => text.includes('repo@'));
+    expect(gitLine).toBeDefined();
+    expect(displayWidth(gitLine!)).toBeLessThanOrEqual(48);
+    expect(gitLine).not.toContain('wt:');
+    expect(json).not.toContain('🌿');
   });
 
   it('renders a branch-change notice below the git line', () => {
-    const { json } = render({
+    const { card, json } = render({
       snapshot: snapshot(),
-      notice: '🌿 分支: main → feat/x',
+      notice: '分支: main → feat/x',
     });
-    expect(json).toContain('🌿 分支: main → feat/x');
+    expect(json).toContain('分支: main → feat/x');
+    expect(collectCardTexts(card).join('\n')).not.toContain('🌿');
     expectNoV1ActionContainer(json);
   });
 
   it('omits the git line when no snapshot is available', () => {
-    const { json } = render({ snapshot: null });
-    expect(json).not.toContain('🌿');
+    const { card } = render({ snapshot: null });
+    expect(collectCardTexts(card).some((text) => text.includes('repo@'))).toBe(false);
   });
 });

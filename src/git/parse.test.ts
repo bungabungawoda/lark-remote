@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseRevParse, parseStatusV2 } from './parse.js';
+import { parseNumstat, parseRevParse, parseStatusV2 } from './parse.js';
 
 describe('parseStatusV2', () => {
   it('clean branch', () => {
@@ -90,5 +90,24 @@ describe('parseRevParse', () => {
 
   it('rejects incomplete output', () => {
     expect(parseRevParse('/repo\n/repo/.git\n')).toBeNull();
+  });
+});
+
+describe('parseNumstat', () => {
+  it('sums final additions and deletions across regular and rename records', () => {
+    expect(parseNumstat('2\t1\ta.txt\0' + '3\t0\t\0old.txt\0new.txt\0')).toEqual({
+      additions: 5,
+      deletions: 1,
+    });
+  });
+
+  it('treats empty output as zero line changes', () => {
+    expect(parseNumstat('')).toEqual({ additions: 0, deletions: 0 });
+  });
+
+  it('rejects binary and malformed records', () => {
+    expect(parseNumstat('-\t-\timage.png\0')).toBeNull();
+    expect(parseNumstat('1\tx\tfile.txt\0')).toBeNull();
+    expect(parseNumstat('1\t0\t\0only-old-name.txt\0')).toBeNull();
   });
 });

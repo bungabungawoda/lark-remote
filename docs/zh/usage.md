@@ -272,7 +272,7 @@ lark-remote 运行期间会**阻止系统自动休眠**，以免远程连接不�
 工作目录在 Git 仓库内时，`/status` 和 Run 卡状态行会显示当前 worktree 的同一份只读快照：
 
 ```text
-🌿 lark-remote@feat/git-awareness · wt:feat-x · ±3 · ↑2↓1
+lark-remote@feat/git-awareness · wt:feat-x · +12 -3 · ↑2↓1
 ```
 
 - `repo@branch`：仓库名与当前分支；detached HEAD 显示 `detached:<short>`，未提交分支显示 `main(new)`。
@@ -282,11 +282,12 @@ lark-remote 运行期间会**阻止系统自动休眠**，以免远程连接不�
 - worktree: `/path/to/feat-x`（关联）
 ```
 
-- `±N`：staged、unstaged、untracked、conflicted 四类改动的总数。
+- `+A -D`：已跟踪文件相对 `HEAD` 的最终新增、删除行数；staged 与 unstaged 合并计算。
+- 存在未跟踪、冲突、二进制、unborn 分支或 diff 不可用时，回退为 `±N`：staged、unstaged、untracked、conflicted 四类改动总数。
 - `↑N↓M`：相对 upstream 的 ahead / behind；没有 upstream 时省略。
 - 进行中的 merge / rebase / cherry-pick / revert / bisect 会追加操作名。
 
-Run 结束时，卡片会刷新一次 Git 状态；分支发生变化时，额外显示一行 notice：`🌿 分支: main → feat/x`。bridge 只读观测，不执行写 Git 状态的命令。非 Git 目录不显示 Git 行，读取超时也不阻塞消息和 Run。
+Run 结束时，卡片会刷新一次 Git 状态；分支发生变化时，额外显示一行 notice：`分支: main → feat/x`。bridge 只读观测，不执行写 Git 状态的命令。非 Git 目录不显示 Git 行，读取超时也不阻塞消息和 Run。
 
 #### `/download`：直接下载文件
 

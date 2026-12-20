@@ -225,7 +225,7 @@ Any message not starting with `/` is forwarded to Claude. Messages starting with
 When the working directory is inside a Git repository, `/status` and the Run card's status line show the same read-only snapshot for the current worktree:
 
 ```text
-🌿 lark-remote@feat/git-awareness · wt:feat-x · ±3 · ↑2↓1
+lark-remote@feat/git-awareness · wt:feat-x · +12 -3 · ↑2↓1
 ```
 
 - `repo@branch`: repository name and current branch; detached HEAD shows `detached:<short>`, and an unborn branch shows `main(new)`.
@@ -235,11 +235,12 @@ When the working directory is inside a Git repository, `/status` and the Run car
 - worktree: `/path/to/feat-x`（关联）
 ```
 
-- `±N`: total staged, unstaged, untracked, and conflicted changes.
+- `+A -D`: final added and deleted line counts for tracked files against `HEAD`; staged and unstaged changes are combined.
+- When untracked files, conflicts, binary changes, an unborn branch, or an unavailable diff prevent complete counts, fall back to `±N`: the total staged, unstaged, untracked, and conflicted changes.
 - `↑N↓M`: ahead / behind relative to upstream; omitted when there is no upstream.
 - An in-progress merge / rebase / cherry-pick / revert / bisect appends the operation name.
 
-At Run end the card refreshes Git state once; when the branch changes, it also shows a one-line notice: `🌿 分支: main → feat/x`. The bridge only observes and never runs a command that writes Git state. Non-Git directories show no Git line, and a read timeout never blocks messages or Runs.
+At Run end the card refreshes Git state once; when the branch changes, it also shows a one-line notice: `分支: main → feat/x`. The bridge only observes and never runs a command that writes Git state. Non-Git directories show no Git line, and a read timeout never blocks messages or Runs.
 
 #### `/download`: Send a File Directly
 

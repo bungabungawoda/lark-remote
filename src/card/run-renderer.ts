@@ -673,7 +673,7 @@ function statusRow(state: RunState): object {
 function gitRow(state: RunState): object[] {
   const elements: object[] = [];
   if (state.git?.snapshot) {
-    elements.push(markdownDiv(`🌿 ${formatRunCardGitLine(state.git.snapshot)}`, 'notation'));
+    elements.push(markdownDiv(formatRunCardGitLine(state.git.snapshot), 'notation'));
   }
   if (state.git?.notice) {
     elements.push(markdownDiv(`_${state.git.notice}_`, 'notation'));

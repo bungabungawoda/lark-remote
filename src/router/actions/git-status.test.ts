@@ -31,8 +31,19 @@ describe('cmdStatus git line', () => {
     });
     sessionStore.setCwd(ctx.userId, repo);
     const result = await router.cmdStatus(ctx);
-    expect(result.markdown).toContain('- git: 🌿');
-    expect(result.markdown).toContain('@main');
+    expect(result.markdown).toMatch(/- git: [^\n]+@main/);
+    expect(result.markdown).not.toContain('🌿');
+  });
+
+  it('shows final line changes for a dirty workspace', async () => {
+    const repo = initRepo();
+    fs.writeFileSync(path.join(repo, 'a.txt'), 'two\n');
+    const { router, sessionStore } = createRouterFixture({
+      tmpDir: makeTempDir('lark-git-cmd-status-lines-router-'),
+    });
+    sessionStore.setCwd(ctx.userId, repo);
+    const result = await router.cmdStatus(ctx);
+    expect(result.markdown).toMatch(/- git: [^\n]+@main · \+1 -1/);
   });
 
   it('reports a non-git directory', async () => {

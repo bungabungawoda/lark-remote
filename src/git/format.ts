@@ -22,13 +22,20 @@ export function branchLabel(branch: GitBranchInfo): string {
   return branch.name;
 }
 
+function changesLabel(snapshot: GitSnapshot): string | undefined {
+  const { additions = 0, deletions = 0 } = snapshot.lineChanges ?? {};
+  if (additions + deletions > 0) return `+${additions} -${deletions}`;
+  const total = Object.values(snapshot.changes).reduce((sum, count) => sum + count, 0);
+  return total > 0 ? `±${total}` : undefined;
+}
+
 function baseParts(snapshot: GitSnapshot): string[] {
   const gitBase = path.basename(snapshot.commonDir);
   const repo = gitBase === '.git' ? path.basename(path.dirname(snapshot.commonDir)) : gitBase;
   const parts = [`${repo}@${branchLabel(snapshot.branch)}`];
   if (snapshot.linkedWorktree) parts.push(`wt:${path.basename(snapshot.worktreeRoot)}`);
-  const total = Object.values(snapshot.changes).reduce((sum, count) => sum + count, 0);
-  if (total > 0) parts.push(`±${total}`);
+  const changes = changesLabel(snapshot);
+  if (changes) parts.push(changes);
   const { ahead, behind } = snapshot.branch;
   if (ahead > 0 || behind > 0) {
     parts.push(`${ahead > 0 ? `↑${ahead}` : ''}${behind > 0 ? `↓${behind}` : ''}`);
@@ -86,7 +93,7 @@ export function formatStatusGitLines(state: GitState): string[] {
           : '非 git 目录';
     return [`- git: ${label}`];
   }
-  const lines = [`- git: 🌿 ${formatGitLine(state.snapshot)}`];
+  const lines = [`- git: ${formatGitLine(state.snapshot)}`];
   if (state.snapshot.linkedWorktree) {
     lines.push(`- worktree: \`${state.snapshot.worktreeRoot}\`（关联）`);
   }
@@ -102,7 +109,7 @@ export function toGitStateView(end: GitState, startSnapshot?: GitSnapshot): GitS
     if (from !== to) {
       return {
         snapshot,
-        notice: `🌿 分支: ${from} → ${to}`,
+        notice: `分支: ${from} → ${to}`,
       };
     }
   }

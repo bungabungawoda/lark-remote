@@ -33,6 +33,18 @@ describe('formatGitLine', () => {
     expect(formatGitLine(snapshot())).toBe('repo@feat/x · ±3 · ↑2↓1');
   });
 
+  it('replaces the change count with final line changes', () => {
+    expect(formatGitLine(snapshot({ lineChanges: { additions: 12, deletions: 3 } }))).toBe(
+      'repo@feat/x · +12 -3 · ↑2↓1',
+    );
+  });
+
+  it('falls back to the change count when line changes are zero', () => {
+    expect(formatGitLine(snapshot({ lineChanges: { additions: 0, deletions: 0 } }))).toBe(
+      'repo@feat/x · ±3 · ↑2↓1',
+    );
+  });
+
   it('shows only the current linked worktree segment', () => {
     expect(formatGitLine(snapshot({ worktreeRoot: '/repo/feat-x', linkedWorktree: true }))).toBe(
       'repo@feat/x · wt:feat-x · ±3 · ↑2↓1',
@@ -71,6 +83,19 @@ describe('formatGitLine', () => {
     expect(displayWidth(line)).toBeLessThanOrEqual(48);
     expect(line).not.toContain('wt:');
   });
+
+  it('keeps line changes within the narrow-screen budget', () => {
+    const line = formatRunCardGitLine(
+      snapshot({
+        worktreeRoot: '/repo/a-very-long-worktree-name-that-should-be-dropped',
+        linkedWorktree: true,
+        branch: { ...snapshot().branch, name: 'feature/very-long-branch-name' },
+        lineChanges: { additions: 123456, deletions: 654321 },
+      }),
+    );
+    expect(displayWidth(line)).toBeLessThanOrEqual(48);
+    expect(line).toContain('+123456 -654321');
+  });
 });
 
 describe('formatStatusGitLines', () => {
@@ -83,8 +108,13 @@ describe('formatStatusGitLines', () => {
 
   it('shows the git line for a repository', () => {
     expect(formatStatusGitLines({ snapshot: snapshot() })).toEqual([
-      '- git: 🌿 repo@feat/x · ±3 · ↑2↓1',
+      '- git: repo@feat/x · ±3 · ↑2↓1',
     ]);
+    expect(
+      formatStatusGitLines({
+        snapshot: snapshot({ lineChanges: { additions: 12, deletions: 3 } }),
+      }),
+    ).toEqual(['- git: repo@feat/x · +12 -3 · ↑2↓1']);
   });
 
   it('prints the current linked worktree', () => {
@@ -92,10 +122,7 @@ describe('formatStatusGitLines', () => {
       formatStatusGitLines({
         snapshot: snapshot({ worktreeRoot: '/repo/feat-x', linkedWorktree: true }),
       }),
-    ).toEqual([
-      '- git: 🌿 repo@feat/x · wt:feat-x · ±3 · ↑2↓1',
-      '- worktree: `/repo/feat-x`（关联）',
-    ]);
+    ).toEqual(['- git: repo@feat/x · wt:feat-x · ±3 · ↑2↓1', '- worktree: `/repo/feat-x`（关联）']);
   });
 });
 
@@ -107,7 +134,7 @@ describe('toGitStateView', () => {
     });
     const view = toGitStateView({ snapshot: end }, start);
     expect(view.snapshot).toBe(end);
-    expect(view.notice).toBe('🌿 分支: feat/x → feat/y');
+    expect(view.notice).toBe('分支: feat/x → feat/y');
   });
 
   it('keeps the start snapshot when the run-end refresh fails', () => {

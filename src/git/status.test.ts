@@ -52,6 +52,7 @@ describe('GitObserver', () => {
       branch: { kind: 'branch', name: 'main' },
       changes: { staged: 0, unstaged: 1, untracked: 1, conflicted: 0 },
     });
+    expect(state.snapshot?.lineChanges).toBeUndefined();
     expect(canonicalComparePath(state.snapshot!.worktreeRoot)).toBe(canonicalComparePath(dir));
     expect(canonicalComparePath(state.snapshot!.commonDir)).toBe(
       canonicalComparePath(path.join(dir, '.git')),
@@ -84,6 +85,44 @@ describe('GitObserver', () => {
     const observer = new GitObserver(OPTS);
     const state = await observer.state(dir);
     expect(state.snapshot?.operation).toBe('merge');
+    expect(state.snapshot?.lineChanges).toBeUndefined();
+  });
+
+  it('counts staged and unstaged overlays as one final diff', async () => {
+    const dir = initRepo();
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'two\n');
+    git(dir, 'add', 'a.txt');
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'three\n');
+    const observer = new GitObserver(OPTS);
+    const state = await observer.state(dir);
+    expect(state.snapshot).toMatchObject({
+      changes: { staged: 1, unstaged: 1, untracked: 0, conflicted: 0 },
+      lineChanges: { additions: 1, deletions: 1 },
+    });
+  });
+
+  it('omits line changes when a tracked binary file changed', async () => {
+    const dir = initRepo();
+    const binary = path.join(dir, 'image.bin');
+    fs.writeFileSync(binary, Buffer.from([0, 1]));
+    git(dir, 'add', 'image.bin');
+    git(dir, 'commit', '-qm', 'binary');
+    fs.writeFileSync(binary, Buffer.from([0, 2]));
+    const observer = new GitObserver(OPTS);
+    const state = await observer.state(dir);
+    expect(state.snapshot?.changes.unstaged).toBe(1);
+    expect(state.snapshot?.lineChanges).toBeUndefined();
+  });
+
+  it('omits line changes on an unborn branch', async () => {
+    const dir = makeTempDir('lark-git-unborn-');
+    git(dir, 'init', '-q', '-b', 'main');
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'one\n');
+    git(dir, 'add', 'a.txt');
+    const observer = new GitObserver(OPTS);
+    const state = await observer.state(dir);
+    expect(state.snapshot?.branch.kind).toBe('unborn');
+    expect(state.snapshot?.lineChanges).toBeUndefined();
   });
 
   it('refreshes the branch when a run ends', async () => {

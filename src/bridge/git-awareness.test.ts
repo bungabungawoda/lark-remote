@@ -61,9 +61,9 @@ describe('bridge git awareness', () => {
     await router.handle('hello', ctx);
 
     const card = JSON.stringify(connector._cards.at(-1));
-    expect(card).toContain('🌿');
+    expect(card).not.toContain('🌿');
     expect(card).toContain('feat/next');
-    expect(card).toContain('🌿 分支: main → feat/next');
+    expect(card).toContain('分支: main → feat/next');
     expect(samePathLoose(sessionStore.getCwd(ctx.userId) ?? '', main)).toBe(true);
   });
 });
