@@ -55,7 +55,11 @@ export abstract class CardSession<S, RO = unknown> {
       renderOptions?: RO;
       startTimeoutMs?: number;
       settleTimeoutMs?: number;
-      /** update/push 合批窗口，默认 100ms（0 = 禁用合批，每事件立即 flush）。 */
+      /**
+       * update/push 合批窗口，默认 250ms（0 = 禁用合批，每事件立即 flush）。
+       * 飞书单条消息卡片更新上限约 5 次/秒；250ms 把流式更新压到 ≤4 次/秒，
+       * 留出终态帧/兜底 patch 的余量。
+       */
       coalesceMs?: number;
     },
   ) {
@@ -73,7 +77,7 @@ export abstract class CardSession<S, RO = unknown> {
       this.resolveController = resolve;
       this.rejectController = reject;
     });
-    this.coalesceMs = opts.coalesceMs ?? 100;
+    this.coalesceMs = opts.coalesceMs ?? 250;
   }
 
   /** 调度一次延迟 flush。 — 已有 pending 调度则复用（合批核心）；否则起一个 coalesceMs 定时器。 */

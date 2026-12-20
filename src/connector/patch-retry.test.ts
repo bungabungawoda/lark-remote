@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest';
-import { FeishuConnector, PATCH_MAX_RETRIES } from './index.js';
+import { FeishuConnector, PATCH_MAX_RETRIES, PATCH_RATE_LIMIT_MAX_RETRIES } from './index.js';
 import { AppConfigSchema, type AppConfig } from '../config/index.js';
 
 /** Narrow patch signature (mirrors the production PatchableMessageService boundary). */
@@ -63,6 +63,20 @@ function socketClosedError(): Error {
   });
 }
 
+/** Feishu 230020: HTTP 400 with a business code in the response body. */
+function messageUpdateTooFrequentError(): Error {
+  return Object.assign(new Error('Request failed with status code 400'), {
+    isAxiosError: true,
+    response: {
+      status: 400,
+      data: {
+        code: 230020,
+        msg: 'This operation triggers the frequency limit, ext=Update the single messages too frequently',
+      },
+    },
+  });
+}
+
 function getWrappedPatch(connector: FeishuConnector) {
   return connector.channel.rawClient.im.v1.message.patch;
 }
@@ -123,6 +137,42 @@ describe('message.patch retry on transient errors', () => {
     const connector = new FeishuConnector(config);
     await expect(getWrappedPatch(connector)(request)).rejects.toBe(bug);
     expect(patchStub).toHaveBeenCalledTimes(1);
+  }, 20_000);
+
+  it('retries 230020 with second-level backoff and returns the eventual success', async () => {
+    patchStub
+      .mockRejectedValueOnce(messageUpdateTooFrequentError())
+      .mockResolvedValueOnce({ code: 0, msg: 'ok' });
+
+    vi.useFakeTimers();
+    try {
+      const connector = new FeishuConnector(config);
+      const pending = getWrappedPatch(connector)(request);
+      const expectation = expect(pending).resolves.toEqual({ code: 0, msg: 'ok' });
+      await vi.advanceTimersByTimeAsync(1000);
+      await expectation;
+      expect(patchStub).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 20_000);
+
+  it(`gives up after ${PATCH_RATE_LIMIT_MAX_RETRIES} rate-limit retries`, async () => {
+    const rateLimited = messageUpdateTooFrequentError();
+    patchStub.mockRejectedValue(rateLimited);
+
+    vi.useFakeTimers();
+    try {
+      const connector = new FeishuConnector(config);
+      const pending = getWrappedPatch(connector)(request);
+      const expectation = expect(pending).rejects.toBe(rateLimited);
+      // 1s + 2s + 4s；推进到超过总退避时间，确保最后一次重试已经执行。
+      await vi.advanceTimersByTimeAsync(7000);
+      await expectation;
+      expect(patchStub).toHaveBeenCalledTimes(PATCH_RATE_LIMIT_MAX_RETRIES + 1);
+    } finally {
+      vi.useRealTimers();
+    }
   }, 20_000);
 
   it('still passes business-code responses through without retrying', async () => {

@@ -34,6 +34,7 @@ Therefore:
 - Controller ready does not mean the stream Promise has completed;
 - `RunCardSession.start()` can only wait for controller ready, not for the entire stream;
 - Cards do not write `streaming_mode` by default. Whether this field triggers client-side animations can only be verified on a real device.
+- The program coalesces updates at 250ms by default (≤4 updates/s), below Feishu's roughly 5 updates/s per-message limit; HTTP 400 + `code=230020` is retried by `patchWithRetry` with 1s/2s/4s backoff.
 
 ## 3. Data Flow
 
@@ -239,6 +240,10 @@ Continue consuming agent events; after the run ends, send a single static termin
 
 Prefer calling `updateCard(messageId, finalCard)` to finalize the original card. Only when the original message also cannot be updated is a second fallback card allowed.
 
+### Stop button on an already-finished run
+
+When the run has exited but the original card still shows running because the terminal patch failed, clicking Stop first replies "This task has already ended" and then finalizes the original card in place from the terminal snapshot (`updateCardInPlace`). A text-only reply would leave the Stop button visible and invite repeated clicks.
+
 ### Compact card stream failure
 
 `/compact` shares `RunCardSession` with runs and the same "finalize in place, then fall back" rule: when `settle()` returns `unsent` (the card stream never started or never settled), a static terminal card is sent. Otherwise the user only sees "Compact triggered" and a reaction, with neither the failure nor its cause.
@@ -246,6 +251,8 @@ Prefer calling `updateCard(messageId, finalCard)` to finalize the original card.
 ### Fallback completion notification
 
 The completion notification sent after a failed stream card follows the terminal state for its title and template (done green / error red / interrupted grey / idle_timeout and goal_continuing orange). An errored run is never reported as a completed session.
+
+When the notification belongs to the current session, the "Switch to this session" button becomes "✓ Current session" and is disabled; there is no other target to switch to, and clicking it would only create a duplicate resume card.
 
 ### Preventing permanent blocking
 
@@ -273,6 +280,7 @@ Extensive unit tests under `src/card/` and `src/bridge/` cover:
 - Stream lifecycle, startup/settle timeouts, degradation before and after initial send;
 - Work queue, stop control lane, identity validation, and idle watchdog;
 - Normal path single card without end separator;
+- 230020 rate-limit backoff and 250ms default coalescing;
 - Throttle patch detach rejection unhandledRejection fallback.
 
 Run tests: `bun test`; type check: `bun run typecheck`.
@@ -285,6 +293,6 @@ Real Feishu environment acceptance criteria (already live, maintained in regular
 - Stop action callback (bound to `runId`);
 - done/error/interrupted/idle_timeout/finalizing client-side behavior;
 - Chinese, emoji, many tools, and very long body text;
-- Card schema, throttling (99991400), and final finalization.
+- Card schema, throttling (99991400 / 230020), and final finalization.
 
 External chat permission errors (230027) and other 4xx Feishu business errors are classified as recoverable by `classifyRejection`, only logged without exiting the process.

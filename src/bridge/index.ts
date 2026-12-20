@@ -2245,6 +2245,9 @@ export class Bridge {
         maxEvents: COMPLETION_NOTIFICATION_MAX_EVENTS,
       });
       const { events, usage } = content;
+      // 完成卡默认发在当前会话上：此时按钮再点「切换到此会话」只会重复
+      // 弹一张恢复卡。绑定仍是该 session 时置灰并改文案，避免误导。
+      const isCurrentSession = this.sessionStore.getSessionId(ctx.userId, agentKind) === sessionId;
 
       const card = buildSessionHistoryCard(
         {
@@ -2258,7 +2261,7 @@ export class Bridge {
           headerText: `📂 \`${cwd}\`\n会话: **${sessionId}**`,
           title: presentation.title,
           ...(presentation.result ? { usageResult: presentation.result } : {}),
-          actions: [resumeUseButton(sessionId, agentKind, cwd)],
+          actions: [resumeUseButton(sessionId, agentKind, cwd, { current: isCurrentSession })],
           headerTemplate: presentation.template,
         },
       );

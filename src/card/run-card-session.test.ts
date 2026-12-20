@@ -1,8 +1,61 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { CardStreamController } from '@larksuite/channel';
 import { RunCardSession } from './run-card-session.js';
 
 describe('RunCardSession', () => {
+  it('coalesces stream updates to at most 4/s by default', async () => {
+    vi.useFakeTimers();
+    try {
+      const updates: object[] = [];
+      const controller: CardStreamController = {
+        messageId: 'card-coalesce',
+        current: {},
+        update: async (card) => {
+          updates.push(typeof card === 'function' ? card({}) : card);
+        },
+      };
+      const connector = {
+        streamCard: async (
+          _chatId: string,
+          _initial: object,
+          producer: (ctrl: CardStreamController) => Promise<void>,
+        ) => {
+          await producer(controller);
+          return 'card-coalesce';
+        },
+        updateCard: async () => {},
+      };
+      const session = new RunCardSession({
+        connector,
+        chatId: 'chat-1',
+        runId: 'run-coalesce',
+      });
+
+      await session.start();
+      // start() 会先推一帧 initial controller update；从空数组重新计数，
+      // 只观察 push 触发的合批 flush。
+      updates.length = 0;
+      await session.push({
+        type: 'assistant',
+        message: { content: [{ type: 'text', text: 'first' }] },
+      });
+      await session.push({
+        type: 'assistant',
+        message: { content: [{ type: 'text', text: 'second' }] },
+      });
+
+      await vi.advanceTimersByTimeAsync(249);
+      expect(updates).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(updates).toHaveLength(1);
+
+      await session.finish('done', { resultSubtype: 'success' });
+      await session.settle();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('test_anchor_start_resolves_when_controller_is_ready_not_when_producer_finishes', async () => {
     let producerFinished = false;
     const updates: object[] = [];

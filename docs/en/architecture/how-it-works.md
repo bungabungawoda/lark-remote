@@ -152,7 +152,7 @@ stateDiagram-v2
 Two key points:
 
 - **Cards have a size cap**. Feishu limits a card to roughly 28KB, so a card is a lossy progress summary: old thinking is pushed out of a rolling window. The AI's **final answer** is always kept in full; when even that cannot fit, the program writes the full answer into a Markdown file, sends the file, and leaves a one-line notice on the card.
-- **Updates are throttled**. The AI may emit dozens of events per second; the program batches card updates to avoid Feishu rate limits.
+- **Updates are throttled**. The AI may emit dozens of events per second; the program batches card updates (250ms by default) to avoid Feishu rate limits.
 
 Details in [streaming-card.md](streaming-card.md).
 

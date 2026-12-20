@@ -243,6 +243,8 @@ describe('RunCardSession push coalescing', () => {
       connector,
       chatId: 'chat-1',
       runId: 'run-coal',
+      // 本用例验证合批语义，不验证默认窗口；显式 100ms 保持原有推进节奏。
+      coalesceMs: 100,
     });
     await session.start();
 
@@ -303,6 +305,7 @@ describe('RunCardSession push coalescing', () => {
       connector,
       chatId: 'chat-1',
       runId: 'run-inflight',
+      coalesceMs: 100,
     });
     await session.start();
     const updatesAfterStart = updates.length;

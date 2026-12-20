@@ -67,7 +67,8 @@ describe('RunCardSession flush semantics', () => {
     controller.update = async () => {
       throw new Error('coalesced controller update failed');
     };
-    const session = makeSession();
+    // 本用例验证 flush 语义，不验证默认窗口；显式 100ms 保持原有推进节奏。
+    const session = makeSession({ coalesceMs: 100 });
     await session.start();
 
     await pushText(session, 'coalesced');
@@ -84,6 +85,7 @@ describe('RunCardSession flush semantics', () => {
       throw new Error('coalesced controller failed');
     };
     const session = makeSession({
+      coalesceMs: 100,
       connectorUpdateCard: async () => {
         throw new Error('coalesced fallback failed');
       },
@@ -115,7 +117,7 @@ describe('RunCardSession flush semantics', () => {
       const resolved = typeof card === 'function' ? (card as (cur: object) => object)({}) : card;
       patches.push(JSON.stringify(resolved).includes('已完成') ? 'TERMINAL' : 'PRE');
     };
-    const session = makeSession({ runId: 'run-p2' });
+    const session = makeSession({ coalesceMs: 100, runId: 'run-p2' });
     await session.start();
     patches.length = 0;
 
@@ -234,7 +236,7 @@ describe('RunCardSession flush semantics', () => {
         });
       }
     };
-    const session = makeSession({ runId: 'run-if' });
+    const session = makeSession({ coalesceMs: 100, runId: 'run-if' });
     await session.start();
 
     await pushText(session, 'event-1');

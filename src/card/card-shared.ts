@@ -96,10 +96,18 @@ export function resumeCompactButton(sessionId: string, agent: string): object {
   return cardButton('🗜 Compact', { cmd: 'resume.compact', sessionId, agent }, { type: 'primary' });
 }
 
-export function resumeUseButton(sessionId: string, agent: AgentKind, cwd: string): object {
+export function resumeUseButton(
+  sessionId: string,
+  agent: AgentKind,
+  cwd: string,
+  opts: { current?: boolean } = {},
+): object {
   return cardButton(
-    '🔁 切换到此会话',
+    opts.current ? '✓ 当前会话' : '🔁 切换到此会话',
     { cmd: 'resume.use', sessionId, agent, cwd },
-    { type: 'primary' },
+    {
+      type: opts.current ? 'default' : 'primary',
+      ...(opts.current ? { disabled: true } : {}),
+    },
   );
 }

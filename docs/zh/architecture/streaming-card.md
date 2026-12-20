@@ -34,6 +34,8 @@ Run/Bash 卡片的 CardKit 2.0 单卡流式架构说明，覆盖数据流、状�
 - controller ready 不等于 stream Promise 完成；
 - `RunCardSession.start()` 只能等待 controller ready，不能等待整个 stream；
 - 卡片默认不写 `streaming_mode`。该字段是否有客户端动效只能真机验证。
+- 程序侧合批窗口默认 250ms（≤4 次/秒），低于飞书单条消息约 5 次/秒的更新上限；
+  HTTP 400 + `code=230020` 由 `patchWithRetry` 按 1s/2s/4s 退避。
 
 ## 3. 数据流
 
@@ -262,6 +264,12 @@ run。
 优先调用 `updateCard(messageId, finalCard)` 定型原卡片。只有原消息也无法更新时，才允许
 发送第二张兜底卡片。
 
+### 已结束 run 的停止按钮
+
+run 已退出但原卡因终态 patch 失败仍停在运行态时，点停止会先回「该任务已结束，
+无需终止」，再用终态快照原地定型原卡（`updateCardInPlace`）。只回文本会让卡片
+继续显示停止按钮，用户会反复点。
+
 ### Compact 卡片流失败
 
 `/compact` 与 run 共用 `RunCardSession`，也共用「原地定型 + 静态兜底」：`settle()` 返回
@@ -272,6 +280,8 @@ run。
 
 流式卡失败后补发的完成通知卡同样按终态渲染标题与配色（done 绿 / error 红 /
 interrupted 灰 / idle_timeout 与 goal_continuing 橙），不会再给出错的 run 写「会话已完成」。
+完成卡属于当前会话时，「切换到此会话」按钮显示「✓ 当前会话」并置灰——此时按钮
+没有可切换的目标，点它只会再生成一张重复的恢复卡。
 
 ### 防止永久阻塞
 
@@ -297,6 +307,7 @@ interrupted 灰 / idle_timeout 与 goal_continuing 橙），不会再给出错�
 - stream 生命周期、启动/settle 超时、initial 前后失败降级；
 - work queue、stop control lane、身份校验与 idle watchdog；
 - 正常路径单卡且无结束分隔线；
+- 230020 限流退避重试与默认 250ms 合批；
 - throttle patch detach rejection 的 unhandledRejection 兜底。
 
 跑测试：`bun test`；类型检查：`bun run typecheck`。
@@ -309,6 +320,6 @@ interrupted 灰 / idle_timeout 与 goal_continuing 橙），不会再给出错�
 - stop action 回调（绑 `runId`）；
 - done/error/interrupted/idle_timeout/finalizing 客户端表现；
 - 中文、emoji、大量工具和超长正文；
-- 卡片 schema、限流（99991400）及最终定型。
+- 卡片 schema、限流（99991400 / 230020）及最终定型。
 
 外部聊天权限错误（230027）等 4xx 飞书业务错误被 `classifyRejection` 判 recoverable，只记日志不退出进程。

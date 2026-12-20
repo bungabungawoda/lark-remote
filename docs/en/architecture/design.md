@@ -361,9 +361,11 @@ DSH's stop is not "kill a local child process": the turn runs inside the shared 
 
 When claude exits abnormally, the last chunk of stdout data may lack a trailing `\n`, and `readline` would drop that line. Use manual buffer handling: split by `\n` in the `data` event, store the last segment as `partialLine`, and manually flush on `stdout 'close'`.
 
-### 9.5 Feishu Rate Limiting (Error Code 99991400)
+### 9.5 Feishu Rate Limiting (Error Codes 99991400 / 230020)
 
 New message sending is approximately 5 req/s. `sendWithRetry` retries once after sleeping 200ms for retryable errors: SDK's `rate_limited` (HTTP 429, SDK has built-in backoff retry, this is just a fallback), and Feishu business codes 99991400/99991401 (frequency control) — the latter are classified as `permission_denied` by `@larksuite/channel@0.7.1`'s `classifyError`, and the SDK fail-fasts on `permission_denied`. `shouldRetrySendError` must identify them from the `cause` chain (`cause.response.data.code`) to prevent the rate-limit retry path from dying. Regular `permission_denied` (e.g., missing scope) is not retried. Run card patches are controlled by the channel SDK's throttle + FIFO UpdateQueue; thinking and tool use/result are always rendered; update volume is bounded by the throttle and the lossy window.
+
+Single-message card updates have a separate 230020 limit (`Update the single messages too frequently`): streaming cards coalesce updates at 250ms by default (≤4 updates/s), below Feishu's roughly 5 updates/s per-message limit. `patchWithRetry` retries HTTP 400 + `response.data.code=230020` with 1s/2s/4s backoff before the upper layer falls back to a new card. The 230020 path is scoped to `message.patch` and does not widen the shared `isRetryableDeliveryError` used by reactions.
 
 ### 9.6 Serial Message Processing
 
@@ -386,7 +388,7 @@ When there is no local activeRun (a restored session, a previous bridge instance
 
 **Three hardenings landed in the same batch**:
 
-- Completion notification card: `sendCompletionNotificationCard` reads session content with `maxEvents: 5`, sends via `sendResult` (with `enforceCardBudget` as fallback), no longer directly calls the connector — long session cards will no longer exceed 28KB and be silently rejected by Feishu.
+- Completion notification card: `sendCompletionNotificationCard` reads session content with `maxEvents: 5`, sends via `sendResult` (with `enforceCardBudget` as fallback), no longer directly calls the connector — long session cards will no longer exceed 28KB and be silently rejected by Feishu. When the notification belongs to the current session, the "Switch to this session" button becomes "✓ Current session" and is disabled, so clicking it cannot spawn a duplicate resume card.
 - Bash `!` process: `BashProcessRunner` registers to the process-level exit dispatcher during the process's lifetime (same source as the agent runners); on `/restart`/SIGTERM, it group-kills bash and its child processes; on `run()` completion it unregisters — `!sleep 3600` will no longer become orphaned.
 - Caching: session read caching uniformly uses "TTL based on cache write time + bounded LRU/FIFO".
 

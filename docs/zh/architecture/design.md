@@ -515,7 +515,7 @@ claude 异常退出时 stdout 最后一块数据可能无尾部 `\n`，`readline
 用手动 buffer 处理：`data` 事件里按 `\n` 切分，最后一段存 `partialLine`，
 在 `stdout 'close'` 时手动 flush。
 
-### 9.5 飞书限流（错误码 99991400）
+### 9.5 飞书限流（错误码 99991400 / 230020）
 
 新消息发送约 5 req/s。`sendWithRetry` 对可重试错误 sleep 200ms 后重试一次：SDK 的
 `rate_limited`（HTTP 429，SDK 已内置退避重试，此处仅作兜底），以及飞书业务码
@@ -525,6 +525,11 @@ claude 异常退出时 stdout 最后一块数据可能无尾部 `\n`，`readline
 限流重试路径死掉。普通 `permission_denied`（如缺 scope）不重试。
 run 卡片 patch 由 channel SDK 的 throttle + FIFO UpdateQueue 控制；thinking 与
 tool use/result 恒常展示，更新量靠 throttle 和有损窗口控制。
+单条消息卡片更新还有独立的 230020（`Update the single messages too frequently`）
+限流：流式卡默认合批 250ms（≤4 次/秒），低于飞书约 5 次/秒的单条消息更新上限；
+`patchWithRetry` 对 HTTP 400 + `response.data.code=230020` 按 1s/2s/4s 退避重试，
+仍失败才交给上层兜底卡。230020 只加在 `message.patch` 的重试路径，不扩散到
+reaction 等共用 `isRetryableDeliveryError` 的调用。
 
 ### 9.6 消息串行处理
 
@@ -565,7 +570,8 @@ resolve 到新 cwd 的竞态——先到者占 `activeRuns`，后到者 busy-dro
 
 - 完成通知卡：`sendCompletionNotificationCard` 读会话内容带
   `maxEvents: 5`，发送走 `sendResult`（`enforceCardBudget` 兜底），不再直连
-  connector——长会话卡片不会再超 28KB 被飞书静默拒绝。
+  connector——长会话卡片不会再超 28KB 被飞书静默拒绝。完成卡属于当前会话时，
+  「切换到此会话」按钮改为「✓ 当前会话」并置灰，避免点击后重复生成恢复卡。
 - bash `!` 进程：`BashProcessRunner` 在进程存活期注册到进程级 exit
   分发器（与各 agent runner 同源；DSH 的全局进程不归 runner 所有，故不注册），`/restart`/SIGTERM 时组杀 bash 及其子
   进程，run() 结束注销——`!sleep 3600` 不再孤儿化。

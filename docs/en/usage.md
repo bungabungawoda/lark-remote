@@ -455,6 +455,7 @@ Cards have a strict UTF-8 byte budget and are lossy progress summaries, not comp
 | Bridge exits abnormally                          | Orphaned claude processes are cleaned up (on startup, pid file is read to kill orphans)         |
 | Duplicate launch with same configDir             | Second instance exits immediately and reports existing pid                                      |
 | Feishu rate limiting (99991400)                  | Automatically sleeps 200ms and retries once                                                     |
+| Card update too frequent (230020)                | Retries with 1s/2s/4s backoff; falls back to a new card only after that                         |
 | `/ls` file send failure                          | Returns `Failed to send file: ...`; files over 30MB are rejected before upload                  |
 | Concurrent message arrival                       | Processed serially (Promise chain); will not start multiple claude processes                    |
 | Sending a message after `/cd`                    | Session is cleared; a new conversation starts (without `--resume`)                              |

@@ -275,6 +275,17 @@ export const PATCH_MAX_RETRIES = 3;
 /** 重试退避基数（ms）；第 n 次重试前等待 n × 基数，给对端恢复的时间。 */
 const PATCH_RETRY_BASE_DELAY_MS = 150;
 /**
+ * 飞书「单条消息更新太频繁」（230020）的重试上限。
+ *
+ * 这是业务码，不是传输层瞬态错误；退避必须按秒级走，150ms 的传输层退避
+ * 还在限流窗口内，重试只会继续撞 400。3 次退避（1s/2s/4s）覆盖常见的
+ * 限流窗口，仍失败则交给上层兜底卡。
+ */
+export const PATCH_RATE_LIMIT_MAX_RETRIES = 3;
+const PATCH_RATE_LIMIT_BASE_DELAY_MS = 1000;
+/** 飞书业务码：单条消息卡片更新频率超限。 */
+const FEISHU_MESSAGE_UPDATE_TOO_FREQUENT = 230020;
+/**
  * 表情 reaction 的重试上限。
  *
  * reaction 是 fire-and-forget，但它是用户可见的状态信号（Typing / 终态表情）。
@@ -290,9 +301,15 @@ const MEDIA_UPLOAD_TIMEOUT_MS = 120_000;
 function formatErrorForLog(err: unknown): string {
   if (err instanceof Error) {
     // For axios errors, extract useful info without circular refs
-    const axiosErr = err as { response?: { status?: number }; code?: string };
+    const axiosErr = err as {
+      response?: { status?: number; data?: { code?: unknown } };
+      code?: string;
+    };
     if (axiosErr.response?.status) {
-      return `${err.message} (HTTP ${axiosErr.response.status})`;
+      const businessCode = axiosErr.response.data?.code;
+      return `${err.message} (HTTP ${axiosErr.response.status}${
+        typeof businessCode === 'number' ? `, code ${businessCode}` : ''
+      })`;
     }
     if (axiosErr.code) {
       return `${err.message} (code: ${axiosErr.code})`;
@@ -300,6 +317,24 @@ function formatErrorForLog(err: unknown): string {
     return err.message;
   }
   return String(err);
+}
+
+/** 读取飞书响应体里的业务码（直接响应或 cause 链上的 axios 错误）。 */
+function feishuBusinessCode(err: unknown): number | undefined {
+  if (err == null || typeof err !== 'object') return undefined;
+  const direct = (err as { response?: { data?: { code?: unknown } } }).response?.data?.code;
+  if (typeof direct === 'number') return direct;
+  const cause = (err as { cause?: unknown }).cause;
+  if (cause && cause !== err && typeof cause === 'object') {
+    const nested = (cause as { response?: { data?: { code?: unknown } } }).response?.data?.code;
+    if (typeof nested === 'number') return nested;
+  }
+  return undefined;
+}
+
+/** 单条消息卡片更新频率超限：值得等一个限流窗口再重试。 */
+function isFeishuRateLimitError(err: unknown): boolean {
+  return feishuBusinessCode(err) === FEISHU_MESSAGE_UPDATE_TOO_FREQUENT;
 }
 
 /** 请求是否值得重试：传输层瞬态失败 + 5xx（卡片 patch / reaction 共用）。 */
@@ -378,16 +413,22 @@ async function patchWithRetry(
   options: Parameters<PatchableMessageService['patch']>[1],
 ): Promise<Awaited<ReturnType<PatchableMessageService['patch']>>> {
   let lastError: unknown;
-  for (let attempt = 0; attempt <= PATCH_MAX_RETRIES; attempt += 1) {
+  for (let attempt = 0; ; attempt += 1) {
     try {
       return await patchFn(request, options);
     } catch (err) {
       lastError = err;
-      if (attempt === PATCH_MAX_RETRIES || !isRetryableDeliveryError(err)) throw err;
-      const delayMs = PATCH_RETRY_BASE_DELAY_MS * (attempt + 1);
+      const rateLimited = isFeishuRateLimitError(err);
+      const maxRetries = rateLimited ? PATCH_RATE_LIMIT_MAX_RETRIES : PATCH_MAX_RETRIES;
+      // 230020 只属于 message.patch 的限流，不能扩散到 reaction 等共用
+      // isRetryableDeliveryError 的路径，所以在这里单独放行。
+      if (attempt >= maxRetries || (!rateLimited && !isRetryableDeliveryError(err))) throw err;
+      const delayMs = rateLimited
+        ? PATCH_RATE_LIMIT_BASE_DELAY_MS * 2 ** attempt
+        : PATCH_RETRY_BASE_DELAY_MS * (attempt + 1);
       getLogger().warn(
-        `[feishu] message.patch transient failure ` +
-          `(attempt ${attempt + 1}/${PATCH_MAX_RETRIES + 1}), retrying in ${delayMs}ms: ` +
+        `[feishu] message.patch ${rateLimited ? 'rate limited' : 'transient failure'} ` +
+          `(attempt ${attempt + 1}/${maxRetries + 1}), retrying in ${delayMs}ms: ` +
           `${formatErrorForLog(err)}`,
       );
       await sleep(delayMs);

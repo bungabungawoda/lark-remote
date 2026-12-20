@@ -3247,6 +3247,33 @@ describe('CommandRouter', () => {
       expect((connector._sent[0].input as { text: string }).text).toContain('已结束');
     });
 
+    it('stop card action patches the terminal card when the run already exited', async () => {
+      // 原流式卡可能因终态 patch 失败而停在运行态；点停止时若还能拿到
+      // 终态快照，必须把原卡换成无停止按钮的终态卡，不能只回一句文本。
+      const terminalCard = { schema: '2.0', body: { elements: [] } };
+      const interruptCurrentRunDetailed = vi
+        .fn()
+        .mockResolvedValue({ stopped: false, stoppedCount: 0 });
+      const getTerminalRunCard = vi.fn().mockReturnValue(terminalCard);
+      const updateCardInPlace = vi.fn().mockResolvedValue(undefined);
+      const { router } = createRouter({
+        bridge: createMockBridge({
+          interruptCurrentRunDetailed,
+          getTerminalRunCard,
+          updateCardInPlace,
+        }),
+      });
+
+      const response = await router.handleCardAction({ cmd: 'stop', runId: 'dead-run-1' }, ctx);
+
+      expect(updateCardInPlace).toHaveBeenCalledWith(terminalCard, ctx);
+      expect(response).toEqual(
+        expect.objectContaining({
+          card: { type: 'raw', data: terminalCard },
+        }),
+      );
+    });
+
     it('stop card action sends the clicked card messageId to the bridge', async () => {
       const interruptCurrentRunDetailed = vi.fn().mockResolvedValue({
         stopped: true,

@@ -2581,6 +2581,12 @@ describe('Bridge agentRegistry / sessionReaderRegistry', () => {
     expect(behavior?.value?.sessionId).toBe('codex-sess-1');
     // THE KEY ASSERTION: agent field must be present with value 'codex'
     expect(behavior?.value?.agent).toBe('codex');
+    // 完成卡发在当前会话上：按钮必须置灰并显示「当前会话」，否则点击只会
+    // 再弹一张重复的恢复卡。
+    expect(resumeButton).toMatchObject({
+      text: { tag: 'plain_text', content: '✓ 当前会话' },
+      disabled: true,
+    });
   });
 
   it('done path reads jsonl via resolveFinalUsage for compactCount (regression: run card showed 1,115,408)', async () => {
