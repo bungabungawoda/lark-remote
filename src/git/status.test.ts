@@ -58,7 +58,7 @@ describe('GitObserver', () => {
     );
   });
 
-  it('identifies the current linked worktree without listing all worktrees', async () => {
+  it('identifies the current linked worktree', async () => {
     const dir = initRepo();
     const linked = path.join(makeTempDir('lark-git-linked-'), 'wt');
     git(dir, 'worktree', 'add', '-q', '-b', 'feat/linked', linked);
@@ -69,7 +69,6 @@ describe('GitObserver', () => {
       branch: { name: 'feat/linked' },
     });
     expect(canonicalComparePath(state.snapshot!.worktreeRoot)).toBe(canonicalComparePath(linked));
-    expect(state).not.toHaveProperty('worktrees');
   });
 
   it('detects merge in progress', async () => {

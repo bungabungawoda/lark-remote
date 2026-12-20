@@ -294,7 +294,7 @@ interrupted 灰 / idle_timeout 与 goal_continuing 橙），不会再给出错�
 
 ## 9. 配置语义
 
-- thinking / tool_use / tool_result 恒常渲染（原 `output.show*` 配置已移除，无显示开关）；
+- thinking / tool_use / tool_result 恒常渲染，无显示开关；
 - `RunCardRenderOptions` 仅承载卡片级元信息（agentKind 标题、compactSupported 按钮门控）。
 
 ## 10. 自动化覆盖

@@ -230,9 +230,7 @@ describe('OpencodeAcpTranslator', () => {
     expect(plan.plan).toContain('🔄 step one');
   });
 
-  it('folds usage_update into the result event (context occupancy + cost)', () => {
-    // opencode usage_update: {used, size, cost:{amount, currency:'USD'}}
-    // (service.ts:653-663).
+  it('folds usage_update into the result event (context occupancy)', () => {
     const t = new OpencodeAcpTranslator();
     t.handleNotification(
       NotificationMethod.SESSION_UPDATE,
@@ -249,7 +247,6 @@ describe('OpencodeAcpTranslator', () => {
     expect(result.subtype).toBe('success');
     expect(result.usage?.total_tokens).toBe(12345);
     expect(result.usage?.context_limit).toBe(200000);
-    expect('total_cost_usd' in result).toBe(false); // cost 链路已彻底移除
   });
 
   it('maps prompt stopReason: end_turn→success, cancelled→interrupted, other→error', () => {

@@ -123,7 +123,7 @@ idle:
 CodeBuddy 以官方 ACP 模式接入（`codebuddy --acp`，stdio 上的 JSON-RPC 长连接）：每个工作区一条常驻连接，审批走标准 `session/request_permission`（选项：允许一次 / 总是允许 / 拒绝），`/compact` 作为文本 prompt 下发，中断走 `session/cancel`。配置项：
 
 - `agents.codebuddy.model`：模型 id。`/config` 卡片的模型下拉来自 ACP 会话目录（`codebuddy --acp` 一次性探针，启动时后台预热），选项文本为「模型名 + 积分费率」（目录 `_meta.credits`，如 `x0.29`），控件形态与 claude / codex 的模型字段一致；同名模型的费率通常不同，可直接区分，只有名称与费率都相同的极端情况才补 `（id）`。目录缓存过期时按上次成功快照继续渲染列表并在后台刷新（stale-while-revalidate），只有从未探测成功才回退 `~/.codebuddy/settings.json` 的当前模型并降级为文本输入。审批 kind、可用模式（`default` / `acceptEdits` / `plan` / `auto` / `dontAsk` / `bypassPermissions` / `fullAccess`）随会话目录校验。
-- 每次模型请求实际消耗的积分在 ACP `usage_update` 的 `cost.amount`（单位是 CodeBuddy 积分，非美元，不上 `total_cost_usd`）；费率以目录 `credits` 字段为准（随版本/活动变化）。给 lark-remote 做真机测试时选目录里 `x0.00 credits` 的免费档不消耗积分。
+- Token 用量按 turn 从 `usage_update._meta.usage` 累加并折叠到 result 卡；会话 jsonl 是兜底来源。模型下拉展示目录 `_meta.credits` 的费率倍率（随版本/活动变化）；给 lark-remote 做真机测试时可选标注 `x0.00 credits` 的免费档。
 - `agents.codebuddy.permissionMode`：`default`（不干预，跟随 CodeBuddy 默认）或官方 modes 枚举。
 - **交互式提问（`AskUserQuestion`）**：ACP initialize 声明 `clientCapabilities._meta['codebuddy.ai'].question=true` 后，模型可调用 CodeBuddy 内置的 `AskUserQuestion`。2.181 的实际通道是工具审批 `session/request_permission`（题目在 `toolCall.rawInput.questions`）加 `_codebuddy.ai/resolveInterruption` 回传答案；题目广播只发给 CodeBuddy Web UI，stdio 连接收不到。飞书 run 卡渲染选项卡（选项 / Other 自定义答案 / 多选提交 / 跳过回答），答案按 `q_0…q_n` 回传，跳过或超时按 skip 处理。
 - `agents.codebuddy.thinkingLevel`：思考档位（ACP `thought_level`），可选 `enabled`（默认）/ `disabled` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max`；留空 = 不下发。
@@ -152,7 +152,7 @@ Qoder 走 ACP 模式接入（`qodercn --acp`，stdio 上的 JSON-RPC 长连接�
 首次使用前先用交互式终端跑一次 `qodercn` 完成登录（浏览器 OAuth）与目录信任；ACP 通道不会触发登录（authMethods 复用现有登录）。已实测/待验证的行为差异（2026-11-07，qoder-cli 1.1.84）：
 
 - **未登录**：非交互启动直接失败（exit 1），lark-remote 以错误卡呈现；不是挂起。
-- **done 卡用量区不含费用**：Cost 行（USD / credits 两种形态）已彻底移除，`total_cost_usd` / `total_credits` 不再捕获、不再渲染。qoder 的 result 回包没有 token 明细（字段恒 0，2026-11-05 实测），且 ACP `usage_update` 实测不随 turn 下发（2026-11-07 真机），done 卡用量区可能为空。
+- **done 卡用量区只展示 token**。qoder 的 result 回包没有 token 明细（字段恒 0，2026-11-05 实测），且 ACP `usage_update` 实测不随 turn 下发（2026-11-07 真机），done 卡用量区可能为空。
 - **交互式提问（`AskUserQuestion`）可用**：initialize 声明 `clientCapabilities.elicitation.form` 后 Qoder 保留该工具（不声明时 CLI 把工具加入 deny 集合），题目经 `elicitation/create` form 下发到飞书 run 卡的提问区（选项 / 多选提交 / 跳过回答），答案按 `q0…qn` 回编。字段 `title` 是短 header，完整题干在 `description` 首行；选项只认声明值（无自定义答案输入）。1.1.98 验证通过：题目、选项与答案回编均正常。
 - **图片提示词可用**：1.1.98 验证：附件以 ACP `image` 内容块下发，模型能识别图片内容。
 - **会话生命周期**：CLI 支持 `session/fork` → `session/close` → `session/delete` 全链路，fork 出的新会话不出现在后续 `session/list`，但桥不接入、不提供用户命令；需要时先确认。
@@ -276,7 +276,7 @@ lark-remote 运行期间会**阻止系统自动休眠**，以免远程连接不�
 ```
 
 - `repo@branch`：仓库名与当前分支；detached HEAD 显示 `detached:<short>`，未提交分支显示 `main(new)`。
-- `wt:<name>`：只在当前 Workspace 位于关联 worktree 时显示；主 checkout 省略。`/status` 同时显示当前路径，不列出其他 worktree：
+- `wt:<name>`：只在当前 Workspace 位于关联 worktree 时显示；主 checkout 省略。`/status` 同时显示当前路径：
 
 ```text
 - worktree: `/path/to/feat-x`（关联）

@@ -23,13 +23,13 @@ Git support is not a status line; it is a four-layer control loop:
 3. **Review**: diff, staged/unstaged, ahead/behind. Read-only, but potentially large.
 4. **Deliver**: commit, PR, CI. Involves credentials and external side effects.
 
-The bridge only implements layer 1: it never creates, deletes, or switches branches, and never changes the working directory. It observes only the current Workspace's worktree and does not enumerate all worktrees.
+The bridge only implements layer 1: it never creates, deletes, or switches branches, and never changes the working directory. It observes only the current Workspace's worktree.
 
 ## 3. Scope
 
 ### In scope
 
-- `/status` shows the current Repository, Branch, Change Set, and ahead/behind; in a linked worktree it also shows the current worktree name and path, without listing all worktrees.
+- `/status` shows the current Repository, Branch, Change Set, and ahead/behind; in a linked worktree it also shows the current worktree name and path.
 - The Run card shows the same Git Snapshot for the current worktree; it refreshes once at Run end and shows a one-line notice when the branch changes.
 - Non-Git directories show no Git line; a read timeout never blocks a Run.
 - Read-only commands only, all through `src/platform/spawn.ts`.
@@ -37,7 +37,6 @@ The bridge only implements layer 1: it never creates, deletes, or switches branc
 ### Out of scope
 
 - No command that writes Git state (no branch switching, staging, or committing).
-- No enumerating or printing all worktrees, no worktree list, and no switch button.
 - No diff card, PR card, or CI status.
 - No prompt injection, no Run interception, no main-branch protection.
 - No polling and no `fs.watch`.
@@ -161,7 +160,7 @@ Insert a `notation` div after `statusRow` in `src/card/run-renderer.ts`:
 ```
 
 - Detached HEAD, unborn branches, and in-progress operations follow the same rules as `/status`.
-- When the current Workspace is in a linked worktree, the card shows the current `wt:<name>`; it does not render other worktrees and has no switch button.
+- When the current Workspace is in a linked worktree, the card shows the current `wt:<name>`.
 - Non-Git directories or a missing Snapshot render no Git line.
 - Branch-change notice: `🌿 分支: main → feat/x`.
 
@@ -203,7 +202,7 @@ git:
 ### Unit and integration
 
 - `src/git/parse.test.ts` covers porcelain v2 clean, staged/unstaged, untracked, conflicted, detached, unborn, ahead/behind, rename, branches containing `/` and Chinese characters, and three-line `rev-parse` output.
-- `src/git/status.test.ts` builds temporary repos under `os.tmpdir()` and covers non-Git, branch and changes, current linked-worktree detection without a full inventory, merge in progress, branch refresh at Run end, and disabled mode.
+- `src/git/status.test.ts` builds temporary repos under `os.tmpdir()` and covers non-Git, branch and changes, current linked-worktree detection, merge in progress, branch refresh at Run end, and disabled mode.
 - `src/git/format.test.ts` covers `repo@branch`, the current worktree segment, detached/unborn, operations, narrow-screen budget, `/status` lines, branch-change notice, and start-Snapshot fallback when refresh fails.
 - `src/card/git-row.test.ts` covers the Run-card Git line, narrow-screen budget, branch-change notice, and omission without a Snapshot.
 - `src/bridge/git-awareness.test.ts` covers the Run-card Git line and branch-change notice at Run end while keeping the working directory unchanged.
@@ -212,12 +211,11 @@ git:
 
 ### Acceptance
 
-1. In a normal repository, `/status` shows Repository, Branch, Change Set, and ahead/behind; it prints only the current worktree and never lists all worktrees.
+1. In a normal repository, `/status` shows Repository, Branch, Change Set, and ahead/behind.
 2. The Run card shows Git state; a branch change at Run end shows a notice.
 3. Non-Git directories show no Git line; read timeouts never block messages or Runs.
 4. The bridge never runs a command that writes Git state.
 5. On narrow phone screens (320–360px), the Git line neither wraps nor stacks vertically.
-6. `/status` prints only the current Workspace's worktree and does not enumerate other worktrees.
 
 ## 11. Phases and decisions
 

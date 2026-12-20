@@ -221,7 +221,6 @@ export abstract class BaseAcpTranslator {
   protected liveUsage: AcpLiveUsage = {};
   /** Whether any usage_update has been seen this turn (no update → no usage). */
   protected hasLiveUsage = false;
-  /** Session cost from usage_update cost.amount (USD). Written by opencode only. */
   /** Current turn id, set by produceTurnStarted. */
   protected currentTurnId = '';
 
@@ -753,7 +752,7 @@ export abstract class BaseAcpTranslator {
     return [];
   }
 
-  /** Extra per-sample usage bookkeeping (opencode: session cost amount). */
+  /** Optional per-sample usage bookkeeping (CodeBuddy: accumulate `_meta.usage`). */
   protected onUsageSample(_event: UsageUpdateEvent): void {}
 
   /**

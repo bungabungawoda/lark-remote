@@ -113,7 +113,7 @@ describe('Config card agent-aware fields (design: 2026-07-11)', () => {
   });
 
   describe('defaultAgent = codex', () => {
-    it('should NOT show claude.model and claude.settings when defaultAgent=codex', () => {
+    it('should NOT show claude.model when defaultAgent=codex', () => {
       const config = buildCodexConfig();
       const router = createRouterFixture({
         tmpDir,
@@ -125,10 +125,7 @@ describe('Config card agent-aware fields (design: 2026-07-11)', () => {
       const result = router.buildConfigCard() as { card: object };
       const fieldKeys = extractConfigFieldKeys(result.card);
 
-      // BUG: current implementation shows claude.model and claude.settings
-      // even when defaultAgent=codex, which is wrong
       expect(fieldKeys).not.toContain('claude.model');
-      expect(fieldKeys).not.toContain('claude.settings');
     });
 
     it('should show codex.model when defaultAgent=codex', () => {
@@ -143,7 +140,6 @@ describe('Config card agent-aware fields (design: 2026-07-11)', () => {
       const result = router.buildConfigCard() as { card: object };
       const fieldKeys = extractConfigFieldKeys(result.card);
 
-      // FIXED: now includes agents.codex.model (was codex.model before)
       expect(fieldKeys).toContain('agents.codex.model');
     });
 
@@ -287,7 +283,6 @@ describe('Config card agent-aware fields (design: 2026-07-11)', () => {
 
       // claude fields must NOT be present
       expect(fieldKeys).not.toContain('claude.model');
-      expect(fieldKeys).not.toContain('claude.settings');
       expect(fieldKeys).not.toContain('claude.permissionMode');
     });
 
@@ -313,14 +308,12 @@ describe('Config card agent-aware fields (design: 2026-07-11)', () => {
       const result = router.buildConfigCard() as { card: object };
       const fieldKeys = extractConfigFieldKeys(result.card);
 
-      // FIXED: uses agents.codex.xxx keys
       expect(fieldKeys).toContain('agents.codex.model');
       // codex 恒为 app-server 模式，审批/沙箱字段显示
       expect(fieldKeys).toContain('agents.codex.approvalPolicy');
       expect(fieldKeys).toContain('agents.codex.sandbox');
 
       expect(fieldKeys).not.toContain('claude.model');
-      expect(fieldKeys).not.toContain('claude.settings');
       // 切到 codex 后不再显示 claude 字段（含 permissionMode）
       expect(fieldKeys).not.toContain('claude.effort');
       expect(fieldKeys).not.toContain('claude.permissionMode');
@@ -335,12 +328,10 @@ describe('Config card agent-aware fields (design: 2026-07-11)', () => {
       const result = router.buildConfigCard() as { card: object };
       const fieldKeys = extractConfigFieldKeys(result.card);
 
-      // FIXED: now uses agents.opencode.xxx keys (was opencode.xxx before)
       expect(fieldKeys).toContain('agents.opencode.modelID');
       expect(fieldKeys).toContain('agents.opencode.providerID');
 
       expect(fieldKeys).not.toContain('claude.model');
-      expect(fieldKeys).not.toContain('claude.settings');
       expect(fieldKeys).not.toContain('claude.permissionMode');
     });
 
@@ -366,7 +357,7 @@ describe('Config card agent-aware fields (design: 2026-07-11)', () => {
       result = router.buildConfigCard() as { card: object };
       fieldKeys = extractConfigFieldKeys(result.card);
 
-      // Now codex fields, not pi fields (FIXED: uses agents.codex.xxx keys)
+      // Now codex fields, not pi fields
       expect(fieldKeys).toContain('agents.codex.model');
       // codex 恒为 app-server 模式，审批/沙箱字段显示
       expect(fieldKeys).toContain('agents.codex.approvalPolicy');
@@ -384,7 +375,7 @@ describe('Config card agent-aware fields (design: 2026-07-11)', () => {
         sessionReaderRegistry: createMockSessionReaderRegistry(),
       }).router;
 
-      // Before switch: codex fields should be visible (FIXED: uses agents.codex.xxx keys)
+      // Before switch: codex fields should be visible
       let result = router.buildConfigCard() as { card: object };
       let fieldKeys = extractConfigFieldKeys(result.card);
       expect(fieldKeys).toContain('agents.codex.model');

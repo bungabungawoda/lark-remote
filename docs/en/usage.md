@@ -90,7 +90,7 @@ CodeBuddy connects in its official ACP mode (`codebuddy --acp`, a JSON-RPC long-
 
 Model availability is **not** decided by the `/config` catalog: `session/new` returns the CLI's built-in static list (identical to the `--model` choices in `codebuddy --help`), which is neither filtered by account entitlement nor region-specific and usually contains ids the account cannot use. The authority is the `Currently supported models for your account:` block carried by the upstream 400 plus the model recorded on each successful turn; both are learned into `<configDir>/codebuddy-model-state.json` and reused across restarts. When the configured value is not in the account list, a usable one is picked by "last success → account current → preference order"; the rejected turn is annotated with "auto-corrected, please resend" on the card, and the stale session and runner are discarded so the next message starts a fresh session with the corrected model.
 
-Per-request credit consumption arrives in the ACP `usage_update`'s `cost.amount` (CodeBuddy credits, not USD). Token usage is accumulated per turn from `usage_update._meta.usage` and folded into the result card; the session jsonl is a fallback source.
+Token usage is accumulated per turn from `usage_update._meta.usage` and folded into the result card; the session jsonl is a fallback source. The model dropdown shows the credit rate from catalog `_meta.credits` (e.g. `x0.29`), which varies by version and campaign; for live testing choose a model marked `x0.00 credits`.
 
 Log in once with `codebuddy` in an interactive terminal before first use; the headless/ACP channel does not trigger browser login.
 
@@ -111,7 +111,7 @@ Qoder 1.1.98 also supports:
 
 The CLI supports the client-initiated `session/fork` → `session/close` → `session/delete` lifecycle; a forked session does not appear in later `session/list` output. The bridge does not expose commands for these operations or call them proactively; confirm the intended interaction before adding support.
 
-The done card's usage area carries no cost: the Cost line (USD and credits forms) has been fully removed; `total_cost_usd` / `total_credits` from result events are neither captured nor rendered. Qoder's result carries no token breakdown (fields always 0, verified 2026-11-05) and its ACP `usage_update` does not arrive per turn (verified 2026-11-07), so its usage area may be empty.
+The done card's usage area shows token usage only. Qoder's result carries no token breakdown (fields always 0, verified 2026-11-05) and its ACP `usage_update` does not arrive per turn (verified 2026-11-07), so its usage area may be empty.
 
 Log in once with `qodercn` in an interactive terminal before first use; the ACP channel does not trigger login.
 
@@ -229,7 +229,7 @@ When the working directory is inside a Git repository, `/status` and the Run car
 ```
 
 - `repo@branch`: repository name and current branch; detached HEAD shows `detached:<short>`, and an unborn branch shows `main(new)`.
-- `wt:<name>`: shown only when the current Workspace is in a linked worktree; the main checkout omits it. `/status` also shows the current path without listing other worktrees:
+- `wt:<name>`: shown only when the current Workspace is in a linked worktree; the main checkout omits it. `/status` also shows the current path:
 
 ```text
 - worktree: `/path/to/feat-x`（关联）

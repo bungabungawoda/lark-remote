@@ -301,8 +301,7 @@ export abstract class SpawningRunner {
       return;
     }
     this.stoppedByUser = true;
-    // `immediate: opts?.immediate === true`：Terminator 契约要求显式 boolean，
-    // 旧 ProcessStopper 的 `immediate?: boolean` 会静默接受 undefined。
+    // Terminator 契约要求显式 boolean。
     await this.terminator.stop(proc, { immediate: opts?.immediate === true });
     // 注销必须在 stop() 之后：Terminator 就是在上面那次调用里查表取通道的
     // （immediate 路径不查表，但一并注销同样正确——进程已进入终止流程）。

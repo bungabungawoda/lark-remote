@@ -156,7 +156,7 @@ describe('readSessionContent', () => {
   });
   it('aggregates cache_read_input_tokens and cache_creation_input_tokens from assistant messages', () => {
     // Claude API returns cache_read_input_tokens and cache_creation_input_tokens
-    // in the usage object. aggregateSessionUsage must collect these for cost tracking.
+    // in the usage object. aggregateSessionUsage must collect these for token accounting.
     const sessionId = writeSession('/tmp/proj', [
       '{"type":"user","message":{"role":"user","content":[{"type":"text","text":"q"}]}}',
       '{"type":"assistant","message":{"id":"m1","role":"assistant","content":[{"type":"text","text":"a"}],"usage":{"input_tokens":10,"output_tokens":20,"cache_read_input_tokens":500,"cache_creation_input_tokens":100}}}',
@@ -383,7 +383,7 @@ describe('readSessionContent', () => {
     expect(result.usage?.compactCount).toBe(0);
     // contextLength = 最后一个 turn 的窗口占用（无 cache 时 = input+output），不是所有 turn 累加
     expect(result.usage?.contextLength).toBe(90100);
-    // 非累计字段 = 末轮 scope；累计字段 = session 总和（用于 cost 计算）
+    // 非累计字段 = 末轮 scope；累计字段 = session 总和（用于总量统计）
     expect(result.usage?.inputTokens).toBe(90000); // 末轮 m3
     expect(result.usage?.outputTokens).toBe(100); // 末轮 m3
     expect(result.usage?.cumulativeInputTokens).toBe(95100); // 100+5000+90000

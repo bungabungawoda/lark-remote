@@ -102,7 +102,7 @@ export class BashProcessRunner implements BashRunner {
     if (this.queueLowWater > this.queueHighWater) {
       this.queueLowWater = this.queueHighWater;
     }
-    // `!` bash 无协议停止通道：posix 走组杀（与原 ProcessStopper 同实现），
+    // `!` bash 无协议停止通道：posix 走组杀，
     // win32 优雅段显式跳过后树杀。
     this.terminator = opts?.terminator ?? createTerminator({ graceMs: stopGraceMs, agent: 'bash' });
     this.shell = opts?.shell ?? createShellBackend();

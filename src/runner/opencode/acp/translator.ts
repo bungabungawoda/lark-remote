@@ -20,7 +20,7 @@
  *   agent_thought_chunk   → assistant/thinking delta (content.text passthrough)
  *   tool_call / tool_call_update / usage_update / plan / control-plane noise →
  *                         base class (BaseAcpTranslator; opencode overrides
- *                         tool_result content extraction + session cost)
+ *                         tool_result content extraction)
  *   prompt stopReason:'end_turn'   → result success
  *   prompt stopReason:'cancelled'  → result interrupted (独立终态)
  *   prompt other stopReason/error  → result error

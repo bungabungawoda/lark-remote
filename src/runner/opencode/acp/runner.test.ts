@@ -108,7 +108,6 @@ describe('OpencodeAcpRunner', () => {
               sessionUpdate: 'usage_update',
               used: 12345,
               size: 200000,
-              cost: { amount: 0.42, currency: 'USD' },
             },
           },
         },

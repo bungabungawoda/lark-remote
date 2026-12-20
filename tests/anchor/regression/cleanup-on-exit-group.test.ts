@@ -10,13 +10,13 @@
  *   当前 cleanupOnExit 只 `this.currentProcess.kill('SIGTERM')` 杀组长。spawn
  *   用 detached:true，agent 是进程组组长；组长死后组内其他进程被 reparent 继续
  *   运行（bridge 退出时 agent 正在跑的 npm run dev、长编译等子进程变成孤儿），
- *   且 pid 文件已被 unlink，后续 killOrphan 也追不回来（前因
- *   后果）。ProcessStopper 存在就是为了 kill(-pid) 组杀，exit handler 却绕开了它。
+ *   且 pid 文件已被 unlink，后续 killOrphan 也追不回来。exit handler 必须与
+ *   Terminator 一样走 kill(-pid) 组杀。
  *
  * ③ 依据：「exit handler 与 kimi 超时兜底只杀单 pid，不杀进程
  *   组 → 子进程孤儿化」+ 失败用例（mock：`sleep 300 & exec sleep 300`，清理后
  *   组内无存活进程）；修复建议「cleanup 统一改用 process.kill(-proc.pid, ...)
- *   或复用 this.stopper.stop(proc, ...)」。
+ *   或复用 Terminator.cleanupOnExit(proc)」。
  */
 import { it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'node:fs';

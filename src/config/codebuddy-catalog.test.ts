@@ -1101,7 +1101,7 @@ describe('宿主/V3 区域前置判据与 ACP 启动参数', () => {
     expect(fs.existsSync(countFile)).toBe(false);
   }, 20_000);
 
-  it('ACP 启动参数不带 --brief（提问走 AskUserQuestion 能力，不走 SendUserMessage）', () => {
+  it('ACP 启动参数固定为 --acp --serve --port 0', () => {
     expect([...CODEBUDDY_ACP_ARGS]).toEqual(['--acp', '--serve', '--port', '0']);
   });
 });

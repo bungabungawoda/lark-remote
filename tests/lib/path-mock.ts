@@ -1,11 +1,9 @@
 /**
  * PATH-mock helpers for agent runner tests.
  *
- * Agent CLIs are hard-coded by name ('claude' / 'codex' / 'opencode' / 'pi' /
- * 'kimi') — the user-configurable `binary` option was removed from config and
- * runner constructors. Tests that need a mock CLI therefore place an
- * executable named exactly like the agent in a temp dir on PATH instead of
- * injecting a custom binary path.
+ * Agent CLIs are resolved by fixed name ('claude' / 'codex' / 'opencode' / 'pi' /
+ * 'kimi'). Tests that need a mock CLI place an executable named exactly like the
+ * agent in a temp dir on PATH.
  *
  * Fixtures are **platform-neutral by construction** (prefer Node launchers over
  * sh wrappers, minimizing the platform-gated surface): a mock

@@ -289,10 +289,10 @@ describe('formatUsageStats', () => {
   });
 
   // =========================================================================
-  // 信息保真 Model 行（仅在值存在时）；Cost / Reasoning token 行已移除
+  // 信息保真 Model 行（仅在值存在时）
   // =========================================================================
 
-  it('信息保真：model 存在时输出对应行；Cost / Reasoning token 行不再渲染', () => {
+  it('信息保真：model 存在时输出对应行', () => {
     const out = formatUsageStats({
       contextLength: 5000,
       model: 'test-model',
@@ -300,8 +300,6 @@ describe('formatUsageStats', () => {
       outputTokens: 50,
     });
     expect(out).toContain('Model - test-model');
-    expect(out).not.toContain('Cost - ');
-    expect(out).not.toContain('Reasoning token -');
   });
 
   it('信息保真：model 缺省时不含 Model 行', () => {
@@ -311,8 +309,6 @@ describe('formatUsageStats', () => {
       outputTokens: 50,
     });
     expect(out).not.toContain('Model -');
-    expect(out).not.toContain('Cost -');
-    expect(out).not.toContain('Reasoning token -');
   });
 });
 

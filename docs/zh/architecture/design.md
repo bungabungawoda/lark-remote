@@ -9,9 +9,6 @@ CodeBuddy / Qoder）。
 I/O 由程序完成，不修改 agent 的 system prompt，只支持 p2p 私聊，单用户。
 本文以 Claude Code 为主要例子展开；其余 agent 走同一套骨架，差异在各 runner 的协议适配层。
 
-源码里的长注释已压成首行摘要 + 后果/红线句；完整原文按文件与原始行号归档在
-[inline-notes.md](inline-notes.md)（生成文件，勿手工编辑）。
-
 ---
 
 ## 1. 先决条件
@@ -125,7 +122,7 @@ message，留在 plan 模式修订）/ 批准并采纳修改（allow + `updatedI
 { type:'user',      message:{ content:[
     { type:'tool_result', tool_use_id, content, is_error }
   ]}}
-{ type:'result',    subtype:'success'|'error', session_id, usage, total_cost_usd }
+{ type:'result',    subtype:'success'|'error', session_id, usage }
 ```
 
 一次运行中 assistant → user（tool_result）→ assistant 可循环多轮。
@@ -318,8 +315,7 @@ Claude 对话输出由 `RunState` 和 `renderRunCard` 构造成 CardKit 2.0 卡�
 - thinking、text、tool use/result 按 JSONL 顺序 reduce，并保留事件 `timestamp`；
 - live `stream-json` 事件缺 timestamp 时，`createJSONLStream` 以事件到达时间补齐；
 - 卡片时间戳统一按本地时间 `YYYY-MM-DD HH:mm` 展示；
-- thinking / text / tool use / tool result 恒常展示（原 `output.show*` 开关已移除，
-  卡片不再提供「显示思考/工具」配置）；
+- thinking / text / tool use / tool result 恒常展示，卡片不提供显示开关；
 - 长内容使用滚动窗口、截断、工具折叠、`collapsible_panel` 视觉折叠和 UTF-8 字节预算；
 - 卡片是有损进度摘要，当前不持久化完整 transcript；
 - SDK 对 patch 使用 throttle 和 FIFO UpdateQueue；
@@ -402,7 +398,7 @@ POSIX 在全块放不下时回退半块。两种渲染都带 QR 规范要求的 
 `codex.appServer` 与审批/沙箱字段的完整语义见
 [`docs/zh/guides/codex-config.md`](../guides/codex-config.md)。
 `kimi` 的 permissionMode/acp 字段完整语义见
-[`docs/zh/usage.md`](../usage.md)（kimi 为纯 ACP 模式，已无 cli/acp 切换）。
+[`docs/zh/usage.md`](../usage.md)。
 `dsh` 的 host/token/credentialsFile/preset/permissionPreset/provider/model/reasoningEffort 字段语义与 DSH Web Host 直连 runner 设计见
 `docs/zh/usage.md`。
 CodeBuddy / Qoder / opencode / pi 的 agents.* 配置字段不在本节重复，完整 YAML 见
@@ -598,9 +594,6 @@ const canonical = fs.realpathSync(resolvedTarget); // cwd 以 canonical 形式�
 this.sessionStore.setCwd(ctx.userId, canonical);
 ```
 
-> 注：原 `isParentDir` + realpath 前缀匹配校验（只允许任意深度后代 + 直接父级）已删除，
-> `isParentDir` 函数同步移除。残余风险（cwd 可切到任意目录）由 `binder` owner 认证兜底。
-
 ### 9.8 飞书重复推送与 cardAction 去重
 
 飞书 WebSocket 是 at-least-once 投递，同一事件可能推送多次。SDK
@@ -691,7 +684,7 @@ idle_timeout。这避免单个卡死的 claude 永久阻塞 §9.6
 **与 `/stop` 的区别**：watchdog 触发时调 `runner.stop()`（无 `immediate`），仍走
 stopGraceMs（默认 5s）等待期，礼貌收尾。`/stop` 走 `runner.stop({ immediate: true })`，
 SIGTERM 发完立刻 SIGKILL，不等 grace——用户主动停永远不等。`stopGraceMs` 因此
-**只服务于 watchdog 自动 finish 路径**，不再有用户命令控制它（`/timeout` 已删除）。
+**只服务于 watchdog 自动 finish 路径**，没有用户命令控制它。
 
 ### 9.13 `/active` 与 `/resume` 的 session 状态判定
 
@@ -1038,7 +1031,7 @@ codex app-server 的 `turn.completed` 透传协议 `tokenUsage.last` 的 turn �
 → `FinishMeta` → `RunState` → `run-renderer` 传给 `formatUsageStats`。
 
 **jsonl 兜底的 flow 也必须是「末个 turn 的采样之和」**：opencode/kimi 的 ACP
-`usage_update` 只带 context 占用（`used`/`size`）与 cost，没有 input/output
+`usage_update` 只带 context 占用（`used`/`size`），没有 input/output
 拆分，因此这两个 agent 的 flow 永远走 reader 兜底；reader 若只取末条采样，
 一次多请求 run 会按"末次请求"出数
 （实测 25 请求的 run：input 20,040 显示成 543、output 10,358 显示成 1,250，而相邻
@@ -1104,8 +1097,7 @@ listSessions(cwd: string, opts?: { limit?: number; offset?: number }): {
 
 - `RESUME_PAGE_SIZE = 5`；`/resume [agent] [N]` 的 N clamp `[1, 5]`，默认 5。
 - 分页栏照搬 `/ls` 结构：`第 x/y 页 · 共 N 个会话` + `上一页`/`下一页` 按钮，
-  仅 `total > pageSize` 时显示；N 为 reader 返回的真实总数。旧假提示
-  `输入 /resume N 查看全部` 已删除。
+  仅 `total > pageSize` 时显示；N 为 reader 返回的真实总数。
 - 新增回调 `resume.page`（value `{ cmd, agent, offset, pageSize }`）→ `handleResumePage`
   → `cmdResume(offset)` → `updateCardInPlace` 原地刷新；`resume.page` 是
   `isImmediateAction` 白名单成员（控制操作免排队）。缺 agent 字段回退 defaultAgent。

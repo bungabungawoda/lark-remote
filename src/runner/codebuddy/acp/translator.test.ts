@@ -138,7 +138,6 @@ describe('CodebuddyAcpTranslator', () => {
         sessionUpdate: 'usage_update',
         used: 0,
         size: 0,
-        cost: { amount: 4.94, currency: '' },
         _meta: {
           usage: {
             prompt_tokens: 35530,

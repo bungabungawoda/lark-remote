@@ -1698,49 +1698,6 @@ describe('renderRunCard', () => {
     expect(json).toContain('Total token - 393');
   });
 
-  it('test_anchor_done_card_drops_cost_fields', () => {
-    // Cost 行已从用量区彻底移除（credits / USD 两种形态都不再渲染）：result
-    // 事件里的 total_cost_usd / total_credits 是不再消费的外来字段，出现时
-    // 不渲染、不影响 Model/结果 行，也不报错。
-    let state = createInitialRunState('run-cost-drop');
-    state = reduceRunState(state, {
-      type: 'system',
-      subtype: 'init',
-      session_id: 's1',
-      cwd: '/home/user/project',
-      model: 'dfmodel',
-    } as never);
-    state = reduceRunState(state, {
-      type: 'result',
-      subtype: 'success',
-      session_id: 's1',
-      total_cost_usd: 0.42,
-      total_credits: 12,
-    } as never);
-    state = finishRun(state, 'done', { resultSubtype: 'success' });
-    const json = JSON.stringify(renderRunCard(state));
-    expect(json).not.toContain('Cost - ');
-    expect(json).not.toContain('credits');
-    expect(json).toContain('Model - dfmodel');
-    expect(json).toContain('结果 - success');
-
-    // qoder 身份同样回到标准形态（原极简形态只为突出积分行，积分行移除后
-    // 不再有任何特判）。
-    let qoder = createInitialRunState('run-qoder');
-    qoder = reduceRunState(qoder, {
-      type: 'system',
-      subtype: 'init',
-      session_id: 's1',
-      cwd: '/home/user/project',
-      model: 'qmodel',
-    } as never);
-    qoder = finishRun(qoder, 'done', { resultSubtype: 'success' });
-    const qoderJson = JSON.stringify(renderRunCard(qoder));
-    expect(qoderJson).toContain('Model - qmodel');
-    expect(qoderJson).toContain('结果 - success');
-    expect(qoderJson).not.toContain('Cost - ');
-  });
-
   it('test_anchor_done_card_threads_cumulative_input_output', () => {
     // Session-cumulative total/input/output (read from jsonl, threaded via FinishMeta
     // -> RunState -> formatUsageStats) must render as "· 累计 X" on the

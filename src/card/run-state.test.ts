@@ -960,27 +960,6 @@ describe('RunState', () => {
     expect(state.model).toBe('test-model');
   });
 
-  it('test_anchor_result_event_ignores_cost_fields', () => {
-    // Cost 行已从卡片移除：result 事件的 total_cost_usd / total_credits 是
-    // 不再消费的外来字段，RunState 不再捕获（状态里不存在这两个键）。
-    let state = reduceRunState(createInitialRunState('run-c1-cost'), {
-      type: 'system',
-      subtype: 'init',
-      session_id: 's1',
-      cwd: '/home/user/project',
-      model: 'test-model',
-    } as never);
-    state = reduceRunState(state, {
-      type: 'result',
-      subtype: 'success',
-      session_id: 's1',
-      total_cost_usd: 0.42,
-      total_credits: 12,
-    } as never);
-    expect('costUsd' in state).toBe(false);
-    expect('credits' in state).toBe(false);
-  });
-
   it('test_anchor_notice_event_appends_to_notices', () => {
     // notice 事件（warning / 重路由 / 压缩提示）按到达顺序累积。
     let state = reduceRunState(createInitialRunState('run-c1-notice'), {

@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { terminalToLabel } from './card-shared.js';
 
 describe('terminalToLabel', () => {
-  // background_running 已移除，映射到默认"运行中"
   it('maps every known terminal state to its label', () => {
     const expected: Array<[string, string]> = [
       ['done', '已完成'],

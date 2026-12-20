@@ -34,7 +34,6 @@ export interface DshTokenUsage {
   outputTokens: number;
   cacheReadTokens?: number;
   cacheWriteTokens?: number;
-  reasoningTokens?: number;
 }
 
 /** Projection block returned by session/list / session/projections / follow. */

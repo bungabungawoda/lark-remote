@@ -18,23 +18,6 @@ export type {
 // Lifecycle: initialize
 // =============================================================================
 
-interface ClientInfo {
-  name: string;
-  version: string;
-}
-
-interface InitializeCapabilities {
-  experimentalApi?: boolean;
-  requestAttestation?: boolean;
-  optOutNotificationMethods?: string[];
-  mcpServerOpenaiFormElicitation?: boolean;
-}
-
-export interface InitializeParams {
-  clientInfo: ClientInfo;
-  capabilities?: InitializeCapabilities;
-}
-
 export interface InitializeResult {
   serverInfo?: {
     name?: string;
@@ -555,8 +538,6 @@ export interface FileChangeRequestApprovalParams {
   reason?: string | null;
 }
 
-export type FileChangeApprovalDecision = 'accept' | 'acceptForSession' | 'decline' | 'cancel';
-
 type FileSystemAccessMode = 'read' | 'write' | 'deny';
 
 interface FileSystemSandboxEntry {
@@ -577,11 +558,6 @@ export interface AdditionalNetworkPermissions {
 }
 
 export interface RequestPermissionProfile {
-  fileSystem?: AdditionalFileSystemPermissions | null;
-  network?: AdditionalNetworkPermissions | null;
-}
-
-export interface GrantedPermissionProfile {
   fileSystem?: AdditionalFileSystemPermissions | null;
   network?: AdditionalNetworkPermissions | null;
 }

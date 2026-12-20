@@ -8,9 +8,7 @@
  *
  * 修复：`graceTimer = setTimeout(...)`，race 后 `clearTimeout(graceTimer)`。
  *
- * 迁移说明：原 `ProcessStopper` 兼容壳已删除，本 anchor 改为
- * 直接钉住 seam 实现 `createPosixTerminator`——该守卫必须跟着生产实现走，
- * 否则壳删了、守卫还绿着，等于没守。
+ * 本 anchor 直接钉住 seam 实现 `createPosixTerminator`，守卫跟随生产实现走。
  *
  * 这个 anchor 让一个 fake proc 在 race 开始后立即 exit（resolve(true)），
  * 同时用 fake timer 拦截 setTimeout，断言 race 结束后 clearTimeout 被调用

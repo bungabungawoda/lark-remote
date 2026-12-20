@@ -3,17 +3,15 @@
  *
  * ① 验证什么行为：
  *   当 pid 文件里的 pid 身份与 runner.binary 匹配时，killOrphan() 必须杀整个
- *   进程组（负 pid SIGTERM，与 ProcessStopper 对齐）——agent 自己启动的后台
+ *   进程组（负 pid SIGTERM）——agent 自己启动的后台
  *   子进程（如工具调用起的 `sleep 300 &`）不能成为孤儿存活。
  *
  * ② 缺失/错误会导致什么问题：
- *   当前 killOrphan 只 `process.kill(pid, 'SIGTERM')` 杀组长：spawn 用
+ *   若 killOrphan 只 `process.kill(pid, 'SIGTERM')` 杀组长：spawn 用
  *   detached:true，agent 是进程组组长，组长死后组内子进程被 reparent 继续运行
- *   （「它只杀单 pid 不杀进程组……即使杀对了，agent 的子进程仍
- *   孤儿化，与 ProcessStopper 的 kill(-pid) 语义自相矛盾」）。
+ *   （只杀单 pid 不杀进程组时，agent 的子进程仍会孤儿化）。
  *
- * ③ 依据：修复建议「杀进程用 process.kill(-pid, 'SIGTERM')
- *   杀整个组（与 ProcessStopper 对齐）」。
+ * ③ 依据：进程终止必须用 process.kill(-pid, 'SIGTERM') 杀整个组。
  */
 import { it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { spawnSync } from 'node:child_process';

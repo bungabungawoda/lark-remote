@@ -40,7 +40,7 @@ export interface AgentSessionUsage {
   compactCount?: number;
   /** 压缩前上下文水位（codex compact 后从会话 jsonl 读取，仅会话以压缩收尾时有值）。 */
   compactPreContextLength?: number;
-  /** 从缓存读取的 token 数（节省的费用）。 */
+  /** 从缓存读取的 token 数。 */
   cacheReadTokens?: number;
   /** 新建缓存的 token 数。 */
   cacheCreationTokens?: number;

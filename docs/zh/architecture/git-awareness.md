@@ -23,13 +23,13 @@ Git 能力不是一条状态栏，而是四层控制回路：
 3. **审阅**：diff、staged/unstaged、ahead/behind。只读，但可能很大。
 4. **交付**：commit、PR、CI。涉及凭据和外部副作用。
 
-本项目只做第 1 层观察：bridge 不创建、不删除、不切换分支，也不改变工作目录；只观测当前 Workspace 所在 worktree，不枚举全部 worktree。
+本项目只做第 1 层观察：bridge 不创建、不删除、不切换分支，也不改变工作目录；只观测当前 Workspace 所在 worktree。
 
 ## 3. 范围
 
 ### 已实现
 
-- `/status` 显示当前 Repository、Branch、Change Set、ahead/behind；关联 worktree 同时显示当前 worktree 名称与路径，不列出全部 worktree。
+- `/status` 显示当前 Repository、Branch、Change Set、ahead/behind；关联 worktree 同时显示当前 worktree 名称与路径。
 - Run 卡显示同一份当前 worktree 的 Git Snapshot；Run 结束刷新一次，分支变化时显示一行 notice。
 - 非 Git 目录不显示 Git 行；读取超时不阻塞 Run。
 - 只读命令，全部经 `src/platform/spawn.ts`。
@@ -37,7 +37,6 @@ Git 能力不是一条状态栏，而是四层控制回路：
 ### 不做
 
 - 不执行任何写 Git 状态的命令（不切换分支、不暂存、不提交）。
-- 不枚举、打印全部 worktree，不提供 worktree 清单或切换按钮。
 - 不做 diff 卡、PR 卡、CI 状态。
 - 不注入 prompt，不拦截 Run，不做 main 分支保护。
 - 不轮询，不使用 `fs.watch`。
@@ -161,7 +160,7 @@ git -C <workspace> -c core.fsmonitor=false --no-optional-locks status --porcelai
 ```
 
 - detached HEAD / unborn / 进行中操作的显示规则与 `/status` 相同。
-- 当前 Workspace 位于关联 worktree 时显示当前 `wt:<name>`；不渲染其他 worktree，也没有切换按钮。
+- 当前 Workspace 位于关联 worktree 时显示当前 `wt:<name>`。
 - 非 Git 目录或没有 Snapshot 时不渲染 Git 行。
 - 分支变化 notice：`🌿 分支: main → feat/x`。
 
@@ -203,7 +202,7 @@ git:
 ### 单元与集成
 
 - `src/git/parse.test.ts` 覆盖 porcelain v2 的 clean、staged/unstaged、untracked、conflicted、detached、unborn、ahead/behind、rename、含 `/` 与中文的分支，以及 `rev-parse` 三行输出。
-- `src/git/status.test.ts` 用 `os.tmpdir()` 建临时仓库，覆盖非 Git、分支与改动、当前关联 worktree 识别且无全量清单、merge 进行中、Run 结束刷新分支和禁用状态。
+- `src/git/status.test.ts` 用 `os.tmpdir()` 建临时仓库，覆盖非 Git、分支与改动、当前关联 worktree 识别、merge 进行中、Run 结束刷新分支和禁用状态。
 - `src/git/format.test.ts` 覆盖 `repo@branch`、当前 worktree 段、detached/unborn、操作名、窄屏预算、`/status` 行、分支变化 notice 与刷新失败回退起始 Snapshot。
 - `src/card/git-row.test.ts` 覆盖 Run 卡 Git 行、窄屏预算、分支变化 notice、无 Snapshot 时省略 Git 行。
 - `src/bridge/git-awareness.test.ts` 覆盖 Run 卡 Git 行与 Run 结束分支变化 notice，且不改变工作目录。
@@ -212,7 +211,7 @@ git:
 
 ### 验收
 
-1. 普通仓库里 `/status` 显示 Repository、Branch、Change Set、ahead/behind；只显示当前 worktree，不列出全部 worktree。
+1. 普通仓库里 `/status` 显示 Repository、Branch、Change Set、ahead/behind。
 2. Run 卡显示 Git 状态；Run 结束时分支变化显示 notice。
 3. 非 Git 目录不显示 Git 行；读取超时不阻塞消息与 Run。
 4. bridge 不执行任何写 Git 状态的命令。
@@ -230,7 +229,6 @@ git:
 3. 不做定时轮询，不使用 `fs.watch`。
 4. 非 Git 目录不显示 Git 行；读取超时不阻塞消息与 Run。
 5. 窄屏下 Git 行保持单行，不折行、不竖排。
-6. `/status` 只打印当前 Workspace 所在 worktree，不枚举其他 worktree。
 
 实现口径：
 

@@ -42,7 +42,7 @@ session reader ────┘        (flow: live first; context/compact: jsonl 
   - pi: the RPC translator accumulates each `message_end.usage` within one run.
   - codex: app-server `thread/tokenUsage/updated` is gated by `turnId` and accumulated per turn.
   - dsh: the translator accumulates durable `assistant/message.usage` within one run.
-  - opencode / kimi: ACP `usage_update` carries **only** `used` (context occupancy), `size`, and cost — **no input/output split**, so flow can only come from jsonl.
+  - opencode / kimi: ACP `usage_update` carries **only** `used` (context occupancy) and `size` — **no input/output split**, so flow can only come from jsonl.
   - codebuddy: ACP `usage_update._meta.usage` carries per-request input/output and the translator sums per turn; CodeBuddy's session jsonl only records usage on the last assistant message of each turn (`requests: 1`), so the reader additionally rebuilds flow/cumulative from CodeBuddy's per-request logs.
 - **jsonl fallback**: all 8 `AgentSessionReader.readSessionContent` implementations produce `AgentSessionUsage` (roster single-sourced from `AGENT_KINDS` in `src/agent-kinds.ts`).
 - **Readers have a second consumer**: `/resume`, the auto-resume card, and the completion notification card display `readSessionContent` usage directly. Reader scope correctness cannot rely on "the done card has live data".
@@ -117,7 +117,6 @@ Notes:
 - **run-scope aggregation is still hand-written per reader.** `UsageAccumulator` only offers `last` / `totals`, with no "reset at a turn boundary" semantics, and the `cumulativeUsageFields` comment still says "opencode keeps its own conditional assignment". Every reader re-implements "find boundary + sum + take watermark". The shared primitive is described in §6.1 and has not landed.
 - **The parameterized contract harness has not landed.** Cross-reader scope assertions now live in `tests/lib/usage-scope-contract.ts` and are shared by the claude / pi / dsh / kimi / opencode regression tests (codex still asserts in its own rollout tests); the "a new reader only supplies a fixture" parameterized harness from §6.2 is still missing.
 - **codebuddy's exact usage depends on CodeBuddy's diagnostic logs.** The session jsonl records only the last request's usage per turn; per-request data lives only in `logs/<date>/<basename>__<md5(cwd)>.log`'s `agent.model_call.completed` lines. When the logs are cleaned up, drift in format, or file logging is disabled, the reader falls back to jsonl and both flow and cumulative degrade to the "last request per turn" lower bound. That log is a CodeBuddy internal format; the reader only fail-soft-parses it and does not treat it as a stable protocol.
-- **opencode tests still carry an obsolete comment.** `per-turn = last step-finish (overwrites)` contradicts the §1 invariant; it is documentation debt waiting to be cleaned.
 - **Field names do not express scope.** `AgentSessionUsage.inputTokens` / `outputTokens` give no hint that they mean "this run", so readers and callers are constrained only by comments and by this document. The rename/annotate direction is in §6.4.
 
 ---

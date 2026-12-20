@@ -28,55 +28,6 @@ export const RpcErrorCode = {
 } as const;
 
 // =============================================================================
-// Lifecycle: initialize
-// Shape source: kimi-code/packages/acp-server/src/server.ts:180-182
-//   + ACP SDK schema (protocolVersion required, number type)
-//   + verified against kimi 0.36.0
-// =============================================================================
-
-export interface InitializeParams {
-  /** Protocol version — must be 1 (number, not string). */
-  protocolVersion: number;
-  /** Client capabilities: declare only reverse-RPC surfaces we implement. */
-  clientCapabilities: {
-    fs: { readTextFile: boolean; writeTextFile: boolean };
-    terminal: boolean;
-    /** AskUserQuestion form channel (kimi/opencode/qoder). */
-    elicitation?: { form: Record<string, never> };
-    /** Client-side session features (opencode: compaction progress). */
-    session?: { compaction?: Record<string, never> };
-    /** Vendor gates (opencode child-session updates, codebuddy question). */
-    _meta?: Record<string, unknown>;
-  };
-}
-
-interface AgentInfo {
-  name: string;
-  version: string;
-}
-
-export interface InitializeResult {
-  /** Protocol version returned by the server. */
-  protocolVersion: number;
-  /** Agent info — NOTE: field is `agentInfo`, NOT `serverInfo`. */
-  agentInfo: AgentInfo;
-  /** Authentication methods the server supports. */
-  authMethods?: Array<{
-    id: string;
-    name?: string;
-    type?: string;
-    description?: string;
-    args?: string[];
-    env?: Record<string, string>;
-    _meta?: Record<string, unknown>;
-  }>;
-  /** Agent capabilities declared by the server. */
-  agentCapabilities?: Record<string, unknown>;
-  /** Vendor metadata (opencode: `{steering:{supported:true}}`). */
-  _meta?: Record<string, unknown>;
-}
-
-// =============================================================================
 // ACP session modes (acp-server/src/modes.ts)
 // =============================================================================
 

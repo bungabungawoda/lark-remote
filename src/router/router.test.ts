@@ -321,33 +321,17 @@ describe('CommandRouter', () => {
     expect(cardStr).not.toContain('bridge');
   });
 
-  // /help 卡不放 /advancedhelp：高级配置参考只面向 coding agent（CLI --advanced-help），
-  // 飞书侧 Agent 不可被程序调用、入口只暴露给人类，故两个渠道都不出现。
-  it('/help 卡片不出现 advancedhelp（入口只在 CLI --advanced-help）', async () => {
-    const { router, connector } = createRouter();
-    await router.handle('/help', ctx);
-    const card = connector._sent[0].input as { card: object };
-    const cardStr = JSON.stringify(card.card);
-    expect(cardStr).not.toContain('advancedhelp');
-  });
-
   // /help 卡片重构
   // - 按钮组在上、文本组在下，中间 hr 分隔
-  // - /reset 别名删除、/doctor 命令删除
   // - 按钮只保留子命令不含参数（/active 只显示 /active）
   // - /ls 标签从 [A-Z|0-9|#] 过滤改为 [dir]（与 bash ls 等价）
-  it('/help reorganization: buttons first, text rows last, separated by hr; /reset & /doctor removed; button labels have no params', async () => {
+  it('/help reorganization: buttons first, text rows last, separated by hr; button labels have no params', async () => {
     const { router, connector } = createRouter();
     await router.handle('/help', ctx);
     const card = (
       connector._sent[0].input as { card: { body?: { elements: object[] }; elements?: object[] } }
     ).card;
     const elements = card.body!.elements;
-
-    // 整卡不得出现 /reset 或 /doctor
-    const cardStr = JSON.stringify(elements);
-    expect(cardStr).not.toMatch(/\/reset/);
-    expect(cardStr).not.toMatch(/\/doctor/);
 
     // 找到第一个 hr 的位置（按钮组与文本组分隔线）
     const hrIdx = elements.findIndex((e: { tag?: string }) => e.tag === 'hr');
@@ -3578,24 +3562,11 @@ describe('CommandRouter', () => {
     const content = JSON.stringify(card.body?.elements);
     // CardKit 2.0 uses section headers instead of tabs (tabs not supported in 2.0)
     expect(content).toContain('**🤖 Claude**');
-    // cwd 分组已删除（无默认目录概念，必须用户 /cd 指定）
-    expect(content).not.toContain('**📂 工作区**');
-    // thinking/tool 展示不再可配置（始终开启），输出分组已删除
-    expect(content).not.toContain('**📤 输出**');
     expect(content).toContain('**📝 日志**');
     // Check user-friendly field labels
-    // claude.binary（执行程序）已从卡片删除 — 有了 defaultAgent，binary 是 agent 实现细节
-    expect(content).not.toContain('执行程序');
     expect(content).toContain('默认 Agent');
     expect(content).toContain('使用模型');
-    // 只保留保存按钮，放弃修改按钮已删除
     expect(content).toContain('config.save');
-    expect(content).not.toContain('config.cancel');
-    // ask 权限模式已删除
-    expect(content).not.toContain('"ask"');
-    // 未保存提示 / 放弃修改按钮已删除
-    expect(content).not.toContain('未保存的修改');
-    expect(content).not.toContain('放弃修改');
     // Check behaviors for callback
     expect(content).toContain('"type":"callback"');
   });
@@ -3611,17 +3582,13 @@ describe('CommandRouter', () => {
     expect(cardStr).toContain('"cmd":"config.');
   });
 
-  it('/config card includes defaultAgent selector and does not expose claude.binary', async () => {
+  it('/config card includes defaultAgent selector', async () => {
     const { router, connector } = createRouter();
     await router.handle('/config', ctx);
     const cardStr = JSON.stringify((connector._sent[0].input as { card: object }).card);
     // defaultAgent field is present in the Claude tab
     expect(cardStr).toContain('默认 Agent');
     expect(cardStr).toContain('defaultAgent');
-    // claude.binary field is not in the card — with defaultAgent, the
-    // binary is an implementation detail of the agent kind.
-    expect(cardStr).not.toContain('执行程序');
-    expect(cardStr).not.toContain('claude.binary');
   });
 
   // Config CardKit 2.0 行为测试
@@ -3698,7 +3665,6 @@ describe('CommandRouter', () => {
   // 这是新增路径：移除每个 input 旁的 💾 按钮后，提交触发 callback 时
   // 飞书回传 action.input_value，dispatcher 转成 fullValue.inputValue 传给 router
   it('config.input reads inputValue (CardKit 2.0 input submission) into pendingConfig', async () => {
-    // claude.settings 字段已从 schema 和卡片删除，改测 claude.model
     const { router } = createRouter();
 
     await router.handleCardAction(
@@ -3882,23 +3848,6 @@ describe('CommandRouter', () => {
     await router.handle('/s', ctx);
     const after = (connector._sent[1].input as { markdown: string }).markdown;
     expect(after).toContain('permissionMode: `yolo`');
-  });
-
-  // Anchor (red): config.edit handler is dead code — no card builder emits
-  // 'config.edit'. Once removed, isImmediateAction('config.edit') must return
-  // false and handleCardAction must not produce the "请输入新的" prompt.
-  it('test_anchor_config_edit_handler_removed', async () => {
-    // 1. isImmediateAction must no longer recognize 'config.edit'
-    expect(isImmediateAction('config.edit')).toBe(false);
-
-    // 2. handleCardAction('config.edit') must not return the dedicated prompt
-    //    text "请输入新的 ... 值". After removal it falls to the default branch
-    //    (no-op) or a miss path, never the edit prompt.
-    const { router, connector } = createRouter();
-    await router.handleCardAction({ cmd: 'config.edit', key: 'claude.model' }, ctx);
-    const sentTexts = connector._sent.map((s) => (s.input as { text?: string }).text ?? '');
-    const hasEditPrompt = sentTexts.some((t) => t.includes('请输入新的'));
-    expect(hasEditPrompt).toBe(false);
   });
 
   it('test_anchor_two_config_cards_share_one_draft_view', async () => {

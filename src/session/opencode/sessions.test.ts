@@ -627,7 +627,7 @@ describe('OpencodeSessionReader - usage extraction (ccusage-aligned)', () => {
     });
     const content = r.readSessionContent('ses_cum', cwd);
     expect(content.usage).toBeDefined();
-    // per-turn = last step-finish (overwrites): input=13240, output=3
+    // per-turn = sum inside the last turn (one step-finish here): input=13240, output=3
     expect(content.usage!.inputTokens).toBe(13240);
     expect(content.usage!.outputTokens).toBe(3);
     // cumulative = sum across all step-finish: input=200+13240=13440, output=50+3=53

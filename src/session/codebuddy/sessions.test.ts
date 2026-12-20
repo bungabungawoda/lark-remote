@@ -215,7 +215,6 @@ describe('CodebuddySessionReader', () => {
             outputTokens: 20,
             totalTokens: 120,
             inputTokensDetails: [{ cached_tokens: 7 }],
-            outputTokensDetails: [{ reasoning_tokens: 3 }],
           },
         },
         model: 'hy4-preview',

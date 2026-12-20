@@ -42,7 +42,7 @@ session reader ────┘        （flow: live 优先；context/compact: js
   - pi：RPC translator 在一次 run 内逐条累加 `message_end.usage`。
   - codex：app-server `thread/tokenUsage/updated` 按 `turnId` 归属、按 turn 累加。
   - dsh：translator 在一次 run 内累加 durable `assistant/message.usage`。
-  - opencode / kimi：ACP `usage_update` **只有** `used`（上下文占用）、`size` 与 cost，**没有 input/output 拆分**，因此 flow 永远只能走 jsonl。
+  - opencode / kimi：ACP `usage_update` **只有** `used`（上下文占用）与 `size`，**没有 input/output 拆分**，因此 flow 永远只能走 jsonl。
   - codebuddy：ACP `usage_update._meta.usage` 带每次模型请求的 input/output，translator 按 turn 累加；但 CodeBuddy 的会话 jsonl 只在每个 turn 的最后一条 assistant 消息上落 usage（`requests: 1`），reader 另从 CodeBuddy 的逐请求日志重建 flow/cumulative。
 - **reader 兜底**：全部 8 个 `AgentSessionReader.readSessionContent` 产出 `AgentSessionUsage`（名单单源 `src/agent-kinds.ts` 的 `AGENT_KINDS`）。codebuddy 的 reader 优先读 CodeBuddy 的逐请求日志（jsonl 只有每个 turn 的末次请求），日志不可用时才回退 jsonl。
 - **reader 还有第二消费面**：`/resume`、自动恢复卡、完成通知卡直接展示 `readSessionContent` 的 usage。因此 reader 的 scope 正确性不能只靠“done 卡有 live 兜着”。
@@ -118,7 +118,6 @@ run 卡不进这个模式，首行与结果行行为不变。
 - **run-scope 聚合仍由各 reader 手写。** `UsageAccumulator` 只有 `last` / `totals`，没有“按 turn 边界重置”的语义；`cumulativeUsageFields` 的注释还明确写“opencode 保留自己的条件赋值”。每个 reader 都在重写“找边界 + 求和 + 取水位”，共享原语的方案见 §6.1，尚未落地。
 - **codebuddy 的精确用量依赖 CodeBuddy 的诊断日志。** 会话 jsonl 每个 turn 只写末次请求的 usage；逐请求数据只在 `logs/<date>/<basename>__<md5(cwd)>.log` 的 `agent.model_call.completed` 行里。日志被清理、格式漂移或用户关闭文件日志时，reader 回退 jsonl，flow 与累计都退化为「每 turn 末次请求」的下界。该日志是 CodeBuddy 的内部格式，读取侧只做 fail-soft 解析，不把它当稳定协议。
 - **参数化契约 harness 未落地。** 跨 reader 的 scope 断言已集中到 `tests/lib/usage-scope-contract.ts`，claude / pi / dsh / kimi / opencode / codebuddy 的回归用例共用（codex 仍由自己的 rollout 测试断言，没接进来）；§6.2 设想的“新 reader 只交 fixture”那套参数化 harness 还没做。
-- **opencode 测试留有旧语义注释。** `per-turn = last step-finish (overwrites)` 与 §1 的不变量不符，属待清理的文档债。
 - **字段名不表达 scope。** `AgentSessionUsage.inputTokens` / `outputTokens` 看不出是“本 run”，读的人只能靠注释和本文档约束；改名或补注释的方向见 §6.4。
 
 ---

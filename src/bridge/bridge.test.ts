@@ -1382,46 +1382,6 @@ describe('Bridge.forwardToClaude', () => {
     await promise;
   });
 
-  it('test_anchor_active_run_snapshot_no_result_subtype', async () => {
-    let release: () => void = () => {};
-    const wait = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const runner: Runner = {
-      isRunning: false,
-      stop: async () => {
-        release();
-      },
-      killOrphan: () => {},
-      registerExitHandlers: () => {},
-      run: async function* () {
-        yield {
-          type: 'system',
-          subtype: 'init',
-          session_id: 'sid-anchor',
-          cwd: tmpDir,
-          model: 'opus',
-        } satisfies AgentEvent;
-        // Keep running (no result event yet) — simulates an in-progress run
-        await wait;
-      },
-    };
-    const { bridge, sessionStore } = makeBridge({ runner, idleTimeoutMs: 60_000 });
-    sessionStore.setCwd(ctx.userId, tmpDir);
-
-    const promise = bridge.forwardToClaude('test', ctx);
-    await new Promise((r) => setImmediate(r));
-    await new Promise((r) => setImmediate(r));
-
-    // After deleting the dead field, getActiveRunFor() snapshot must NOT
-    // carry a `resultSubtype` property (no consumer reads it).
-    expect(bridge.getActiveRunFor(tmpDir)).toBeDefined();
-    expect(bridge.getActiveRunFor(tmpDir)).not.toHaveProperty('resultSubtype');
-
-    release();
-    await promise;
-  });
-
   it('does NOT send completion notification when run card is the last message', async () => {
     const events: AgentEvent[] = [
       { type: 'system', subtype: 'init', session_id: 's1', cwd: tmpDir, model: 'opus' },

@@ -87,7 +87,7 @@ describe('formatStatusGitLines', () => {
     ]);
   });
 
-  it('prints only the current linked worktree, not all worktrees', () => {
+  it('prints the current linked worktree', () => {
     expect(
       formatStatusGitLines({
         snapshot: snapshot({ worktreeRoot: '/repo/feat-x', linkedWorktree: true }),
