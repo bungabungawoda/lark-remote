@@ -57,6 +57,7 @@ import {
 import path from 'node:path';
 import { setupMessageHandlers } from './message-handlers.js';
 import { createRunnerWiring, warmDshDaemon } from './wiring/runners.js';
+import { SendRuntime } from './send/runtime.js';
 
 /** Session display state from readSessionContent */
 interface SessionDisplayState {
@@ -228,6 +229,7 @@ function initializeRunner(
   config: ReturnType<typeof loadConfig>,
   configDir: string,
   cliArgs: { settings?: string },
+  sendEnv?: () => NodeJS.ProcessEnv,
 ): {
   agentRegistry: AgentRegistry;
   sessionReaderRegistry: SessionReaderRegistry;
@@ -236,6 +238,7 @@ function initializeRunner(
     config,
     configDir,
     cliArgs,
+    sendEnv,
   });
 
   if (config.defaultAgent === 'dsh') {
@@ -394,16 +397,29 @@ interface WiredApp {
   sessionStore: SessionStore;
   bridge: Bridge;
   sessionReaderRegistry: SessionReaderRegistry;
+  sendRuntime: SendRuntime;
 }
 
 /** Wiring：装配 connector / stores / bridge / router / 消息处理器（不连接）。 */
 function wire(boot: BootstrapContext): WiredApp {
   const { cliArgs, config, configDir, logger } = boot;
-  const { agentRegistry, sessionReaderRegistry } = initializeRunner(config, configDir, cliArgs);
-
   const connector = new FeishuConnector(config);
   const startupContactStore = new StartupContactStore(path.join(configDir, 'startup-contact.json'));
   const binder = new OwnerBinder(startupContactStore);
+  const sendRuntime = new SendRuntime({
+    configDir,
+    appId: config.feishu.appId,
+    connector,
+  });
+  const { agentRegistry, sessionReaderRegistry } = initializeRunner(
+    config,
+    configDir,
+    cliArgs,
+    () => {
+      const chatId = startupContactStore.getContact()?.chatId;
+      return chatId ? sendRuntime.envForChat(chatId) : {};
+    },
+  );
   if (!binder.isBound()) {
     // 未绑定：控制台（stderr）引导任意消息绑定。守护模式下被 watchdog 重定向到日志
     console.error(formatBindGuidance());
@@ -464,6 +480,7 @@ function wire(boot: BootstrapContext): WiredApp {
     sessionStore,
     bridge,
     sessionReaderRegistry,
+    sendRuntime,
   };
 }
 
@@ -593,6 +610,11 @@ function reconcileDshInflightOnStartup(app: WiredApp): void {
 }
 
 async function main() {
+  if (process.argv[2] === 'send') {
+    const { runSendCli } = await import('./send/client.js');
+    process.exitCode = await runSendCli(process.argv.slice(3));
+    return;
+  }
   const cliArgs = parseCliArgs();
   if (await handleCliEarlyExit(cliArgs)) return;
   // `-c` 不带值：先交互选目录（必须在 resolveConfigDir / ensureConfig 之前，
@@ -601,6 +623,12 @@ async function main() {
   const boot = await bootstrap(cliArgs);
   const app = wire(boot);
   const { config, logger, connector, startupContactStore, binder } = app;
+  process.on('exit', () => app.sendRuntime.stopSync());
+  try {
+    await app.sendRuntime.start();
+  } catch (err) {
+    logger.warn(`[send] local control endpoint unavailable: ${(err as Error).message}`);
+  }
 
   // run 写回（init/turn_started/result）落盘走 1.5s 去抖；退出时同步收口，
   // 防止最近一次指针更新滞留窗口内（'exit' 钩子只能跑同步代码，

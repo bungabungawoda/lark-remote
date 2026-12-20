@@ -57,7 +57,7 @@ export class UsageAccumulator {
     const output = record.output;
     const cacheRead = record.cacheRead;
     const cacheCreation = record.cacheCreation;
-    const total = record.total ?? 0;
+    const total = record.total ?? input + output + cacheRead + cacheCreation;
 
     this._totals.input += input;
     this._totals.output += output;

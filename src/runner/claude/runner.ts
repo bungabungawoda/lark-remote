@@ -40,6 +40,8 @@ export class ClaudeRunner implements AgentRunner {
     permissionMode?: string;
     /** 会话级空闲回收 TTL（ms）；0=禁用。 */
     idleTtlMs?: number;
+    /** 仅注入本 agent 进程树的环境覆盖。 */
+    env?: NodeJS.ProcessEnv;
   }) {
     this.defaultModel = opts.model ?? 'claude-opus-4-8';
     this.defaultEffort = opts.effort ?? 'medium';
@@ -54,6 +56,7 @@ export class ClaudeRunner implements AgentRunner {
       settings: opts.settings,
       effort: this.defaultEffort,
       idleTtlMs: opts.idleTtlMs,
+      env: opts.env,
     });
   }
 

@@ -262,7 +262,7 @@ async function gitStatusLines(host: CommandRouter, cwd: string): Promise<string[
   if (!observer?.enabled) return [];
   try {
     const state = await observer.state(cwd);
-    return formatStatusGitLines(state, host.config.git?.maxWorktreesInStatus ?? 5);
+    return formatStatusGitLines(state);
   } catch (err) {
     getLogger().debug('[router] git status failed:', err);
     return [];

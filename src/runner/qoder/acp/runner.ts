@@ -39,6 +39,8 @@ export interface QoderAcpRunnerOptions {
   permissionMode?: string;
   /** Extra roots the agent may access (advertised via sessionCapabilities). */
   additionalDirectories?: string[];
+  /** Environment variables. */
+  env?: Record<string, string | undefined>;
 }
 
 /** ACP 标准审批 option kind（qoder 未真机验证，与 mock-acp-server 同形）。 */
@@ -95,6 +97,7 @@ export class QoderAcpRunner extends BaseAcpRunner<QoderAcpTranslator> {
           kind: opts.kind,
           binary: opts.binary ?? 'qodercn',
           args: qoderAcpSpawnArgs(opts),
+          env: opts.env,
           requestTimeoutMs: opts.requestTimeoutMs,
           idleTtlMs: opts.idleTtlMs,
           clientCapabilities: QODER_CLIENT_CAPABILITIES,

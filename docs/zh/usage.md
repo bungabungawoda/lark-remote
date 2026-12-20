@@ -36,6 +36,16 @@ bun install -g "$(pwd)"   # 相对路径 `.` 会被 bun 解析成空包名（uns
 lark-remote
 ```
 
+### 让 agent 发送文件
+
+由 lark-remote 直接启动的 agent 可以用 `lark-remote send <文件>` 把文件或图片发回当前聊天。lark-remote 不会把用法写进 agent 的提示；需要时由用户明确告诉 agent 执行这个命令。
+
+- 一次发送一个普通文件；支持 PNG / JPEG / GIF / WebP 图片内容时按图片发送，其余按文件发送。MP4 / MOV / WebM、PDF / Office、文本 / CSV / ZIP 等常见视频和文档都走文件消息。
+- 命令等待飞书确认后退出。成功无输出、退出码 0；失败写 stderr、退出码非 0。
+- 每个实例和聊天各有独立发送入口。没有入口时直接失败，不会尝试其他实例。
+- 发送入口跨实例重启有效；删除 `<configDir>/send/capabilities/` 中对应记录后立即失效。
+- DSH 等外部宿主中的会话没有这个入口。
+
 ---
 
 ## 三、配置
@@ -232,7 +242,7 @@ lark-remote 运行期间会**阻止系统自动休眠**，以免远程连接不�
 | `/resume <id>`                              | -    | 手动切换到指定 session id                                                                                                                                    |
 | `/active`                                   | -    | 列出本进程内存中正在进行中的任务（包括 Agent 任务和 Bash 命令）                                                                                              |
 | `/new`                                      | -    | 清空当前 session（清 `sessionId` + `sessionCwds`，**工作目录保留**），下次消息开新对话                                                                       |
-| `/status`                                   | `/s` | 显示工作目录、Git 仓库/分支/worktree、会话目录（不同时）、session、模型、进程状态                                                                            |
+| `/status`                                   | `/s` | 显示工作目录、Git 仓库/当前 worktree/分支/改动、会话目录（不同时）、session、模型、进程状态                                                                 |
 | `/stop`                                     | `/t` | 终止当前 agent 进程（SIGTERM 后立即 SIGKILL，不等宽限期）                                                                                                    |
 | `/ps`                                       | -    | 查询是否有进程在跑                                                                                                                                           |
 | `/config`                                   | `/c` | 查看配置（卡片交互：下拉/输入选择，保存按钮落盘）                                                                                                            |
@@ -259,19 +269,24 @@ lark-remote 运行期间会**阻止系统自动休眠**，以免远程连接不�
 
 #### Git 感知：`/status` 与 Run 卡
 
-工作目录在 Git 仓库内时，`/status` 和 Run 卡状态行会显示同一份只读快照：
+工作目录在 Git 仓库内时，`/status` 和 Run 卡状态行会显示当前 worktree 的同一份只读快照：
 
 ```text
 🌿 lark-remote@feat/git-awareness · wt:feat-x · ±3 · ↑2↓1
 ```
 
 - `repo@branch`：仓库名与当前分支；detached HEAD 显示 `detached:<short>`，未提交分支显示 `main(new)`。
-- `wt:<name>`：linked worktree 才显示；主 checkout 省略。
+- `wt:<name>`：只在当前 Workspace 位于关联 worktree 时显示；主 checkout 省略。`/status` 同时显示当前路径，不列出其他 worktree：
+
+```text
+- worktree: `/path/to/feat-x`（关联）
+```
+
 - `±N`：staged、unstaged、untracked、conflicted 四类改动的总数。
 - `↑N↓M`：相对 upstream 的 ahead / behind；没有 upstream 时省略。
 - 进行中的 merge / rebase / cherry-pick / revert / bisect 会追加操作名。
 
-Run 结束时，卡片会刷新一次 Git 状态；分支发生变化或 agent 新建了 worktree 时，额外显示一行 notice。发现新 worktree 时，卡片底部会出现「🧵 切换到 <worktree>」按钮（单独一行、占满宽度，移动端不会被挤断），点击等价于 `/cd <worktree 路径>`（会清空当前 session）。bridge 只读观测，不创建、删除或切换 worktree；worktree 的创建与清理由你和 agent 通过普通对话完成。非 Git 目录不显示 Git 行，读取超时也不阻塞消息和 Run。
+Run 结束时，卡片会刷新一次 Git 状态；分支发生变化时，额外显示一行 notice：`🌿 分支: main → feat/x`。bridge 只读观测，不执行写 Git 状态的命令。非 Git 目录不显示 Git 行，读取超时也不阻塞消息和 Run。
 
 #### `/download`：直接下载文件
 

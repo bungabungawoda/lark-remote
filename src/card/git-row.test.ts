@@ -7,12 +7,10 @@ import { displayWidth } from '../common/text-width.js';
 
 function snapshot(overrides: Partial<GitSnapshot> = {}): GitSnapshot {
   return {
-    cwd: '/repo',
-    repoRoot: '/repo',
+    worktreeRoot: '/repo',
     gitDir: '/repo/.git',
     commonDir: '/repo/.git',
     linkedWorktree: false,
-    worktreeName: 'repo',
     branch: {
       kind: 'branch',
       name: 'main',
@@ -26,26 +24,15 @@ function snapshot(overrides: Partial<GitSnapshot> = {}): GitSnapshot {
   };
 }
 
-function render(git: GitStateView): { card: object; json: string } {
+function render(git: GitStateView): { json: string } {
   const state = finishRun(createInitialRunState('run-1'), 'done');
   const card = renderRunCard({ ...state, git });
-  return { card, json: JSON.stringify(card) };
-}
-
-type CardElement = {
-  tag?: string;
-  columns?: Array<{ width?: string; elements?: unknown[] }>;
-};
-
-function columnSets(card: object): CardElement[] {
-  return ((card as { body?: { elements?: CardElement[] } }).body?.elements ?? []).filter(
-    (el) => el.tag === 'column_set',
-  );
+  return { json: JSON.stringify(card) };
 }
 
 describe('run card git row', () => {
   it('renders repo@branch inside a single narrow-screen line', () => {
-    const { json } = render({ snapshot: snapshot(), worktrees: [] });
+    const { json } = render({ snapshot: snapshot() });
     expect(json).toContain('repo@main');
     expectNoV1ActionContainer(json);
   });
@@ -53,8 +40,8 @@ describe('run card git row', () => {
   it('keeps the git line within the narrow-screen budget', () => {
     const { json } = render({
       snapshot: snapshot({
+        worktreeRoot: '/repo/a-very-long-worktree-name-that-should-be-dropped',
         linkedWorktree: true,
-        worktreeName: 'very-long-worktree-name',
         branch: {
           kind: 'branch',
           name: 'feature/very-long-branch-name',
@@ -64,59 +51,24 @@ describe('run card git row', () => {
         },
         changes: { staged: 1, unstaged: 2, untracked: 0, conflicted: 0 },
       }),
-      worktrees: [],
     });
     const match = /🌿 ([^"\\]+)/u.exec(json);
     expect(match).not.toBeNull();
     expect(displayWidth(match![1])).toBeLessThanOrEqual(48);
+    expect(match![1]).not.toContain('wt:');
   });
 
-  it('renders the new-worktree notice at the top and the switch button at the bottom', () => {
-    const { card, json } = render({
+  it('renders a branch-change notice below the git line', () => {
+    const { json } = render({
       snapshot: snapshot(),
-      worktrees: [],
-      notice: '🧵 新 worktree: feat/x · /repo/wt',
-      switchTo: { path: '/repo/wt', name: 'feat/x' },
+      notice: '🌿 分支: main → feat/x',
     });
-    expect(json).toContain('新 worktree');
-    expect(json).toContain('git.useWorktree');
-    expect(json).toContain('🧵 切换到 feat/x');
-    expect(json).toContain('/repo/wt');
+    expect(json).toContain('🌿 分支: main → feat/x');
     expectNoV1ActionContainer(json);
-
-    const sets = columnSets(card);
-    const switchIndex = sets.findIndex((set) => JSON.stringify(set).includes('git.useWorktree'));
-    const actionIndex = sets.findIndex((set) => JSON.stringify(set).includes('new-session'));
-    // 切换按钮在底部：主操作行之后、body 的最后一个 column_set。
-    expect(switchIndex).toBeGreaterThan(actionIndex);
-    expect(switchIndex).toBe(sets.length - 1);
-    // 单独一行，不和 stop/Compact/新会话挤在同一排。
-    expect(sets[switchIndex].columns).toHaveLength(1);
-    // 占满卡片宽度，移动端点击区域更大。
-    expect(sets[switchIndex].columns?.[0]?.width).toBe('weighted');
-    expect(JSON.stringify(sets[switchIndex])).toContain('"width":"fill"');
-    expect(JSON.stringify(sets[actionIndex])).not.toContain('git.useWorktree');
   });
 
-  it('truncates a long worktree name so the bottom button stays narrow-screen safe', () => {
-    const { json } = render({
-      snapshot: snapshot(),
-      worktrees: [],
-      switchTo: { path: '/repo/wt', name: 'feature/very-long-worktree-name' },
-    });
-    const match = /🧵 切换到 ([^"\\]+)/u.exec(json);
-    expect(match).not.toBeNull();
-    expect(displayWidth(match![1])).toBeLessThanOrEqual(16);
-    expect(match![1].endsWith('…')).toBe(true);
-  });
-
-  it('renders the missing-worktree warning even without a snapshot', () => {
-    const { json } = render({
-      snapshot: null,
-      worktrees: [],
-      notice: '⚠️ 当前 worktree 已不存在',
-    });
-    expect(json).toContain('当前 worktree 已不存在');
+  it('omits the git line when no snapshot is available', () => {
+    const { json } = render({ snapshot: null });
     expect(json).not.toContain('🌿');
   });
 });

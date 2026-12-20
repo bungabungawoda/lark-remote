@@ -34,7 +34,6 @@
     "tests/anchor/regression/send-with-retry-error.test.ts"
   ],
   "infra-router": [
-    "src/router/actions/git-actions.test.ts",
     "src/router/actions/git-status.test.ts",
     "src/router/actions/new-session.test.ts",
     "src/router/file-limit.test.ts",
@@ -139,6 +138,7 @@
   ],
   "infra-misc": [
     "src/integration.test.ts",
+    "src/send/**/*.test.ts",
     "src/git/**/*.test.ts",
     "src/cli.test.ts",
     "src/instance-lock.test.ts",

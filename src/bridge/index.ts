@@ -287,7 +287,7 @@ export interface ActiveRun {
   agentKind: AgentKind;
   /** Session id this run actually used (from system.init / turn_started). */
   sessionId?: string;
-  /** 本轮 Git 观测的起始基线；Run 结束时对比新增 worktree。 */
+  /** 本轮 Git 观测的起始 Snapshot；Run 结束时用于对比分支变化。 */
   gitTracker?: GitRunTracker;
 }
 
@@ -1480,7 +1480,7 @@ export class Bridge {
         const snapshot = gitTracker.startSnapshot;
         if (!snapshot || !isRunActive(cardSession.currentState.terminal)) return;
         void cardSession
-          .setGitState({ snapshot, worktrees: gitTracker.startWorktrees ?? [] })
+          .setGitState({ snapshot })
           .catch((err) => getLogger().debug('[lark-remote] git start state apply failed:', err));
       });
     }

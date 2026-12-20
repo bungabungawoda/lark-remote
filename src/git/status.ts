@@ -8,32 +8,16 @@ import {
   canonicalGitPath,
   parseRevParse,
   parseStatusV2,
-  parseWorktreeList,
   sameGitPath,
-  type GitError,
   type GitSnapshot,
   type GitState,
-  type WorktreeInfo,
 } from './parse.js';
-
-export interface ObserveOutcome {
-  snapshot: GitSnapshot | null;
-  error?: GitError;
-}
 
 export interface GitRunTracker {
   readonly cwd: string;
-  /** 后台预热：观测起始 Snapshot + Inventory 基线，不阻塞 Run。 */
-  readonly primePromise: Promise<void>;
+  /** 后台预热：观测起始 Snapshot，不阻塞 Run。 */
+  primePromise: Promise<void>;
   startSnapshot?: GitSnapshot;
-  startWorktrees?: WorktreeInfo[];
-  baselinePaths?: Set<string>;
-}
-
-export interface GitRunEnd {
-  state: GitState;
-  newWorktrees: WorktreeInfo[];
-  currentWorktreeMissing: boolean;
 }
 
 interface GitExecResult {
@@ -77,8 +61,7 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | undefined>
 
 export class GitObserver {
   private opts: GitConfig;
-  private readonly snapshots = new Map<string, CacheEntry<ObserveOutcome>>();
-  private readonly inventories = new Map<string, CacheEntry<WorktreeInfo[]>>();
+  private readonly snapshots = new Map<string, CacheEntry<GitState>>();
   private readonly flights = new Map<string, Promise<unknown>>();
   /** 在途 git 子进程：Run 结束预算用尽时按 cwd 终止，避免临时目录被占用（Windows EBUSY）。 */
   private readonly liveProcesses = new Set<{
@@ -171,7 +154,7 @@ export class GitObserver {
     return flight;
   }
 
-  async observe(cwd: string, opts: { force?: boolean } = {}): Promise<ObserveOutcome> {
+  async observe(cwd: string, opts: { force?: boolean } = {}): Promise<GitState> {
     if (!this.opts.enabled) return { snapshot: null, error: 'unavailable' };
     const key = path.resolve(cwd);
     const cached = this.snapshots.get(key);
@@ -185,132 +168,48 @@ export class GitObserver {
     });
   }
 
-  async inventory(
-    commonDir: string,
-    cwd: string,
-    opts: { force?: boolean } = {},
-  ): Promise<WorktreeInfo[]> {
-    if (!this.opts.enabled) return [];
-    const key = path.resolve(commonDir);
-    const cached = this.inventories.get(key);
-    if (!opts.force && cached && Date.now() - cached.at < this.opts.inventoryTtlMs) {
-      return cached.value;
-    }
-    return this.singleFlight(`inventory:${key}`, async () => {
-      const result = await this.exec(
-        ['worktree', 'list', '--porcelain'],
-        cwd,
-        this.opts.inventoryTimeoutMs,
-      );
-      if (result.timedOut || result.code !== 0 || result.spawnError) {
-        getLogger().debug(
-          `[lark-remote] git worktree list failed cwd=${cwd} timeout=${result.timedOut} code=${result.code}`,
-        );
-        return cached?.value ?? [];
-      }
-      const value = parseWorktreeList(result.stdout, cwd).map((worktree) => ({
-        ...worktree,
-        current: sameGitPath(worktree.path, cwd),
-      }));
-      this.inventories.set(key, { value, at: Date.now() });
-      return value;
-    });
-  }
-
-  /** `/status` 用：当前 Snapshot + 该仓库 Inventory（缓存未命中才扫）。 */
+  /** `/status` 用：当前 Snapshot。 */
   async state(cwd: string): Promise<GitState> {
-    if (!this.opts.enabled) return { snapshot: null, worktrees: [], error: 'unavailable' };
-    const outcome = await this.observe(cwd);
-    if (!outcome.snapshot) {
-      return { snapshot: null, worktrees: [], error: outcome.error };
-    }
-    const worktrees = await this.inventory(outcome.snapshot.commonDir, cwd);
-    return { snapshot: outcome.snapshot, worktrees, worktreesObservedAt: Date.now() };
+    return this.observe(cwd);
   }
 
-  /** Run 开始：立即返回 tracker，后台预热 Snapshot 与 Inventory 基线。 */
+  /** Run 开始：立即返回 tracker，后台预热起始 Snapshot。 */
   beginRun(cwd: string): GitRunTracker {
-    let resolvePrime!: () => void;
-    const primePromise = new Promise<void>((resolve) => (resolvePrime = resolve));
-    const tracker: GitRunTracker = { cwd, primePromise };
-    void this.primeRun(tracker).finally(resolvePrime);
+    const tracker: GitRunTracker = { cwd, primePromise: Promise.resolve() };
+    tracker.primePromise = this.observe(cwd)
+      .then((outcome) => {
+        tracker.startSnapshot = outcome.snapshot ?? undefined;
+      })
+      .catch((err: unknown) => {
+        getLogger().debug('[lark-remote] git run prime failed:', err);
+      });
     return tracker;
   }
 
-  private async primeRun(tracker: GitRunTracker): Promise<void> {
-    try {
-      const outcome = await this.observe(tracker.cwd);
-      tracker.startSnapshot = outcome.snapshot ?? undefined;
-      if (!outcome.snapshot) return;
-      const worktrees = await this.inventory(outcome.snapshot.commonDir, tracker.cwd);
-      tracker.startWorktrees = worktrees;
-      tracker.baselinePaths = new Set(worktrees.map((w) => path.resolve(w.path)));
-    } catch (err) {
-      getLogger().debug('[lark-remote] git run prime failed:', err);
-    }
-  }
-
-  /** Run 结束：刷新 Snapshot + Inventory，并对比起始基线得到新增/消失的 worktree。 */
-  async endRun(tracker: GitRunTracker): Promise<GitRunEnd> {
-    if (!this.opts.enabled) {
-      return {
-        state: { snapshot: null, worktrees: [], error: 'unavailable' },
-        newWorktrees: [],
-        currentWorktreeMissing: false,
-      };
-    }
-    const collected = await withTimeout(
+  /** Run 结束：刷新 Snapshot。 */
+  async endRun(tracker: GitRunTracker): Promise<GitState> {
+    if (!this.opts.enabled) return { snapshot: null, error: 'unavailable' };
+    const outcome = await withTimeout(
       (async () => {
         await tracker.primePromise;
-        return this.collectRunEnd(tracker);
+        this.snapshots.delete(path.resolve(tracker.cwd));
+        return this.observe(tracker.cwd, { force: true });
       })(),
       this.opts.runEndBudgetMs,
     );
-    if (!collected) {
+    if (!outcome) {
       // 预算用尽时主动终止本 cwd 的只读 git：Windows 上子进程 cwd 会锁住
       // 临时目录，Run 结束后测试/调用方删目录会 EBUSY。
       await this.killInFlight(tracker.cwd);
-      return {
-        state: {
-          snapshot: tracker.startSnapshot ?? null,
-          worktrees: tracker.startWorktrees ?? [],
-          error: 'timeout',
-        },
-        newWorktrees: [],
-        currentWorktreeMissing: false,
-      };
+      return { snapshot: tracker.startSnapshot ?? null, error: 'timeout' };
     }
-    return collected;
-  }
-
-  private async collectRunEnd(tracker: GitRunTracker): Promise<GitRunEnd> {
-    this.snapshots.delete(path.resolve(tracker.cwd));
-    const outcome = await this.observe(tracker.cwd, { force: true });
-    const commonDir = outcome.snapshot?.commonDir ?? tracker.startSnapshot?.commonDir;
-    const worktrees = commonDir
-      ? await this.inventory(commonDir, tracker.cwd, { force: true })
-      : [];
-    const state: GitState = {
+    return {
       snapshot: outcome.snapshot ?? tracker.startSnapshot ?? null,
-      worktrees,
-      worktreesObservedAt: Date.now(),
       error: outcome.error,
     };
-    const newWorktrees =
-      tracker.baselinePaths && worktrees.length > 0
-        ? worktrees.filter(
-            (w) =>
-              !w.prunable &&
-              !sameGitPath(w.path, tracker.cwd) &&
-              !tracker.baselinePaths?.has(path.resolve(w.path)),
-          )
-        : [];
-    const currentWorktreeMissing =
-      !!tracker.startSnapshot && !outcome.snapshot && !fs.existsSync(tracker.cwd);
-    return { state, newWorktrees, currentWorktreeMissing };
   }
 
-  private async readSnapshot(cwd: string): Promise<ObserveOutcome> {
+  private async readSnapshot(cwd: string): Promise<GitState> {
     const roots = await this.exec(
       [
         'rev-parse',
@@ -352,12 +251,10 @@ export class GitObserver {
     const operation = await this.detectOperation(parsedRoots.gitDir);
     return {
       snapshot: {
-        cwd,
-        repoRoot: parsedRoots.repoRoot,
+        worktreeRoot: parsedRoots.worktreeRoot,
         gitDir: parsedRoots.gitDir,
         commonDir: parsedRoots.commonDir,
         linkedWorktree: !sameGitPath(parsedRoots.gitDir, parsedRoots.commonDir),
-        worktreeName: path.basename(parsedRoots.repoRoot),
         branch: parsed.branch,
         changes: parsed.changes,
         operation,

@@ -66,6 +66,11 @@ describe('handlePreflight', () => {
     expect(handlePreflight(['--config-dir', '/tmp/x'], '20.0.0')).toBeNull();
   });
 
+  it('send 子命令自己处理 --help，不被顶层 help 提前吞掉', () => {
+    expect(handlePreflight(['send', '--help'], '22.22.2')).toBeNull();
+    expect(handlePreflight(['send'], '12.22.9')).toBe(1);
+  });
+
   it('版本字符串异常时不硬拦（解析不出主版本 → 放过）', () => {
     expect(handlePreflight([], '')).toBeNull();
     expect(handlePreflight([], 'unknown')).toBeNull();

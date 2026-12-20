@@ -144,6 +144,7 @@ export function printHelp(): void {
     '  lark-remote [command] [options]',
     '',
     'Commands:',
+    '  send <file>            通过所属实例把文件或图片发送到当前聊天',
     '  update                 等同 --update：升级到最新版本后退出（不被运行中的实例阻塞）',
     '  version                等同 --version',
     '  help                   等同 --help',

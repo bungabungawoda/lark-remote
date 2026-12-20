@@ -23,30 +23,59 @@ export interface VersionCheckResult {
   latest: string;
 }
 
-/** Compare two semver strings (major.minor.patch). */
-export function compareVersions(current: string, latest: string): -1 | 0 | 1 | null {
-  const parse = (v: string): { nums: [number, number, number]; pre: string } | null => {
-    // Split core and pre-release suffix; compare the core numerically and treat
-    // a release as newer than any pre-release of the same core version.
-    const [core, pre = ''] = v.trim().split('-', 2);
-    const parts = core.split('.');
-    if (parts.length !== 3) return null;
-    const nums = parts.map((p) => (/^\d+$/.test(p) ? Number(p) : NaN));
-    if (nums.some((n) => !Number.isInteger(n) || n < 0)) return null;
-    return { nums: nums as [number, number, number], pre };
-  };
+interface SemVer {
+  core: [number, number, number];
+  prerelease: string[];
+}
 
-  const c = parse(current);
-  const l = parse(latest);
+function parseSemVer(value: string): SemVer | null {
+  const match = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/.exec(
+    value.trim(),
+  );
+  if (!match) return null;
+  const nums = [match[1], match[2], match[3]].map(Number);
+  if (nums.some((n) => !Number.isSafeInteger(n) || n < 0)) return null;
+  return {
+    core: nums as [number, number, number],
+    prerelease: match[4] ? match[4].split('.') : [],
+  };
+}
+
+/** semver 预发布优先级：release > prerelease；数字段按数值，纯数字低于字母数字段。 */
+function comparePrerelease(current: string[], latest: string[]): -1 | 0 | 1 {
+  if (current.length === 0 && latest.length === 0) return 0;
+  if (current.length === 0) return -1;
+  if (latest.length === 0) return 1;
+  for (let i = 0; i < Math.max(current.length, latest.length); i++) {
+    if (i >= current.length) return 1;
+    if (i >= latest.length) return -1;
+    const c = current[i];
+    const l = latest[i];
+    const cNumeric = /^\d+$/.test(c);
+    const lNumeric = /^\d+$/.test(l);
+    if (cNumeric && lNumeric) {
+      const diff = Number(l) - Number(c);
+      if (diff !== 0) return diff > 0 ? 1 : -1;
+    } else if (cNumeric !== lNumeric) {
+      return lNumeric ? -1 : 1;
+    } else if (c !== l) {
+      return l > c ? 1 : -1;
+    }
+  }
+  return 0;
+}
+
+/** Compare two semver strings (major.minor.patch[-prerelease][+build]). */
+export function compareVersions(current: string, latest: string): -1 | 0 | 1 | null {
+  const c = parseSemVer(current);
+  const l = parseSemVer(latest);
   if (!c || !l) return null;
 
   for (let i = 0; i < 3; i++) {
-    if (l.nums[i] > c.nums[i]) return 1;
-    if (l.nums[i] < c.nums[i]) return -1;
+    if (l.core[i] > c.core[i]) return 1;
+    if (l.core[i] < c.core[i]) return -1;
   }
-  // Equal core version: a release beats a pre-release of the same version.
-  if (c.pre !== l.pre) return l.pre === '' ? 1 : -1;
-  return 0;
+  return comparePrerelease(c.prerelease, l.prerelease);
 }
 
 /** Fetch the latest version from npm registry. */

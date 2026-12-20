@@ -44,6 +44,7 @@ interface ClaudeSessionOptions {
   logTag?: string;
   /** win32 协议停止通道 key（channel = 关 stdin，对所有 stream-json CLI 同语义）。 */
   agent?: string;
+  env?: NodeJS.ProcessEnv;
 }
 
 /** 审批响应结果（behavior allow/deny）。 */
@@ -113,6 +114,7 @@ export class ClaudeSession extends SpawningRunner {
       // win32 查协议停止通道用的 agent key（channel = 控制通道/关 stdin，
       // 对所有 stream-json 双向 CLI 同语义；qoder 复用时传自己的 key）
       agent: opts.agent ?? 'claude',
+      env: opts.env,
     });
     this.binary = opts.binary ?? 'claude';
     this.permissionMode = opts.permissionMode ?? 'auto';

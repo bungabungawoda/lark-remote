@@ -5,7 +5,7 @@ import { createRouterFixture } from '../../tests/lib/router-fixture.js';
 import { createStubRunner } from '../../tests/lib/bridge-stubs.js';
 import { makeTempDir } from '../../tests/lib/temp-dir.js';
 import { spawnProcessSync } from '../platform/spawn.js';
-import { containsPathLoose, samePathLoose } from '../../tests/lib/path-compare.js';
+import { samePathLoose } from '../../tests/lib/path-compare.js';
 import type { AgentEvent, Runner, SpawnOptions } from '../runner/index.js';
 
 function git(cwd: string, ...args: string[]): void {
@@ -38,16 +38,15 @@ function events(cwd: string): AgentEvent[] {
 }
 
 describe('bridge git awareness', () => {
-  it('shows the git line and discovers a worktree created during the run', async () => {
+  it('shows the git line and reports a branch change at run end', async () => {
     const main = initRepo();
-    const created = path.join(makeTempDir('lark-git-bridge-wt-'), 'wt');
     const base = createStubRunner({ mode: 'streaming', events: events(main) });
     const runner: Runner = {
       ...base,
       run: async function* (_message: string, _opts: SpawnOptions) {
-        // 给 Run 开始的 Inventory 基线留出时间，确保新 worktree 不在基线里。
+        // 缓存命中后起跑快照立即可用；留一点时间保证它在分支变化前完成。
         await new Promise((resolve) => setTimeout(resolve, 120));
-        git(main, 'worktree', 'add', '-q', '-b', 'feat/new', created);
+        git(main, 'checkout', '-qb', 'feat/next');
         yield* base.run(_message, _opts);
       },
     };
@@ -57,16 +56,14 @@ describe('bridge git awareness', () => {
     });
     sessionStore.setCwd(ctx.userId, main);
 
-    // 先完成一次观测，让 Run 开始的基线确定命中缓存；否则 Windows 上
-    // Inventory 可能在 worktree 创建之后才完成，新增项被吞进基线。
+    // 预热缓存，保证 Run 开始的起始 Snapshot 是 main。
     await bridge.git.state(main);
     await router.handle('hello', ctx);
 
     const card = JSON.stringify(connector._cards.at(-1));
     expect(card).toContain('🌿');
-    expect(card).toContain('新 worktree');
-    expect(card).toContain('git.useWorktree');
-    expect(containsPathLoose(card, created)).toBe(true);
+    expect(card).toContain('feat/next');
+    expect(card).toContain('🌿 分支: main → feat/next');
     expect(samePathLoose(sessionStore.getCwd(ctx.userId) ?? '', main)).toBe(true);
   });
 });

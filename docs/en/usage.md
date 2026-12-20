@@ -195,7 +195,7 @@ Any message not starting with `/` is forwarded to Claude. Messages starting with
 | `/resume <id>`                         | -     | Manually switch to a specific session id                                                                                                                                                                                                                                  |
 | `/active`                              | -     | List in-progress tasks in the current process memory (including agent tasks and bash commands)                                                                                                                                                                            |
 | `/new`                                 | -     | Clear the current session (clears `sessionId` + `sessionCwds`, **working directory preserved**), next message starts a new conversation                                                                                                                                   |
-| `/status`                              | `/s`  | Show working directory, Git repository/branch/worktree, session directory (if different), session, model, process status                                                                                                                                                  |
+| `/status`                              | `/s`  | Show working directory, Git repository/current worktree/branch/changes, session directory (if different), session, model, process status                                                                                                                                |
 | `/stop`                                | `/t`  | Terminate the current agent process (SIGTERM then immediate SIGKILL, no grace wait)                                                                                                                                                                                       |
 | `/ps`                                  | -     | Check whether a process is running                                                                                                                                                                                                                                        |
 | `/config`                              | `/c`  | View configuration (interactive card: dropdowns/inputs plus a save button)                                                                                                                                                                                                |
@@ -222,19 +222,24 @@ Any message not starting with `/` is forwarded to Claude. Messages starting with
 
 #### Git awareness: `/status` and the Run card
 
-When the working directory is inside a Git repository, `/status` and the Run card's status line show the same read-only snapshot:
+When the working directory is inside a Git repository, `/status` and the Run card's status line show the same read-only snapshot for the current worktree:
 
 ```text
 🌿 lark-remote@feat/git-awareness · wt:feat-x · ±3 · ↑2↓1
 ```
 
 - `repo@branch`: repository name and current branch; detached HEAD shows `detached:<short>`, and an unborn branch shows `main(new)`.
-- `wt:<name>`: shown only for a linked worktree; the main checkout omits it.
+- `wt:<name>`: shown only when the current Workspace is in a linked worktree; the main checkout omits it. `/status` also shows the current path without listing other worktrees:
+
+```text
+- worktree: `/path/to/feat-x`（关联）
+```
+
 - `±N`: total staged, unstaged, untracked, and conflicted changes.
 - `↑N↓M`: ahead / behind relative to upstream; omitted when there is no upstream.
 - An in-progress merge / rebase / cherry-pick / revert / bisect appends the operation name.
 
-At Run end the card refreshes Git state once; if the branch changed or the agent created a worktree, it also shows a one-line notice. When a new worktree is found, the bottom of the card shows a full-width "🧵 Switch to <worktree>" button on its own row, so it stays readable and easy to tap on mobile; clicking it is equivalent to `/cd <worktree path>` and clears the current session. The bridge only observes — it never creates, deletes, or switches worktrees; worktree creation and cleanup stay between you and the agent in normal chat. Non-Git directories show no Git line, and a read timeout never blocks messages or Runs.
+At Run end the card refreshes Git state once; when the branch changes, it also shows a one-line notice: `🌿 分支: main → feat/x`. The bridge only observes and never runs a command that writes Git state. Non-Git directories show no Git line, and a read timeout never blocks messages or Runs.
 
 #### `/download`: Send a File Directly
 

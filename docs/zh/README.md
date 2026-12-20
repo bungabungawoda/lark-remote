@@ -20,7 +20,7 @@ English documentation: [../en/README.md](../en/README.md)
 - [architecture/token-usage-scope.md](architecture/token-usage-scope.md) — Token 用量统计的口径、各 reader 责任与回归史。
 - [architecture/inbound-message-matrix.md](architecture/inbound-message-matrix.md) — 入站消息分派矩阵：飞书各 message_type 的实测处置。
 - [architecture/inbound-unified-input-design.md](architecture/inbound-unified-input-design.md) — 入站统一输入回合设计（文字 + 附件合并成一个回合）。
-- [architecture/git-awareness.md](architecture/git-awareness.md) — Git 感知：`/status` / Run 卡的 branch、worktree、Change Set 观测，以及 agent 自主 worktree 的边界。
+- [architecture/git-awareness.md](architecture/git-awareness.md) — Git 感知：`/status` / Run 卡的当前 worktree、Repository、Branch、Change Set 观测与分支变化提示。
 - [cardkit-layout.md](cardkit-layout.md) — 飞书 CardKit 2.0 卡片布局避坑指南。
 
 ## 操作指南

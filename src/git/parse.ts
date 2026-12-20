@@ -24,33 +24,18 @@ export interface GitChanges {
 }
 
 export interface GitSnapshot {
-  cwd: string;
-  repoRoot: string;
+  worktreeRoot: string;
   gitDir: string;
   commonDir: string;
   linkedWorktree: boolean;
-  worktreeName: string;
   branch: GitBranchInfo;
   changes: GitChanges;
   operation?: 'merge' | 'rebase' | 'cherry-pick' | 'revert' | 'bisect';
   observedAt: number;
 }
 
-export interface WorktreeInfo {
-  path: string;
-  head?: string;
-  branch?: string;
-  detached: boolean;
-  bare: boolean;
-  locked?: string;
-  prunable?: string;
-  current: boolean;
-}
-
 export interface GitState {
   snapshot: GitSnapshot | null;
-  worktrees: WorktreeInfo[];
-  worktreesObservedAt?: number;
   error?: GitError;
 }
 
@@ -160,7 +145,7 @@ function buildBranchInfo(
 
 /** `git rev-parse --show-toplevel --absolute-git-dir --git-common-dir` 的三行输出。 */
 export function parseRevParse(text: string): {
-  repoRoot: string;
+  worktreeRoot: string;
   gitDir: string;
   commonDir: string;
 } | null {
@@ -169,48 +154,5 @@ export function parseRevParse(text: string): {
     .map((line) => line.trim())
     .filter((line) => line !== '');
   if (lines.length < 3) return null;
-  return { repoRoot: lines[0], gitDir: lines[1], commonDir: lines[2] };
-}
-
-function normalizeForCompare(value: string): string {
-  const resolved = path.resolve(value);
-  return isWin32() ? resolved.toLowerCase() : resolved;
-}
-
-/** `git worktree list --porcelain` 的解析；current 按传入的 cwd 标记。 */
-export function parseWorktreeList(text: string, currentPath: string): WorktreeInfo[] {
-  const current = normalizeForCompare(currentPath);
-  const worktrees: WorktreeInfo[] = [];
-  let block: WorktreeInfo | null = null;
-
-  const flush = (): void => {
-    if (!block) return;
-    block.current = normalizeForCompare(block.path) === current;
-    worktrees.push(block);
-    block = null;
-  };
-
-  for (const rawLine of text.split(/\r?\n/u)) {
-    if (rawLine === '') {
-      flush();
-      continue;
-    }
-    const space = rawLine.indexOf(' ');
-    const key = space === -1 ? rawLine : rawLine.slice(0, space);
-    const value = space === -1 ? '' : rawLine.slice(space + 1);
-    if (key === 'worktree') {
-      flush();
-      block = { path: value, detached: false, bare: false, current: false };
-      continue;
-    }
-    if (!block) continue;
-    if (key === 'HEAD') block.head = value.slice(0, 7);
-    else if (key === 'branch') block.branch = sanitizeLabel(value.replace(/^refs\/heads\//u, ''));
-    else if (key === 'detached') block.detached = true;
-    else if (key === 'bare') block.bare = true;
-    else if (key === 'locked') block.locked = sanitizeLabel(value) || 'locked';
-    else if (key === 'prunable') block.prunable = sanitizeLabel(value) || 'prunable';
-  }
-  flush();
-  return worktrees;
+  return { worktreeRoot: lines[0], gitDir: lines[1], commonDir: lines[2] };
 }

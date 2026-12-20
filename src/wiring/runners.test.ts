@@ -24,6 +24,7 @@ import {
   opencodeRunnerOptions,
   piRunnerOptions,
   qoderRunnerOptions,
+  withRunnerEnv,
   type AgentSessionReaders,
   type RunnerFactoryDeps,
 } from './runners.js';
@@ -58,6 +59,21 @@ describe('minutesToMs', () => {
 });
 
 describe('runner option mapping', () => {
+  it('passes the send capability environment to every spawned agent family', () => {
+    const config = makeConfig();
+    const deps = makeDeps(config);
+    const env = { LARK_REMOTE_SEND_CONTEXT: '/context.json', PATH: '/shim:/usr/bin' };
+
+    expect(withRunnerEnv(claudeRunnerOptions(deps, { cwd: '/tmp/ws' }), env).env).toBe(env);
+    expect(withRunnerEnv(codexRunnerOptions(deps), env).env).toBe(env);
+    expect(withRunnerEnv(opencodeRunnerOptions(deps), env).env).toBe(env);
+    expect(withRunnerEnv(piRunnerOptions(deps, { cwd: '/tmp/ws' }), env).env).toBe(env);
+    expect(withRunnerEnv(kimiRunnerOptions(deps), env).env).toBe(env);
+    expect(withRunnerEnv(qoderRunnerOptions(deps), env).env).toBe(env);
+    expect(withRunnerEnv(codebuddyRunnerOptions(deps), env).env).toMatchObject(env);
+    expect(dshRunnerOptions(deps)).not.toHaveProperty('env');
+  });
+
   it('claude maps idleTtlMinutes to idleTtlMs and passes stop grace', () => {
     const config = makeConfig();
     config.claude = { ...config.claude, idleTtlMinutes: 12, stopGraceMs: 4321 };

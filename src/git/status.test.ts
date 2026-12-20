@@ -3,17 +3,14 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { spawnProcessSync } from '../platform/spawn.js';
 import { makeTempDir } from '../../tests/lib/temp-dir.js';
-import { canonicalComparePath, samePathLoose } from '../../tests/lib/path-compare.js';
+import { canonicalComparePath } from '../../tests/lib/path-compare.js';
 import { GitObserver } from './status.js';
 
 const OPTS = {
   enabled: true,
   statusTimeoutMs: 5_000,
-  inventoryTimeoutMs: 5_000,
   snapshotTtlMs: 0,
-  inventoryTtlMs: 0,
   runEndBudgetMs: 5_000,
-  maxWorktreesInStatus: 5,
 };
 
 function git(cwd: string, ...args: string[]): void {
@@ -44,24 +41,24 @@ describe('GitObserver', () => {
     });
   });
 
-  it('observes branch, changes and worktrees', async () => {
+  it('observes branch and changes', async () => {
     const dir = initRepo();
     fs.writeFileSync(path.join(dir, 'a.txt'), 'changed\n');
     fs.writeFileSync(path.join(dir, 'b.txt'), 'new\n');
     const observer = new GitObserver(OPTS);
     const state = await observer.state(dir);
-    const canonicalDir = canonicalComparePath(dir);
     expect(state.snapshot).toMatchObject({
       linkedWorktree: false,
-      worktreeName: path.basename(dir),
       branch: { kind: 'branch', name: 'main' },
       changes: { staged: 0, unstaged: 1, untracked: 1, conflicted: 0 },
     });
-    expect(canonicalComparePath(state.snapshot!.repoRoot)).toBe(canonicalDir);
-    expect(state.worktrees.some((worktree) => worktree.current)).toBe(true);
+    expect(canonicalComparePath(state.snapshot!.worktreeRoot)).toBe(canonicalComparePath(dir));
+    expect(canonicalComparePath(state.snapshot!.commonDir)).toBe(
+      canonicalComparePath(path.join(dir, '.git')),
+    );
   });
 
-  it('detects a linked worktree', async () => {
+  it('identifies the current linked worktree without listing all worktrees', async () => {
     const dir = initRepo();
     const linked = path.join(makeTempDir('lark-git-linked-'), 'wt');
     git(dir, 'worktree', 'add', '-q', '-b', 'feat/linked', linked);
@@ -69,13 +66,10 @@ describe('GitObserver', () => {
     const state = await observer.state(linked);
     expect(state.snapshot).toMatchObject({
       linkedWorktree: true,
-      worktreeName: path.basename(linked),
       branch: { name: 'feat/linked' },
     });
-    expect(state.worktrees).toHaveLength(2);
-    expect(
-      samePathLoose(state.worktrees.find((worktree) => worktree.current)?.path ?? '', linked),
-    ).toBe(true);
+    expect(canonicalComparePath(state.snapshot!.worktreeRoot)).toBe(canonicalComparePath(linked));
+    expect(state).not.toHaveProperty('worktrees');
   });
 
   it('detects merge in progress', async () => {
@@ -93,22 +87,22 @@ describe('GitObserver', () => {
     expect(state.snapshot?.operation).toBe('merge');
   });
 
-  it('reports a worktree created during a run', async () => {
+  it('refreshes the branch when a run ends', async () => {
     const dir = initRepo();
     const observer = new GitObserver(OPTS);
     const tracker = observer.beginRun(dir);
     await tracker.primePromise;
-    const created = path.join(makeTempDir('lark-git-created-'), 'wt');
-    git(dir, 'worktree', 'add', '-q', '-b', 'feat/new', created);
+    git(dir, 'checkout', '-qb', 'feat/next');
     const end = await observer.endRun(tracker);
-    expect(end.newWorktrees.some((worktree) => samePathLoose(worktree.path, created))).toBe(true);
+    expect(end.snapshot?.branch.name).toBe('feat/next');
   });
 
   it('skips everything when disabled', async () => {
     const observer = new GitObserver({ ...OPTS, enabled: false });
-    await expect(observer.state('/tmp')).resolves.toEqual({
+    await expect(
+      observer.state(path.join(makeTempDir('lark-git-disabled-'), 'repo')),
+    ).resolves.toEqual({
       snapshot: null,
-      worktrees: [],
       error: 'unavailable',
     });
   });

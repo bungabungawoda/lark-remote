@@ -3,6 +3,7 @@ import {
   spawnProcess,
   isWindowsCommandNotFoundLine,
   useDetachedProcessGroup,
+  mergeProcessEnv,
 } from '../../platform/spawn.js';
 import path from 'node:path';
 import os from 'node:os';
@@ -137,12 +138,15 @@ export abstract class SpawningRunner {
     agent?: string;
     /** 终止器注入（测试用）；默认按平台建 POSIX/win32 实现 */
     terminator?: Terminator;
+    /** 仅注入本 agent 进程树的环境覆盖。 */
+    env?: NodeJS.ProcessEnv;
   }) {
     // Subclasses set this.binary after super()
     this.binary = '';
     this.stopGraceMs = opts.stopGraceMs ?? DEFAULT_STOP_GRACE_MS;
     this.logTag = opts.logTag ?? 'spawning-runner';
     this.agent = opts.agent;
+    this.spawnEnv = opts.env;
     const pidDir = opts.pidDir ?? path.join(os.homedir(), '.lark-remote');
     const pidFilePrefix = opts.pidFilePrefix ?? 'spawning';
     this.pidFilePath = path.join(pidDir, `${pidFilePrefix}${pidFileSuffix(opts.cwd)}.pid`);
@@ -150,6 +154,8 @@ export abstract class SpawningRunner {
       opts.terminator ?? createTerminator({ graceMs: this.stopGraceMs, agent: opts.agent });
     this.spawnHeartbeat = new SpawnHeartbeat(opts.spawnHeartbeatMs ?? 30_000, this.logTag);
   }
+
+  private readonly spawnEnv?: NodeJS.ProcessEnv;
 
   get isRunning(): boolean {
     return isChildProcessRunning(this.currentProcess);
@@ -181,7 +187,7 @@ export abstract class SpawningRunner {
     const proc = spawnProcess(this.binary, this.buildArgv(opts), {
       cwd: opts.cwd,
       stdio: this.getStdio(),
-      env: process.env,
+      env: mergeProcessEnv(process.env, this.spawnEnv),
       // posix 建新进程组以便负 PID 组杀（壳包装/子进程一并终止）；win32 不
       // detached —— `.cmd` 垫片在 DETACHED_PROCESS 下丢 stdio（见
       // useDetachedProcessGroup），树杀由 taskkill /T 负责。

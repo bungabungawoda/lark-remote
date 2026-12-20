@@ -32,18 +32,20 @@ export function handlePreflight(
   args: string[],
   nodeVersion: string = process.versions.node,
 ): number | null {
-  for (const arg of args) {
-    if (arg === '-v' || arg === '--version' || arg === 'version') {
-      printVersion();
-      return 0;
-    }
-    if (arg === '-h' || arg === '--help' || arg === 'help') {
-      printHelp();
-      return 0;
-    }
-    if (arg === '--advanced-help') {
-      printAdvancedHelp();
-      return 0;
+  if (args[0] !== 'send') {
+    for (const arg of args) {
+      if (arg === '-v' || arg === '--version' || arg === 'version') {
+        printVersion();
+        return 0;
+      }
+      if (arg === '-h' || arg === '--help' || arg === 'help') {
+        printHelp();
+        return 0;
+      }
+      if (arg === '--advanced-help') {
+        printAdvancedHelp();
+        return 0;
+      }
     }
   }
 

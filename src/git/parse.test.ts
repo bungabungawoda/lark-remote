@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseRevParse, parseStatusV2, parseWorktreeList } from './parse.js';
+import { parseRevParse, parseStatusV2 } from './parse.js';
 
 describe('parseStatusV2', () => {
   it('clean branch', () => {
@@ -75,58 +75,20 @@ describe('parseStatusV2', () => {
 });
 
 describe('parseRevParse', () => {
-  it('reads three absolute paths', () => {
-    expect(parseRevParse(['/repo/wt', '/repo/.git/worktrees/wt', '/repo/.git'].join('\n'))).toEqual(
-      {
-        repoRoot: '/repo/wt',
-        gitDir: '/repo/.git/worktrees/wt',
-        commonDir: '/repo/.git',
-      },
-    );
+  it('reads worktreeRoot, gitDir and commonDir', () => {
+    expect(parseRevParse('/repo\n/repo/.git\n/repo/.git\n')).toEqual({
+      worktreeRoot: '/repo',
+      gitDir: '/repo/.git',
+      commonDir: '/repo/.git',
+    });
+    expect(parseRevParse('/repo/feat-x\n/repo/.git/worktrees/feat-x\n/repo/.git\n')).toEqual({
+      worktreeRoot: '/repo/feat-x',
+      gitDir: '/repo/.git/worktrees/feat-x',
+      commonDir: '/repo/.git',
+    });
   });
 
   it('rejects incomplete output', () => {
-    expect(parseRevParse('/repo/wt\n/repo/.git\n')).toBeNull();
-  });
-});
-
-describe('parseWorktreeList', () => {
-  it('parses main checkout and linked worktree', () => {
-    const worktrees = parseWorktreeList(
-      [
-        'worktree /repo/main',
-        'HEAD 0123456789abcdef',
-        'branch refs/heads/main',
-        '',
-        'worktree /repo/feat-x',
-        'HEAD fedcba9876543210',
-        'branch refs/heads/feat/x',
-        '',
-        'worktree /repo/detached',
-        'HEAD aaaaaaaaaaaaaaaaa',
-        'detached',
-        '',
-      ].join('\n'),
-      '/repo/feat-x',
-    );
-    expect(worktrees).toHaveLength(3);
-    expect(worktrees[0]).toMatchObject({ branch: 'main', head: '0123456', current: false });
-    expect(worktrees[1]).toMatchObject({ branch: 'feat/x', current: true });
-    expect(worktrees[2]).toMatchObject({ detached: true, current: false });
-  });
-
-  it('keeps locked / prunable markers', () => {
-    const worktrees = parseWorktreeList(
-      [
-        'worktree /repo/main',
-        'HEAD 0123456789abcdef',
-        'branch refs/heads/main',
-        'locked reason',
-        'prunable gitdir file points to non-existent location',
-      ].join('\n'),
-      '/repo/main',
-    );
-    expect(worktrees[0].locked).toBe('reason');
-    expect(worktrees[0].prunable).toContain('non-existent');
+    expect(parseRevParse('/repo\n/repo/.git\n')).toBeNull();
   });
 });

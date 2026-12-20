@@ -12,15 +12,46 @@ export const CARD_BUDGET_BYTES = 28_000;
 /** markdown table 分隔行判据：以 `|` 开头，只含 `| - : 空格`。 */
 const TABLE_SEPARATOR_RE = /^\|[-: |]+$/;
 
+interface Fence {
+  char: '`' | '~';
+  length: number;
+}
+
+/** CommonMark 代码围栏起点（允许最多 3 个前导空格；反引号围栏的信息串不能含反引号）。 */
+function parseFenceOpen(line: string): Fence | undefined {
+  const match = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+  if (!match) return undefined;
+  if (match[1][0] === '`' && match[2].includes('`')) return undefined;
+  return { char: match[1][0] as '`' | '~', length: match[1].length };
+}
+
+function isFenceClose(line: string, fence: Fence): boolean {
+  const match = /^ {0,3}(`{3,}|~{3,})[ \t]*\r?$/.exec(line);
+  return !!match && match[1][0] === fence.char && match[1].length >= fence.length;
+}
+
+/** 返回不在代码围栏内的 table 分隔行下标。 */
+function tableSeparatorIndices(lines: string[]): number[] {
+  const indices: number[] = [];
+  let fence: Fence | undefined;
+  for (let i = 0; i < lines.length; i++) {
+    if (fence) {
+      if (isFenceClose(lines[i], fence)) fence = undefined;
+      continue;
+    }
+    const open = parseFenceOpen(lines[i]);
+    if (open) {
+      fence = open;
+      continue;
+    }
+    if (TABLE_SEPARATOR_RE.test(lines[i].trim())) indices.push(i);
+  }
+  return indices;
+}
+
 /** Count the number of markdown tables in a string. */
 export function countMarkdownTables(text: string): number {
-  let count = 0;
-  for (const line of text.split('\n')) {
-    if (TABLE_SEPARATOR_RE.test(line.trim())) {
-      count++;
-    }
-  }
-  return count;
+  return tableSeparatorIndices(text.split('\n')).length;
 }
 
 /** A removable table: header row + separator row + data rows. */
@@ -36,9 +67,7 @@ function findMarkdownTableBlocks(text: string): TableBlock[] {
   const lines = text.split('\n');
   const blocks: TableBlock[] = [];
 
-  for (let sepIdx = 0; sepIdx < lines.length; sepIdx++) {
-    if (!TABLE_SEPARATOR_RE.test(lines[sepIdx].trim())) continue;
-
+  for (const sepIdx of tableSeparatorIndices(lines)) {
     // Header is the line just before the separator
     let start = sepIdx - 1;
     if (start < 0) continue; // malformed table, skip

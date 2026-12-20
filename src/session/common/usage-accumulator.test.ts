@@ -59,7 +59,7 @@ describe('UsageAccumulator', () => {
     expect(acc.totals.output).toBe(22);
     expect(acc.totals.cacheRead).toBe(33);
     expect(acc.totals.cacheCreation).toBe(44);
-    expect(acc.totals.total).toBe(68);
+    expect(acc.totals.total).toBe(78);
     expect(acc.last).toEqual({
       input: 10,
       output: 20,
@@ -69,9 +69,10 @@ describe('UsageAccumulator', () => {
     });
   });
 
-  it('可选字段缺失按 0', () => {
+  it('total 缺失时按四项之和', () => {
     const acc = new UsageAccumulator();
     acc.add({ input: 1, output: 2, cacheRead: 3, cacheCreation: 4 });
-    expect(acc.totals.total).toBe(0);
+    expect(acc.totals.total).toBe(10);
+    expect(acc.last).toEqual({ input: 1, output: 2, cacheRead: 3, cacheCreation: 4, total: 10 });
   });
 });

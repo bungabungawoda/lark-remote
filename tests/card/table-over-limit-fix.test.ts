@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialRunState, reduceRunState, finishRun } from '../../src/card/run-state.js';
 import { renderRunCard } from '../../src/card/run-renderer.js';
-import { countMarkdownTables, FEISHU_MAX_TABLES } from '../../src/card/text-truncate.js';
+import {
+  countMarkdownTables,
+  FEISHU_MAX_TABLES,
+  truncateMarkdownTables,
+} from '../../src/card/text-truncate.js';
 
 /**
  * Test anchor: markdown tables in text blocks are truncated to FEISHU_MAX_TABLES
@@ -37,6 +41,40 @@ function countTablesInCard(card: unknown): number {
 }
 
 describe('table-over-limit fix', () => {
+  describe('fenced code blocks', () => {
+    it('ignores table separators inside backtick and tilde fences', () => {
+      const fenced = '```md\n| a | b |\n|---|---|\n```\n\n| real |\n|---|\n| x |\n';
+      expect(countMarkdownTables(fenced)).toBe(1);
+      expect(truncateMarkdownTables(fenced, 1)).toBe(fenced);
+
+      const tilded = '~~~\n| a | b |\n|---|---|\n~~~\n\n| real |\n|---|\n| x |\n';
+      expect(countMarkdownTables(tilded)).toBe(1);
+    });
+
+    it('handles longer closing fences and drops only real tables', () => {
+      const text = [
+        '| old |',
+        '|---|',
+        '| 1 |',
+        '',
+        '````md',
+        '```',
+        '|---|---|',
+        '```',
+        '````',
+        '',
+        '| new |',
+        '|---|',
+        '| 2 |',
+      ].join('\n');
+      expect(countMarkdownTables(text)).toBe(2);
+      const out = truncateMarkdownTables(text, 1);
+      expect(countMarkdownTables(out)).toBe(1);
+      expect(out).toContain('| new |');
+      expect(out).not.toContain('| old |');
+    });
+  });
+
   it('test_anchor_countMarkdownTables_various_separators', () => {
     // Standard separator
     expect(countMarkdownTables('|---|---|')).toBe(1);

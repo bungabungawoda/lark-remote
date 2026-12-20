@@ -37,6 +37,7 @@ import { dshInflightPath } from '../runner/dsh/inflight.js';
 import { resolveCodebuddyEnv } from '../config/codebuddy-catalog.js';
 import { resolveCodebuddyModel } from '../config/codebuddy-model-state.js';
 import { getLogger } from '../logger/index.js';
+import { mergeProcessEnv } from '../platform/spawn.js';
 
 /** 分钟 → 毫秒；未配置 → undefined = 不设该超时。 */
 export function minutesToMs(minutes?: number): number | undefined {
@@ -88,6 +89,7 @@ export interface RunnerFactoryDeps {
   latest: () => AppConfig;
   dshDaemon: DshDaemon;
   readers: AgentSessionReaders;
+  sendEnv?: () => NodeJS.ProcessEnv;
 }
 
 export function claudeRunnerOptions(deps: RunnerFactoryDeps, cwdOpt: { cwd: string }) {
@@ -248,19 +250,33 @@ export function dshRunnerOptions(deps: RunnerFactoryDeps) {
 }
 
 /** agent → runner 构造。 */
+export function withRunnerEnv<T extends object>(
+  opts: T,
+  env?: NodeJS.ProcessEnv,
+): T & { env?: NodeJS.ProcessEnv } {
+  if (!env) return opts;
+  const base = (opts as { env?: Record<string, string | undefined> }).env;
+  return { ...opts, env: base ? mergeProcessEnv(base, env) : env };
+}
+
 export const RUNNER_FACTORIES: Record<AgentKind, (deps: RunnerFactoryDeps, ws: string) => Runner> =
   {
-    claude: (deps, ws) => new ClaudeRunner(claudeRunnerOptions(deps, { cwd: ws })),
-    codex: (deps) => new CodexAppServerRunner(codexRunnerOptions(deps)),
-    opencode: (deps) => new OpencodeAcpRunner(opencodeRunnerOptions(deps)),
-    pi: (deps, ws) => new PiRpcRunner(piRunnerOptions(deps, { cwd: ws })),
-    kimi: (deps) => new KimiAcpRunner(kimiRunnerOptions(deps)),
+    claude: (deps, ws) =>
+      new ClaudeRunner(withRunnerEnv(claudeRunnerOptions(deps, { cwd: ws }), deps.sendEnv?.())),
+    codex: (deps) =>
+      new CodexAppServerRunner(withRunnerEnv(codexRunnerOptions(deps), deps.sendEnv?.())),
+    opencode: (deps) =>
+      new OpencodeAcpRunner(withRunnerEnv(opencodeRunnerOptions(deps), deps.sendEnv?.())),
+    pi: (deps, ws) =>
+      new PiRpcRunner(withRunnerEnv(piRunnerOptions(deps, { cwd: ws }), deps.sendEnv?.())),
+    kimi: (deps) => new KimiAcpRunner(withRunnerEnv(kimiRunnerOptions(deps), deps.sendEnv?.())),
     dsh: (deps) => {
       warmDshDaemon(deps.dshDaemon, 'background start failed');
       return new DshRunner(dshRunnerOptions(deps));
     },
-    codebuddy: (deps) => new CodebuddyAcpRunner(codebuddyRunnerOptions(deps)),
-    qoder: (deps) => new QoderAcpRunner(qoderRunnerOptions(deps)),
+    codebuddy: (deps) =>
+      new CodebuddyAcpRunner(withRunnerEnv(codebuddyRunnerOptions(deps), deps.sendEnv?.())),
+    qoder: (deps) => new QoderAcpRunner(withRunnerEnv(qoderRunnerOptions(deps), deps.sendEnv?.())),
   };
 
 function registerRunners(agentRegistry: AgentRegistry, deps: RunnerFactoryDeps): void {
@@ -310,6 +326,7 @@ export function createRunnerWiring(opts: {
   config: AppConfig;
   configDir: string;
   cliArgs: { settings?: string };
+  sendEnv?: () => NodeJS.ProcessEnv;
 }): RunnerWiring {
   const agentRegistry = new AgentRegistry();
   const latest = createConfigLatest(agentRegistry, opts.config);
@@ -321,6 +338,7 @@ export function createRunnerWiring(opts: {
     latest,
     dshDaemon,
     readers,
+    sendEnv: opts.sendEnv,
   });
 
   const sessionReaderRegistry = new SessionReaderRegistry();

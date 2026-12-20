@@ -356,12 +356,9 @@ const InboundMediaConfigSchema = z.object({
 const GitConfigSchema = z.object({
   enabled: z.boolean().default(true),
   statusTimeoutMs: z.number().int().min(100).default(800),
-  inventoryTimeoutMs: z.number().int().min(100).default(1000),
   snapshotTtlMs: z.number().int().min(0).default(5000),
-  inventoryTtlMs: z.number().int().min(0).default(30000),
-  /** Run 结束刷新 Snapshot + Inventory 的总预算。 */
+  /** Run 结束刷新 Snapshot 的总预算。 */
   runEndBudgetMs: z.number().int().min(100).default(1000),
-  maxWorktreesInStatus: z.number().int().min(1).default(5),
 });
 
 export type GitConfig = z.infer<typeof GitConfigSchema>;
@@ -376,7 +373,7 @@ export const AppConfigSchema = z.object({
   logging: LoggingConfigSchema.default(LoggingConfigSchema.parse({})),
   /** 入站媒体（图片/文件）落盘配置。 */
   inboundMedia: InboundMediaConfigSchema.default(InboundMediaConfigSchema.parse({})),
-  /** Git 只读观测（状态栏 / worktree 发现）。 */
+  /** Git 只读观测（状态栏 / Run 卡）。 */
   git: GitConfigSchema.default(GitConfigSchema.parse({})),
   /** Default agent for new runs. */
   defaultAgent: z.enum(AGENT_KINDS).default('claude'),
@@ -407,11 +404,8 @@ logging:
 git:
   enabled: true
   statusTimeoutMs: 800
-  inventoryTimeoutMs: 1000
   snapshotTtlMs: 5000
-  inventoryTtlMs: 30000
   runEndBudgetMs: 1000
-  maxWorktreesInStatus: 5
 
 defaultAgent: claude
 `;

@@ -11,6 +11,12 @@ import { getLogger } from '../../logger/index.js';
 import { isRecord, stringValue } from '../../common/guards.js';
 import { TtlCache } from '../../common/ttl-cache.js';
 import { resolveCodexHome } from '../../config/codex-config.js';
+import {
+  isContextWindowSentinel,
+  sameCodexUsage,
+  splitCachedInput,
+  type CodexTokenUsage,
+} from '../../common/codex-usage.js';
 import type {
   AgentSessionContentEvent,
   AgentSessionUsage,
@@ -35,19 +41,12 @@ interface ListCodexRolloutsOptions {
   offset?: number;
 }
 
-interface RawTokenUsage {
-  input_tokens: number;
-  cached_input_tokens: number;
-  output_tokens: number;
-  total_tokens: number;
-}
-
-function subtractRawUsage(a: RawTokenUsage, b: RawTokenUsage): RawTokenUsage {
+function subtractRawUsage(a: CodexTokenUsage, b: CodexTokenUsage): CodexTokenUsage {
   return {
-    input_tokens: a.input_tokens - b.input_tokens,
-    cached_input_tokens: a.cached_input_tokens - b.cached_input_tokens,
-    output_tokens: a.output_tokens - b.output_tokens,
-    total_tokens: a.total_tokens - b.total_tokens,
+    input: a.input - b.input,
+    cached: a.cached - b.cached,
+    output: a.output - b.output,
+    total: a.total - b.total,
   };
 }
 
@@ -79,10 +78,10 @@ interface CodexRolloutScan {
   sessionMeta: Record<string, unknown> | null;
   events: AgentSessionContentEvent[];
   realUserMessages: string[];
-  lastRawUsage: RawTokenUsage | undefined;
+  lastRawUsage: CodexTokenUsage | undefined;
   lastContextLimit: number | undefined;
-  lastTotalUsage: RawTokenUsage | undefined;
-  previousTotals: RawTokenUsage | undefined;
+  lastTotalUsage: CodexTokenUsage | undefined;
+  previousTotals: CodexTokenUsage | undefined;
   turnUsage: TurnUsageTotals | null;
   compactCount: number;
   compactPreContextLength: number | undefined;
@@ -92,7 +91,7 @@ interface CodexRolloutScan {
 interface ScanState extends CodexRolloutScan {
   lastUserMessageSource: 'legacy' | 'item' | null;
   userResponseItemCount: number;
-  previousRawUsage: RawTokenUsage | undefined;
+  previousRawUsage: CodexTokenUsage | undefined;
 }
 
 function newScanState(): ScanState {
@@ -126,83 +125,68 @@ function finiteTokenCount(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 }
 
-function normalizeLastUsage(value: RawTokenUsage | undefined): RawTokenUsage | undefined {
-  if (!value) return undefined;
-  const input = finiteTokenCount(value.input_tokens);
-  const cached = finiteTokenCount(value.cached_input_tokens);
-  const output = finiteTokenCount(value.output_tokens);
-  const total = finiteTokenCount(value.total_tokens);
-  if (input === undefined && cached === undefined && output === undefined && total === undefined) {
-    return undefined;
-  }
+function readRawUsage(value: unknown): Partial<CodexTokenUsage> | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const raw = value as Record<string, unknown>;
+  const parsed = {
+    input: finiteTokenCount(raw.input_tokens),
+    cached: finiteTokenCount(raw.cached_input_tokens),
+    output: finiteTokenCount(raw.output_tokens),
+    total: finiteTokenCount(raw.total_tokens),
+  };
+  return Object.values(parsed).some((n) => n !== undefined) ? parsed : undefined;
+}
+
+function normalizeLastUsage(value: unknown): CodexTokenUsage | undefined {
+  const raw = readRawUsage(value);
+  if (!raw) return undefined;
   return {
-    input_tokens: input ?? 0,
-    cached_input_tokens: cached ?? 0,
-    output_tokens: output ?? 0,
-    total_tokens: total ?? 0,
+    input: raw.input ?? 0,
+    cached: raw.cached ?? 0,
+    output: raw.output ?? 0,
+    total: raw.total ?? 0,
   };
 }
 
-function isContextWindowSentinel(usage: RawTokenUsage): boolean {
-  return (
-    usage.input_tokens === 0 &&
-    usage.cached_input_tokens === 0 &&
-    usage.output_tokens === 0 &&
-    usage.total_tokens > 0
-  );
-}
-
-function normalizeTotalUsage(value: RawTokenUsage | undefined): RawTokenUsage | undefined {
-  if (!value) return undefined;
-  const input = finiteTokenCount(value.input_tokens);
-  const cached = finiteTokenCount(value.cached_input_tokens);
-  const output = finiteTokenCount(value.output_tokens);
-  const total = finiteTokenCount(value.total_tokens);
-  if (input === undefined || cached === undefined || output === undefined || total === undefined) {
+function normalizeTotalUsage(value: unknown): CodexTokenUsage | undefined {
+  const raw = readRawUsage(value);
+  if (
+    !raw ||
+    raw.input === undefined ||
+    raw.cached === undefined ||
+    raw.output === undefined ||
+    raw.total === undefined
+  ) {
     return undefined;
   }
-  const normalized = {
-    input_tokens: input,
-    cached_input_tokens: cached,
-    output_tokens: output,
-    total_tokens: total,
-  };
-  return isContextWindowSentinel(normalized) ? undefined : normalized;
-}
-
-function sameRawUsage(a: RawTokenUsage, b: RawTokenUsage): boolean {
-  return (
-    a.input_tokens === b.input_tokens &&
-    a.cached_input_tokens === b.cached_input_tokens &&
-    a.output_tokens === b.output_tokens &&
-    a.total_tokens === b.total_tokens
-  );
+  const usage = { input: raw.input, cached: raw.cached, output: raw.output, total: raw.total };
+  return isContextWindowSentinel(usage) ? undefined : usage;
 }
 
 function resolveRawUsage(
   info: Record<string, unknown> | undefined,
-  previousTotals: RawTokenUsage | undefined,
-): { raw: RawTokenUsage | undefined; total: RawTokenUsage | undefined } {
-  const last = normalizeLastUsage(info?.last_token_usage as RawTokenUsage | undefined);
-  const total = normalizeTotalUsage(info?.total_token_usage as RawTokenUsage | undefined);
+  previousTotals: CodexTokenUsage | undefined,
+): { raw: CodexTokenUsage | undefined; total: CodexTokenUsage | undefined } {
+  const last = normalizeLastUsage(info?.last_token_usage);
+  const total = normalizeTotalUsage(info?.total_token_usage);
   const raw = last ?? (total && previousTotals ? subtractRawUsage(total, previousTotals) : total);
   return { raw, total };
 }
 
-function accumulateTurnUsage(state: ScanState, raw: RawTokenUsage): void {
+function accumulateTurnUsage(state: ScanState, raw: CodexTokenUsage): void {
   if (!state.turnUsage) return;
-  const cached = Math.min(raw.cached_input_tokens, raw.input_tokens);
-  state.turnUsage.input += raw.input_tokens - cached;
-  state.turnUsage.cached += cached;
-  state.turnUsage.output += raw.output_tokens;
-  state.turnUsage.total += raw.total_tokens;
+  const parts = splitCachedInput(raw);
+  state.turnUsage.input += parts.input;
+  state.turnUsage.cached += parts.cached;
+  state.turnUsage.output += raw.output;
+  state.turnUsage.total += raw.total;
 }
 
-function updateCompactPostContext(state: ScanState, raw: RawTokenUsage | undefined): void {
+function updateCompactPostContext(state: ScanState, raw: CodexTokenUsage | undefined): void {
   if (state.compactCount <= 0 || !raw) return;
-  if (raw.total_tokens && !raw.input_tokens && !raw.cached_input_tokens && !raw.output_tokens) {
-    state.compactPostContextLength = raw.total_tokens;
-  } else if (raw.input_tokens > 0) {
+  if (raw.total && !raw.input && !raw.cached && !raw.output) {
+    state.compactPostContextLength = raw.total;
+  } else if (raw.input > 0) {
     state.compactPostContextLength = undefined;
   }
 }
@@ -215,14 +199,14 @@ function handleTokenCount(state: ScanState, payload: Record<string, unknown>): v
     total !== undefined &&
     state.lastRawUsage !== undefined &&
     state.lastTotalUsage !== undefined &&
-    sameRawUsage(raw, state.lastRawUsage) &&
-    sameRawUsage(total, state.lastTotalUsage);
+    sameCodexUsage(raw, state.lastRawUsage) &&
+    sameCodexUsage(total, state.lastTotalUsage);
   if (total) {
     state.previousTotals = total;
     state.lastTotalUsage = total;
   }
   if (repeated) return;
-  if (raw && (raw.input_tokens || raw.cached_input_tokens || raw.output_tokens)) {
+  if (raw && (raw.input || raw.cached || raw.output)) {
     state.previousRawUsage = state.lastRawUsage;
     state.lastRawUsage = raw;
     state.lastContextLimit =
@@ -263,11 +247,11 @@ function handleCompacted(state: ScanState, payload: Record<string, unknown> | un
   state.compactCount++;
   const compactCallTotal = readCompactedCallTotal(payload);
   const preCompactUsage =
-    compactCallTotal !== undefined && state.lastRawUsage?.total_tokens === compactCallTotal
+    compactCallTotal !== undefined && state.lastRawUsage?.total === compactCallTotal
       ? state.previousRawUsage
       : state.lastRawUsage;
-  if (preCompactUsage?.total_tokens !== undefined) {
-    state.compactPreContextLength = preCompactUsage.total_tokens;
+  if (preCompactUsage?.total !== undefined) {
+    state.compactPreContextLength = preCompactUsage.total;
   }
 }
 
@@ -330,17 +314,17 @@ function scanCodexRollout(filePath: string, includeEvents: boolean): CodexRollou
 function buildUsageFromScan(scan: CodexRolloutScan): AgentSessionUsage | undefined {
   const r = scan.lastRawUsage;
   if (!r) return undefined;
-  const cached = Math.min(r.cached_input_tokens, r.input_tokens);
+  const rParts = splitCachedInput(r);
   const flow = scan.turnUsage ?? {
-    input: r.input_tokens - cached,
-    cached,
-    output: r.output_tokens,
-    total: r.total_tokens,
+    input: rParts.input,
+    cached: rParts.cached,
+    output: r.output,
+    total: r.total,
   };
   const usage: AgentSessionUsage = {
     inputTokens: flow.input,
     outputTokens: flow.output,
-    contextLength: r.input_tokens,
+    contextLength: r.input,
     contextLimit: scan.lastContextLimit,
     cacheReadTokens: flow.cached,
     cacheCreationTokens: 0,
@@ -348,11 +332,11 @@ function buildUsageFromScan(scan: CodexRolloutScan): AgentSessionUsage | undefin
   };
   if (scan.lastTotalUsage) {
     const total = scan.lastTotalUsage;
-    const cumCached = Math.min(total.cached_input_tokens, total.input_tokens);
-    usage.cumulativeInputTokens = total.input_tokens - cumCached;
-    usage.cumulativeOutputTokens = total.output_tokens;
-    usage.cumulativeTotalTokens = total.total_tokens;
-    usage.cumulativeCacheReadTokens = cumCached;
+    const totalParts = splitCachedInput(total);
+    usage.cumulativeInputTokens = totalParts.input;
+    usage.cumulativeOutputTokens = total.output;
+    usage.cumulativeTotalTokens = total.total;
+    usage.cumulativeCacheReadTokens = totalParts.cached;
     usage.cumulativeCacheCreationTokens = 0;
   }
   if (scan.compactCount > 0) {

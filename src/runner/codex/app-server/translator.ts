@@ -17,6 +17,12 @@ import type {
 } from '../../types.js';
 import { makeQuestionApprovalEvent } from '../../question-common.js';
 import { renderPlanMarkdown } from '../../common/acp/base-translator.js';
+import {
+  isContextWindowSentinel,
+  sameCodexUsage,
+  splitCachedInput,
+  type CodexTokenUsage,
+} from '../../../common/codex-usage.js';
 
 /** 累积 wire delta 到 item 存储，返回拼接后的全文（tool output / plan 共用）。 */
 function accumulateDelta(store: Map<string, string>, itemId: string, delta: string): string {
@@ -74,26 +80,13 @@ type UsageBreakdown = {
   totalTokens?: number;
 };
 
-function sameUsageBreakdown(a: UsageBreakdown, b: UsageBreakdown): boolean {
-  return (
-    a.inputTokens === b.inputTokens &&
-    a.outputTokens === b.outputTokens &&
-    (a.cachedInputTokens ?? 0) === (b.cachedInputTokens ?? 0) &&
-    (a.totalTokens ?? 0) === (b.totalTokens ?? 0)
-  );
-}
-
-/**
- * 上下文窗口哨兵：分量全 0、total 却是非 0（codex 会把它写成 model_context_window），
- * 表示窗口已打满，不是一次模型调用的用量。
- */
-function isContextWindowSentinel(usage: UsageBreakdown): boolean {
-  return (
-    usage.inputTokens === 0 &&
-    (usage.cachedInputTokens ?? 0) === 0 &&
-    usage.outputTokens === 0 &&
-    (usage.totalTokens ?? 0) > 0
-  );
+function toCodexUsage(usage: UsageBreakdown): CodexTokenUsage {
+  return {
+    input: usage.inputTokens,
+    cached: usage.cachedInputTokens ?? 0,
+    output: usage.outputTokens,
+    total: usage.totalTokens ?? 0,
+  };
 }
 
 const CONTEXT_WINDOW_EXCEEDED_MESSAGE =
@@ -548,7 +541,7 @@ export class CodexAppServerTranslator {
     contextLimit?: number;
   } = { inputTokens: 0, outputTokens: 0 };
   /** 上一条被接受的采样（last + 会话累计 total）。 */
-  private lastSampling?: { last: UsageBreakdown; total: UsageBreakdown };
+  private lastSampling?: { last: CodexTokenUsage; total: CodexTokenUsage };
   private operationKind: 'exec' | 'compact' = 'exec';
 
   /** Handle a notification from the server and return events. */
@@ -792,6 +785,8 @@ export class CodexAppServerTranslator {
     }
     const last = params.tokenUsage.last;
     const total = params.tokenUsage.total;
+    const lastUsage = toCodexUsage(last);
+    const totalUsage = total ? toCodexUsage(total) : undefined;
     this.usage.contextLimit = params.tokenUsage.modelContextWindow ?? this.usage.contextLimit;
 
     // 一条通知不一定是新的模型请求：
@@ -800,14 +795,13 @@ export class CodexAppServerTranslator {
     // 两者都不是新的模型调用，计入会让本 run 大于会话累计。
     const repeated =
       this.lastSampling !== undefined &&
-      sameUsageBreakdown(last, this.lastSampling.last) &&
-      total !== undefined &&
-      sameUsageBreakdown(total, this.lastSampling.total);
-    const watermark =
-      last.inputTokens === 0 && (last.cachedInputTokens ?? 0) === 0 && last.outputTokens === 0;
+      sameCodexUsage(lastUsage, this.lastSampling.last) &&
+      totalUsage !== undefined &&
+      sameCodexUsage(totalUsage, this.lastSampling.total);
+    const watermark = lastUsage.input === 0 && lastUsage.cached === 0 && lastUsage.output === 0;
     if (repeated || watermark) return [];
-    if (total !== undefined && !isContextWindowSentinel(total)) {
-      this.lastSampling = { last: { ...last }, total: { ...total } };
+    if (totalUsage !== undefined && !isContextWindowSentinel(totalUsage)) {
+      this.lastSampling = { last: lastUsage, total: totalUsage };
     }
 
     // 协议原生 inputTokens 含 cached（total = input + output），而 lark-remote 的
@@ -817,15 +811,14 @@ export class CodexAppServerTranslator {
     // jsonl 链路有同一处减法（session/codex/rollout-reader.ts buildUsageFromScan）。
     // 单 turn 口径：一个 turn 内每次采样各发一条通知（实测 7 次工具往返 = 7 条），
     // 本 run 是这些增量之和——只取最后一条会把多步 run 低报（实测 3,648 output 显示成 679）。
-    const cachedInputTokens =
-      last.cachedInputTokens === undefined
-        ? undefined
-        : Math.min(last.cachedInputTokens, last.inputTokens);
-    this.usage.inputTokens += last.inputTokens - (cachedInputTokens ?? 0);
-    this.usage.outputTokens += last.outputTokens;
-    if (cachedInputTokens !== undefined) {
-      this.usage.cachedInputTokens = (this.usage.cachedInputTokens ?? 0) + cachedInputTokens;
+    if (last.cachedInputTokens === undefined) {
+      this.usage.inputTokens += last.inputTokens;
+    } else {
+      const parts = splitCachedInput(lastUsage);
+      this.usage.inputTokens += parts.input;
+      this.usage.cachedInputTokens = (this.usage.cachedInputTokens ?? 0) + parts.cached;
     }
+    this.usage.outputTokens += last.outputTokens;
     if (last.totalTokens !== undefined) {
       this.usage.totalTokens = (this.usage.totalTokens ?? 0) + last.totalTokens;
     }
