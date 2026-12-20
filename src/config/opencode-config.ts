@@ -6,7 +6,6 @@
 
 import { resolveExecutable } from '../platform/command.js';
 import { spawnProcessSync } from '../platform/spawn.js';
-import { getLogger } from '../logger/index.js';
 import { SyncCatalog } from './catalog-cache.js';
 
 interface OpencodeConfigResult {
@@ -29,6 +28,10 @@ const FALLBACK_MODELS: Record<string, string[]> = {
 /** fallback provider 列表从模型表派生，保证不会出现空模型列表的 provider（历史曾混入无模型的 myprovider/volcengine-plan） */
 const FALLBACK_PROVIDERS = Object.keys(FALLBACK_MODELS);
 
+function allModelIds(groups: Iterable<readonly string[]>): string[] {
+  return [...new Set(Array.from(groups).flat())].sort();
+}
+
 /** 正缓存 TTL：opencode models 列表短时间不变，1 分钟（与 kimi-config 对齐） */
 const OPENCODE_CONFIG_CACHE_TTL_MS = 60_000;
 /**
@@ -50,14 +53,7 @@ function buildFallbackResult(): OpencodeConfigResult {
     providerNames: FALLBACK_PROVIDERS,
     modelOptions: (provider?: string) => {
       if (!provider) {
-        // 无 provider 时返回所有 model ID（去重）
-        const allModels = new Set<string>();
-        for (const models of Object.values(FALLBACK_MODELS)) {
-          for (const m of models) {
-            allModels.add(m);
-          }
-        }
-        return Array.from(allModels).sort();
+        return allModelIds(Object.values(FALLBACK_MODELS));
       }
       return FALLBACK_MODELS[provider] ?? [];
     },
@@ -77,23 +73,16 @@ function parseOpencodeModelsOutput(output: string): OpencodeConfigResult {
     if (!/^[a-zA-Z0-9_.-]+$/.test(providerID)) continue;
     if (/\s/.test(modelID)) continue;
 
-    if (!providerModels.has(providerID)) {
-      providerModels.set(providerID, []);
-    }
-    providerModels.get(providerID)!.push(modelID);
+    const models = providerModels.get(providerID) ?? [];
+    models.push(modelID);
+    providerModels.set(providerID, models);
   }
 
   const providerNames = Array.from(providerModels.keys()).sort();
 
   const modelOptions = (provider?: string): string[] => {
     if (!provider) {
-      const allModels = new Set<string>();
-      for (const models of providerModels.values()) {
-        for (const m of models) {
-          allModels.add(m);
-        }
-      }
-      return Array.from(allModels).sort();
+      return allModelIds(providerModels.values());
     }
     return providerModels.get(provider) ?? [];
   };
@@ -170,9 +159,7 @@ export async function loadOpencodeConfigAsync(binary = 'opencode'): Promise<Open
 
 /** 启动后台预热：消除首次打开 OpenCode 配置卡时的同步 spawn。 */
 export function warmOpencodeConfigCache(binary = 'opencode'): void {
-  opencodeCatalog.refresh(binary, binary).catch((err: unknown) => {
-    getLogger().warn(`[opencode-config] warm failed: ${(err as Error).message}`);
-  });
+  void opencodeCatalog.refresh(binary, binary);
 }
 
 /** 清空缓存（仅供测试使用，生产代码无调用点） */

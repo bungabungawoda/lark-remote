@@ -595,7 +595,6 @@ export class Bridge {
       }
       for (const kind of [...this.runners.get(cwd)!.keys()]) {
         this.evictRunnerSlot(cwd, kind);
-        this.staleRunnerSlots.delete(`${cwd}\u0000${kind}`);
       }
     }
   }
@@ -634,6 +633,31 @@ export class Bridge {
     if (workspaceMap.size === 0) {
       this.runners.delete(cwd);
     }
+  }
+
+  /**
+   * Release the runner slot owned by one active run.
+   *
+   * Interrupt cannot evict a workspace-lifetime runner immediately: the queue
+   * may already hand it to the next run while `stop()` is awaiting. Mark it
+   * stale instead and let either the next idle getRunner or this run's finalize
+   * evict it. Spawn-per-message runners have no shared connection and are
+   * evicted immediately.
+   */
+  private retireRunnerSlot(
+    cwd: string,
+    activeRun: ActiveRun,
+    phase: 'interrupt' | 'settled',
+  ): void {
+    const slotKey = `${cwd}\u0000${activeRun.agentKind}`;
+    if (activeRun.runner.lifetime === 'workspace') {
+      if (phase === 'interrupt') {
+        this.staleRunnerSlots.add(slotKey);
+        return;
+      }
+      if (!this.staleRunnerSlots.has(slotKey)) return;
+    }
+    this.evictRunnerSlot(cwd, activeRun.agentKind);
   }
 
   /** Update the idle watchdog window at runtime. */
@@ -1026,25 +1050,7 @@ export class Bridge {
     if (this.activeRuns.get(cwd) === active) {
       this.activeRuns.delete(cwd);
     }
-    // Fix 4: Clean up this specific (cwd, agentKind) runner slot
-    // (eviction must also unregister the runner from the exit dispatcher)
-    // evict by the run's captured agentKind, not the live
-    // defaultAgent (may have changed mid-run via /config).
-    //
-    // workspace-lifetime runner 不能在中断路径里立即 evict+dispose。
-    // interruptCurrentRun 的 await 窗口内 queue 链会推进下一条消息，其
-    // getRunner 可能刚拿走本实例（缓存命中先于本行执行）——立即 evict 会
-    // 让那个 run 的长驻连接脱管：进程残留至 idle TTL 才回收，期间持有
-    // agent 侧会话写锁（codex "thread already has an active writer"）。
-    // 改为标 stale：下一次「即将开跑」的 getRunner 在槽位空闲时
-    // 换新实例（见 getRunner 的 replaceStale），本次 run 的 finalize 收尾时
-    // 也会消费该标记；两者都保证不会有活跃 run 使用被 dispose 的实例。
-    // run-per-message runner 无长驻连接，保持立即 evict 不变。
-    if (active.runner.lifetime === 'workspace') {
-      this.staleRunnerSlots.add(`${cwd}\u0000${active.agentKind}`);
-    } else {
-      this.evictRunnerSlot(cwd, active.agentKind);
-    }
+    this.retireRunnerSlot(cwd, active, 'interrupt');
     // Reset queue executing count: the task was interrupted externally, so
     // its promise-chain settle (.then/.catch) may lag behind the process
     // kill. Without this reset, subsequent messages would incorrectly show
@@ -1446,6 +1452,20 @@ export class Bridge {
     }
   }
 
+  /** Run card render options shared by initial and terminal renders. */
+  private runRenderOptions(
+    agentKind: AgentKind,
+    userId: string,
+    currentSessionId?: string,
+  ): RunCardRenderOptions {
+    const sessionId = currentSessionId ?? this.sessionStore.getSessionId(userId, agentKind);
+    return {
+      agentKind,
+      compactSupported: this.hasRunCompact(agentKind),
+      sessionFallbackAvailable: !!sessionId,
+    };
+  }
+
   /** Step 1 of forwardToClaude: Create run session components. */
   private createRunSession(
     ctx: CommandContext,
@@ -1462,17 +1482,7 @@ export class Bridge {
       chatId: ctx.chatId,
       replyTo: ctx.messageId,
       runId,
-      renderOptions: {
-        // Run card header shows the current agent name (e.g. "Claude · 思考中")
-        agentKind,
-        // Compact 按钮能力门控与 resume 卡 / auto-resume 卡一致：都读
-        // 声明式能力表。
-        compactSupported: this.hasRunCompact(agentKind),
-        // 本轮 init 到达前，按钮是否仍有可压缩目标：开跑时 store 里已有会话
-        // 才置 true。false 时按钮只在 state.sessionId 出现后渲染——否则
-        // init 前被 /stop 的卡片会留下一个注定失败的按钮。
-        sessionFallbackAvailable: !!this.sessionStore.getSessionId(ctx.userId, agentKind),
-      },
+      renderOptions: this.runRenderOptions(agentKind, ctx.userId),
     });
     const gitTracker = this.git.enabled ? this.git.beginRun(cwd) : undefined;
     if (gitTracker) {
@@ -2134,18 +2144,11 @@ export class Bridge {
       const settleResult = await cardSession.settle();
       // 卡片收尾后仍要能点「详情」：把终态 state 与当时的渲染选项留一份。
       // 与 fallback 卡共用同一份 options（能力门控一致，展开后按钮语义不变）。
-      const finalRenderOptions: RunCardRenderOptions = {
-        agentKind: activeRun.agentKind,
-        // 与 createRunSession 的 renderOptions 一致：fallback 卡也要按
-        // 声明式能力表门控 Compact 按钮。
-        compactSupported: this.hasRunCompact(activeRun.agentKind),
-        // 终态卡按「此刻是否真的有可压缩会话」渲染按钮，与记账用的是同一
-        // 判据（本轮 sessionId 或 store 回退），避免按钮可见但记录不存在。
-        sessionFallbackAvailable: !!(
-          cardSession.currentState.sessionId ??
-          this.sessionStore.getSessionId(ctx.userId, activeRun.agentKind)
-        ),
-      };
+      const finalRenderOptions = this.runRenderOptions(
+        activeRun.agentKind,
+        ctx.userId,
+        cardSession.currentState.sessionId,
+      );
       const finalRender = renderRunCardDetailed(cardSession.currentState, finalRenderOptions);
       const snapshot = this.rememberRunCardSnapshot(
         runId,
@@ -2210,19 +2213,7 @@ export class Bridge {
 
       if (this.activeRuns.get(cwd) === activeRun) {
         this.activeRuns.delete(cwd);
-        // Workspace-lifetime runners (codex app-server) keep their persistent
-        // connection across runs: evicting here would kill the connection after
-        // EVERY run, defeating lifetime='workspace' + idle TTL. They are still
-        // evicted+disposed by clearRunners (/config) and interruptCurrentRun
-        // (/stop). Spawn-per-message runners are evicted as before to prevent
-        // stale process references accumulating.
-        // 配置变更期间（clearRunners 标了 stale）的 workspace-lifetime
-        // runner 也必须在 run 结束后 evict，否则下一轮复用旧配置实例。
-        const slotKey = `${cwd}\u0000${activeRun.agentKind}`;
-        if (activeRun.runner.lifetime !== 'workspace' || this.staleRunnerSlots.has(slotKey)) {
-          this.evictRunnerSlot(cwd, activeRun.agentKind);
-        }
-        this.staleRunnerSlots.delete(slotKey);
+        this.retireRunnerSlot(cwd, activeRun, 'settled');
         getLogger().info(`[lark-remote] activeRuns.delete cwd=${cwd} runId=${runId}`);
       }
     }

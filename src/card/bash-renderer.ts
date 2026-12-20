@@ -1,6 +1,6 @@
 import type { RunCardRenderOptions } from './run-renderer.js';
 import { terminalToColor, terminalToLabel, stopButton } from './card-shared.js';
-import { markdownDiv } from './collapsible.js';
+import { cardDocument, divider, markdownDiv } from './card-kit.js';
 import { CARD_BUDGET_BYTES } from './text-truncate.js';
 import { truncateUtf8, truncate } from '../common/truncate.js';
 import { formatElapsed } from './time.js';
@@ -56,20 +56,17 @@ function buildExitFooter(state: BashState): object[] {
       : state.terminal === 'interrupted'
         ? '已手动终止'
         : '已完成';
-  return [{ tag: 'hr' }, markdownDiv(statusText)];
+  return [divider(), markdownDiv(statusText)];
 }
 
 /** Assemble the card JSON from elements. */
 function assembleCard(state: BashState, elements: object[]): object {
-  return {
-    schema: '2.0',
-    config: { wide_screen_mode: true, update_multi: true },
-    header: {
-      template: bashHeaderTemplate(state.terminal),
-      title: { content: bashHeaderTitle(state.terminal), tag: 'plain_text' },
-    },
-    body: { elements },
-  };
+  return cardDocument({
+    template: bashHeaderTemplate(state.terminal),
+    title: bashHeaderTitle(state.terminal),
+    updateMulti: true,
+    elements,
+  });
 }
 
 /**
@@ -92,7 +89,7 @@ function buildOutputElements(state: BashState, maxBytes: number): object[] {
     elements.push(markdownDiv(`📋 诊断输出:\n\`\`\`\n${truncatedStderr}\n\`\`\``));
 
   if (terminal === 'running') {
-    elements.push({ tag: 'div', text: { content: '‎', tag: 'lark_md' } }, stopButton(runId));
+    elements.push(markdownDiv('‎'), stopButton(runId));
   }
 
   elements.push(...buildExitFooter(state));
@@ -120,7 +117,7 @@ function buildExtremeFallbackElements(state: BashState): object[] {
   elements.push(markdownDiv('_⚠️ 输出过大已省略_'));
 
   if (terminal === 'running') {
-    elements.push({ tag: 'div', text: { content: '‎', tag: 'lark_md' } }, stopButton(runId));
+    elements.push(markdownDiv('‎'), stopButton(runId));
   }
 
   elements.push(...buildExitFooter(state));

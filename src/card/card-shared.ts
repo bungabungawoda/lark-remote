@@ -1,5 +1,8 @@
 import { AGENT_DISPLAY_NAMES } from '../agent-kinds.js';
 import type { AgentKind } from '../agent-kinds.js';
+import { cardButton, cardDocument } from './card-kit.js';
+
+export { cardButton } from './card-kit.js';
 
 /** Display name for an agent kind in the run card header. */
 export function agentDisplayName(kind: string): string {
@@ -38,39 +41,7 @@ export function cardWithHeader(opts: {
   title: string;
   elements: object[];
 }): object {
-  return {
-    schema: '2.0',
-    config: { wide_screen_mode: true },
-    header: {
-      template: opts.template,
-      title: { tag: 'plain_text', content: opts.title },
-    },
-    body: { elements: opts.elements },
-  };
-}
-
-/** Create a CardKit 2.0 button with a callback behavior. */
-export function cardButton(
-  text: string,
-  value: Record<string, unknown>,
-  opts: {
-    type?: 'primary' | 'default' | 'danger';
-    size?: 'small' | 'medium' | 'large';
-    /** Fixed width, e.g. '100px' (keeps option-row buttons left-aligned). */
-    width?: string;
-    /** 置灰（当前项 / 不可执行），仍保留回调 payload。 */
-    disabled?: boolean;
-  } = {},
-): object {
-  return {
-    tag: 'button',
-    text: { tag: 'plain_text', content: text },
-    ...(opts.type ? { type: opts.type } : {}),
-    ...(opts.size ? { size: opts.size } : {}),
-    ...(opts.width ? { width: opts.width } : {}),
-    ...(opts.disabled !== undefined ? { disabled: opts.disabled } : {}),
-    behaviors: [{ type: 'callback', value }],
-  };
+  return cardDocument(opts);
 }
 
 /** Create a CardKit 2.0 stop button with behaviors callback. */

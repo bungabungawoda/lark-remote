@@ -1,5 +1,6 @@
 import { getLogger } from '../logger/index.js';
-import { cardButton, cardWithHeader } from '../card/card-shared.js';
+import { cardButton } from '../card/card-shared.js';
+import { cardDocument, divider, markdownDiv } from '../card/card-kit.js';
 import { displayName } from '../platform/path.js';
 import type { AgentKind } from '../agent-kinds.js';
 
@@ -317,17 +318,13 @@ export class QueueManager {
   ): Promise<void> {
     await this.sendCard(
       taskMeta.chatId,
-      cardWithHeader({
+      cardDocument({
         template: 'red',
         title: '🚫 队列已满',
         elements: [
-          {
-            tag: 'div',
-            text: {
-              tag: 'lark_md',
-              content: `当前工作目录已有 ${MAX_WAITING_QUEUE} 条消息排队等待，为防止积压已拒收本条消息。请等待队列消化后重发，或用 \`/stop\` 清空当前任务。`,
-            },
-          },
+          markdownDiv(
+            `当前工作目录已有 ${MAX_WAITING_QUEUE} 条消息排队等待，为防止积压已拒收本条消息。请等待队列消化后重发，或用 \`/stop\` 清空当前任务。`,
+          ),
         ],
       }),
       { replyTo: taskMeta.feishuReplyTo ?? taskMeta.messageId },
@@ -498,16 +495,10 @@ export class QueueManager {
   }
 
   /** 排队卡头部。 */
-  private queueCardHeader(tasksAhead: number): {
-    template: string;
-    title: { tag: string; content: string };
-  } {
+  private queueCardHeader(tasksAhead: number): { template: string; title: string } {
     return {
       template: 'orange',
-      title: {
-        tag: 'plain_text',
-        content: tasksAhead > 0 ? '⏳ 消息排队中' : '⏳ 等待当前任务结束',
-      },
+      title: tasksAhead > 0 ? '⏳ 消息排队中' : '⏳ 等待当前任务结束',
     };
   }
 
@@ -529,20 +520,16 @@ export class QueueManager {
     const actualPosition = positionInQueue + 1;
     const tasksAhead = actualPosition - 1;
 
-    const card = {
-      schema: '2.0',
-      config: { wide_screen_mode: true },
-      header: this.queueCardHeader(tasksAhead),
-      body: {
-        elements: this.buildQueueStatusCardElements(
-          cwd,
-          actualPosition,
-          tasksAhead,
-          replyToMessageId,
-          messagePreview,
-        ),
-      },
-    };
+    const card = cardDocument({
+      ...this.queueCardHeader(tasksAhead),
+      elements: this.buildQueueStatusCardElements(
+        cwd,
+        actualPosition,
+        tasksAhead,
+        replyToMessageId,
+        messagePreview,
+      ),
+    });
 
     // The Feishu reply target must be a real Feishu message id. The queue
     // dedup key (`replyToMessageId`) is an internal key for card-action
@@ -586,24 +573,15 @@ export class QueueManager {
   ): object[] {
     const workspaceName = displayName(cwd);
     const occupant = this.peek(cwd)?.executing;
-    const elements: object[] = [
-      {
-        tag: 'div',
-        text: { tag: 'lark_md', content: `**当前 Workspace:** \`${workspaceName}\`` },
-      },
-    ];
+    const elements: object[] = [markdownDiv(`**当前 Workspace:** \`${workspaceName}\``)];
 
     // 「队列位置 / 前面还有」只在前面确实还有等待中的消息时渲染。前面为空时
     // 这两个数是「第 1 位 / 0 条」，与「排队中」字面矛盾；此时挡住用户的只有
     // 正在执行的任务，由下一段的占用者说明（若占用者是普通消息则不额外渲染）。
     if (tasksAhead > 0) {
-      elements.push({
-        tag: 'div',
-        text: {
-          tag: 'lark_md',
-          content: `**队列位置:** 第 ${actualPosition} 位\n**前面还有:** ${tasksAhead} 条消息`,
-        },
-      });
+      elements.push(
+        markdownDiv(`**队列位置:** 第 ${actualPosition} 位\n**前面还有:** ${tasksAhead} 条消息`),
+      );
     }
 
     if (occupant) {
@@ -611,16 +589,10 @@ export class QueueManager {
       // 对普通消息占用者没有信息量——用户刚发的就是消息，「💡 消息将按顺序执行…」
       // 也只是复述排队本身，一并省去。压缩额外说明何时轮到用户。
       if (occupant.kind !== 'message') {
-        elements.push({
-          tag: 'div',
-          text: { tag: 'lark_md', content: `**正在执行:** ${occupant.label}` },
-        });
+        elements.push(markdownDiv(`**正在执行:** ${occupant.label}`));
       }
       if (occupant.kind === 'compact') {
-        elements.push({
-          tag: 'div',
-          text: { tag: 'lark_md', content: '💡 压缩结束后将按顺序执行你的消息' },
-        });
+        elements.push(markdownDiv('💡 压缩结束后将按顺序执行你的消息'));
       }
     } else {
       // 防御分支：开卡判据是 lane 非空，所以「有排队卡但没有占用者」说明计数
@@ -630,7 +602,7 @@ export class QueueManager {
       );
     }
 
-    elements.push({ tag: 'hr' });
+    elements.push(divider());
 
     // Show message preview with edit button (only if not executing AND the
     // task is editable). One-shot card actions like Compact enqueue with
@@ -638,10 +610,7 @@ export class QueueManager {
     // button must not appear (queue card is still shown — only editing is
     // meaningless for them).
     if (messagePreview) {
-      elements.push({
-        tag: 'div',
-        text: { tag: 'lark_md', content: `📝 \`${messagePreview}\`` },
-      });
+      elements.push(markdownDiv(`📝 \`${messagePreview}\``));
       const task = this.peek(cwd)?.tasks.find((t) => t.messageId === messageId);
       if (task?.editable !== false) {
         // Edit button: a pending (queued) task is editable by default. The
@@ -655,7 +624,7 @@ export class QueueManager {
           ),
         );
       }
-      elements.push({ tag: 'hr' });
+      elements.push(divider());
     }
 
     // Action buttons. Compact 占着 lane 时「⚡ 立即执行」会中断压缩
@@ -749,17 +718,14 @@ export class QueueManager {
     state: { template: string; title: string; body: string },
   ): object {
     const workspaceName = displayName(cwd);
-    return cardWithHeader({
+    return cardDocument({
       template: state.template,
       title: state.title,
       elements: [
-        {
-          tag: 'div',
-          text: { tag: 'lark_md', content: `**当前 Workspace:** \`${workspaceName}\`` },
-        },
-        { tag: 'hr' },
-        { tag: 'div', text: { tag: 'lark_md', content: state.body } },
-        { tag: 'hr' },
+        markdownDiv(`**当前 Workspace:** \`${workspaceName}\``),
+        divider(),
+        markdownDiv(state.body),
+        divider(),
         ...this.buildQueueActionButtons(cwd, messageId, true),
       ],
     });
@@ -873,20 +839,16 @@ export class QueueManager {
     }
     const actualPosition = positionInQueue + 1;
     const tasksAhead = positionInQueue;
-    return {
-      schema: '2.0',
-      config: { wide_screen_mode: true },
-      header: this.queueCardHeader(tasksAhead),
-      body: {
-        elements: this.buildQueueStatusCardElements(
-          cwd,
-          actualPosition,
-          tasksAhead,
-          messageId,
-          newMessagePreview,
-        ),
-      },
-    };
+    return cardDocument({
+      ...this.queueCardHeader(tasksAhead),
+      elements: this.buildQueueStatusCardElements(
+        cwd,
+        actualPosition,
+        tasksAhead,
+        messageId,
+        newMessagePreview,
+      ),
+    });
   }
 
   /**

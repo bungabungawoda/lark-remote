@@ -1,10 +1,9 @@
 /** renderApprovalArea: renders the approval request area in a run card. */
 
 import type { ApprovalView, UserQuestion } from '../runner/types.js';
-import { collapsibleMarkdownPanel } from './collapsible.js';
+import { cardButton, collapsibleMarkdownPanel, columnSet, input, markdownDiv } from './card-kit.js';
 import { truncateMarkdownTables } from './text-truncate.js';
 import { truncateUtf8 } from '../common/truncate.js';
-import { cardButton } from './card-shared.js';
 import { countCardElements } from './card-budget.js';
 import { isRunActive, type RunTerminal } from './run-state.js';
 
@@ -47,10 +46,7 @@ function capApprovalText(text: string, maxBytes: number = APPROVAL_FIELD_BYTES):
 function reasonDiv(approval: ApprovalView): object | null {
   if (!approval.reason) return null;
   const neutralized = capApprovalText(approval.reason);
-  return {
-    tag: 'div',
-    text: { tag: 'lark_md', content: `💡 ${neutralized}` },
-  };
+  return markdownDiv(`💡 ${neutralized}`);
 }
 
 /** Append a possibly-null element to the array (convenience for optional divs). */
@@ -82,10 +78,7 @@ export function renderApprovalArea(
 
   if (approval.note) {
     const neutralized = capApprovalText(approval.note);
-    elements.push({
-      tag: 'div',
-      text: { tag: 'lark_md', content: `ℹ️ ${neutralized}` },
-    });
+    elements.push(markdownDiv(`ℹ️ ${neutralized}`));
   }
 
   // kind → 渲染器查表（Map 保持插入顺序，未知 kind 与原先无 else 分支一致：不追加）。
@@ -95,13 +88,7 @@ export function renderApprovalArea(
   // 响应发送失败：明确告知原因 + 可重试，而不是静默停在可点状态。
   if (approval.deliveryError) {
     const neutralized = capApprovalText(approval.deliveryError);
-    elements.push({
-      tag: 'div',
-      text: {
-        tag: 'lark_md',
-        content: `⚠️ **审批提交失败**：${neutralized}\n可直接再次点击按钮重试。`,
-      },
-    });
+    elements.push(markdownDiv(`⚠️ **审批提交失败**：${neutralized}\n可直接再次点击按钮重试。`));
   }
 
   return elements;
@@ -119,18 +106,12 @@ export function renderApprovalAreaCompact(
   if (isTerminalHidden(opts)) return [];
 
   const elements: object[] = [
-    {
-      tag: 'div',
-      text: {
-        tag: 'lark_md',
-        content: '✋ **等待审批**（内容过长已折叠，完整内容请查终端 / Web UI）',
-      },
-    },
+    markdownDiv('✋ **等待审批**（内容过长已折叠，完整内容请查终端 / Web UI）'),
   ];
   pushIf(elements, reasonDiv(approval));
   if (approval.kind === 'question') {
     if (opts?.expired) {
-      elements.push({ tag: 'div', text: { tag: 'lark_md', content: '⏰ **提问已超时**' } });
+      elements.push(markdownDiv('⏰ **提问已超时**'));
     } else {
       // 提问批次的紧凑形态只保留整批跳过（逐题作答 UI 被折叠）。
       elements.push(
@@ -165,12 +146,7 @@ function renderDecisionButtons(
   runId?: string,
 ): object[] {
   if (expired) {
-    return [
-      {
-        tag: 'div',
-        text: { tag: 'lark_md', content: '⏰ **审批已过期**' },
-      },
-    ];
+    return [markdownDiv('⏰ **审批已过期**')];
   }
 
   // ExitPlanMode 计划审批用 TUI 语义文案；其他审批保持原文案。
@@ -229,29 +205,17 @@ function renderToolApproval(approval: ApprovalView, expired?: boolean, runId?: s
 
   const elements: object[] = [];
 
-  elements.push({
-    tag: 'div',
-    text: {
-      tag: 'lark_md',
-      content: '**🔧 工具请求**',
-    },
-  });
+  elements.push(markdownDiv('**🔧 工具请求**'));
 
   const toolLabel = capApprovalText(approval.toolName ?? '(unknown tool)', APPROVAL_LABEL_BYTES);
-  elements.push({
-    tag: 'div',
-    text: { tag: 'lark_md', content: `🔧 \`${toolLabel}\`` },
-  });
+  elements.push(markdownDiv(`🔧 \`${toolLabel}\``));
 
   pushIf(elements, reasonDiv(approval));
 
   // 原始 input（非空时展示，截断保护卡片预算；ExitPlanMode 的 `{}` 不展示）。
   if (approval.toolInput && approval.toolInput !== '{}') {
     const neutralized = capApprovalText(approval.toolInput, 500);
-    elements.push({
-      tag: 'div',
-      text: { tag: 'lark_md', content: `\`${neutralized}\`` },
-    });
+    elements.push(markdownDiv(`\`${neutralized}\``));
   }
 
   elements.push(...renderDecisionButtons(approval, expired, runId));
@@ -266,19 +230,13 @@ function renderToolApproval(approval: ApprovalView, expired?: boolean, runId?: s
 function renderPlanApproval(approval: ApprovalView, expired?: boolean, runId?: string): object[] {
   const elements: object[] = [];
 
-  elements.push({
-    tag: 'div',
-    text: { tag: 'lark_md', content: '**📋 计划审批**' },
-  });
+  elements.push(markdownDiv('**📋 计划审批**'));
 
   pushIf(elements, reasonDiv(approval));
 
   if (approval.planFilePath) {
     const neutralizedPath = capApprovalText(approval.planFilePath, APPROVAL_LABEL_BYTES);
-    elements.push({
-      tag: 'div',
-      text: { tag: 'lark_md', content: `📄 ${neutralizedPath}` },
-    });
+    elements.push(markdownDiv(`📄 ${neutralizedPath}`));
   }
 
   if (approval.plan) {
@@ -296,23 +254,14 @@ function renderPlanApproval(approval: ApprovalView, expired?: boolean, runId?: s
       }),
     );
   } else {
-    elements.push({
-      tag: 'div',
-      text: {
-        tag: 'lark_md',
-        content: '📋 未获取到计划文件内容（可参考上方正文摘要）',
-      },
-    });
+    elements.push(markdownDiv('📋 未获取到计划文件内容（可参考上方正文摘要）'));
   }
 
   if (!expired) {
     elements.push(renderPlanFeedbackInput(approval.requestId, runId));
     if (approval.planFeedback) {
       const neutralized = capApprovalText(approval.planFeedback);
-      elements.push({
-        tag: 'div',
-        text: { tag: 'lark_md', content: `📝 ${neutralized}` },
-      });
+      elements.push(markdownDiv(`📝 ${neutralized}`));
     }
   }
 
@@ -326,25 +275,11 @@ function renderPlanApproval(approval: ApprovalView, expired?: boolean, runId?: s
  * 事件回传（CardKit input 的 input_value 会被 SDK normalizer…
  */
 function renderPlanFeedbackInput(requestId: number | string, runId?: string): object {
-  return {
-    tag: 'input',
+  return input({
     name: `plan-feedback-${requestId}`,
-    placeholder: {
-      tag: 'plain_text',
-      content: '填写修改意见（可配合「拒绝并附意见」/「批准并采纳修改」）…',
-    },
-    behaviors: [
-      {
-        type: 'callback',
-        value: {
-          cmd: 'approval.planFeedback',
-          requestId,
-          runId,
-          nonce: mkNonce(),
-        },
-      },
-    ],
-  };
+    placeholder: '填写修改意见（可配合「拒绝并附意见」/「批准并采纳修改」）…',
+    action: { cmd: 'approval.planFeedback', requestId, runId, nonce: mkNonce() },
+  });
 }
 
 // =============================================================================
@@ -363,17 +298,11 @@ function renderCommandApproval(
   // 反引号极易触发 11311 解析错误导致整卡失败（同 renderFileDiff 的中和策略）。
   const neutralizedCommand = capApprovalText(approval.command ?? '', 500);
   const cmdContent = neutralizedCommand ? `\`${neutralizedCommand}\`` : '(no command)';
-  elements.push({
-    tag: 'div',
-    text: { tag: 'lark_md', content: `**⚡ 命令审批**\n${cmdContent}` },
-  });
+  elements.push(markdownDiv(`**⚡ 命令审批**\n${cmdContent}`));
 
   if (approval.commandCwd) {
     const neutralizedCwd = capApprovalText(approval.commandCwd, APPROVAL_LABEL_BYTES);
-    elements.push({
-      tag: 'div',
-      text: { tag: 'lark_md', content: `📂 \`${neutralizedCwd}\`` },
-    });
+    elements.push(markdownDiv(`📂 \`${neutralizedCwd}\``));
   }
 
   pushIf(elements, reasonDiv(approval));
@@ -393,10 +322,7 @@ function renderCommandApproval(
 function renderFileApproval(approval: ApprovalView, expired?: boolean, runId?: string): object[] {
   const elements: object[] = [];
 
-  elements.push({
-    tag: 'div',
-    text: { tag: 'lark_md', content: '**📄 文件变更审批**' },
-  });
+  elements.push(markdownDiv('**📄 文件变更审批**'));
 
   pushIf(elements, reasonDiv(approval));
 
@@ -414,16 +340,10 @@ function renderFileApproval(approval: ApprovalView, expired?: boolean, runId?: s
     for (const change of changes) {
       const icon = change.kind === 'add' ? '🆕' : change.kind === 'delete' ? '🗑️' : '✏️';
       const path = capApprovalText(change.path, APPROVAL_LABEL_BYTES);
-      elements.push({
-        tag: 'div',
-        text: { tag: 'lark_md', content: `${icon} \`${path}\` (${change.kind})` },
-      });
+      elements.push(markdownDiv(`${icon} \`${path}\` (${change.kind})`));
       if (change.diff) {
         if (renderedDiffChars < TOTAL_DIFF_CHARS) {
-          elements.push({
-            tag: 'div',
-            text: { tag: 'lark_md', content: renderFileDiff(change.diff) },
-          });
+          elements.push(markdownDiv(renderFileDiff(change.diff)));
           renderedDiffChars += Math.min(change.diff.length, MAX_DIFF_CHARS);
         } else {
           omittedDiffs += 1;
@@ -431,16 +351,10 @@ function renderFileApproval(approval: ApprovalView, expired?: boolean, runId?: s
       }
     }
     if (omittedChanges > 0) {
-      elements.push({
-        tag: 'div',
-        text: { tag: 'lark_md', content: `_…另有 ${omittedChanges} 个文件变更未展示（卡片预算）_` },
-      });
+      elements.push(markdownDiv(`_…另有 ${omittedChanges} 个文件变更未展示（卡片预算）_`));
     }
     if (omittedDiffs > 0) {
-      elements.push({
-        tag: 'div',
-        text: { tag: 'lark_md', content: `_…${omittedDiffs} 个 diff 已省略（卡片预算）_` },
-      });
+      elements.push(markdownDiv(`_…${omittedDiffs} 个 diff 已省略（卡片预算）_`));
     }
   }
 
@@ -480,10 +394,7 @@ function renderPermissionItem(
   // label 仅展示（payload 用 item.id），可安全截断。
   const label = capApprovalText(item.label, APPROVAL_LABEL_BYTES);
   return [
-    {
-      tag: 'div',
-      text: { tag: 'lark_md', content: `${icon} ${label}` },
-    },
+    markdownDiv(`${icon} ${label}`),
     cardButton(
       item.selected ? '取消授予' : '授予',
       {
@@ -506,10 +417,7 @@ function renderPermissionsApproval(
 ): object[] {
   const elements: object[] = [];
 
-  elements.push({
-    tag: 'div',
-    text: { tag: 'lark_md', content: '**🔒 权限审批**' },
-  });
+  elements.push(markdownDiv('**🔒 权限审批**'));
 
   pushIf(elements, reasonDiv(approval));
 
@@ -522,10 +430,7 @@ function renderPermissionsApproval(
       elements.push(...renderPermissionItem(item, approval.requestId, runId));
     }
     if (omittedItems > 0) {
-      elements.push({
-        tag: 'div',
-        text: { tag: 'lark_md', content: `_…另有 ${omittedItems} 项权限未展示（卡片预算）_` },
-      });
+      elements.push(markdownDiv(`_…另有 ${omittedItems} 项权限未展示（卡片预算）_`));
     }
   }
 
@@ -548,33 +453,21 @@ function renderQuestionApproval(
 ): object[] {
   const elements: object[] = [];
 
-  elements.push({
-    tag: 'div',
-    text: { tag: 'lark_md', content: '**❓ 需要你回答**' },
-  });
+  elements.push(markdownDiv('**❓ 需要你回答**'));
 
   // Kimi elicitation form：完整题干只在 form message 里合并出现，概要行展示
   // 于提问卡顶部（数据驱动，Kimi runner 翻译时填充 approval.intro）。
   if (approval.intro) {
-    elements.push({
-      tag: 'div',
-      text: { tag: 'lark_md', content: `📝 ${capApprovalText(approval.intro)}` },
-    });
+    elements.push(markdownDiv(`📝 ${capApprovalText(approval.intro)}`));
   }
 
   if (expired) {
     // 提问不是权限审批：过期后 agent 侧要么已按跳过继续、要么转由 Web UI
     // 回答，统一文案不能写成「审批已过期」。是否还能在别处回答由数据驱动
     // （DSH 可继续在 Web UI 答，Claude/Codex 不能），渲染层不写死语义。
-    elements.push({
-      tag: 'div',
-      text: { tag: 'lark_md', content: '⏰ **提问已超时**' },
-    });
+    elements.push(markdownDiv('⏰ **提问已超时**'));
     if (approval.expiredHint) {
-      elements.push({
-        tag: 'div',
-        text: { tag: 'lark_md', content: capApprovalText(approval.expiredHint) },
-      });
+      elements.push(markdownDiv(capApprovalText(approval.expiredHint)));
     }
     return elements;
   }
@@ -587,13 +480,11 @@ function renderQuestionApproval(
       i >= MAX_RENDERED_QUESTIONS ||
       countCardElements({ elements }) > APPROVAL_AREA_ELEMENT_BUDGET
     ) {
-      elements.push({
-        tag: 'div',
-        text: {
-          tag: 'lark_md',
-          content: `_…另有 ${questions.length - renderedQuestions} 题未展示（卡片元素预算）；可在终端 / Web UI 回答，或点下方「跳过回答」跳过整批_`,
-        },
-      });
+      elements.push(
+        markdownDiv(
+          `_…另有 ${questions.length - renderedQuestions} 题未展示（卡片元素预算）；可在终端 / Web UI 回答，或点下方「跳过回答」跳过整批_`,
+        ),
+      );
       break;
     }
     renderedQuestions++;
@@ -679,13 +570,9 @@ function renderQuestionBlock(approval: ApprovalView, qIndex: number, runId?: str
 /** 题面行：`**header**（可多选）` + 问题正文。 */
 function renderQuestionHeader(q: UserQuestion, qIndex: number): object {
   const header = capApprovalText(q.header || `问题 ${qIndex + 1}`, APPROVAL_LABEL_BYTES);
-  return {
-    tag: 'div',
-    text: {
-      tag: 'lark_md',
-      content: `**${header}**${q.multiSelect ? '（可多选）' : ''}\n${capApprovalText(q.question)}`,
-    },
-  };
+  return markdownDiv(
+    `**${header}**${q.multiSelect ? '（可多选）' : ''}\n${capApprovalText(q.question)}`,
+  );
 }
 
 /**
@@ -716,10 +603,7 @@ function renderFreeTextAnswerInput(
 function renderAnsweredHint(selected: string[] | undefined): object | undefined {
   const answered = selected?.find((s) => s.length > 0);
   if (!answered) return undefined;
-  return {
-    tag: 'div',
-    text: { tag: 'lark_md', content: `✍️ 已答：${capApprovalText(answered)}` },
-  };
+  return markdownDiv(`✍️ 已答：${capApprovalText(answered)}`);
 }
 
 /** 选项行；超过上限按条数折叠（label 是回调 payload，不可截断）。 */
@@ -738,13 +622,9 @@ function renderQuestionOptions(
     return renderOptionRow(requestId, qIndex, option, isSelected, icon, runId);
   });
   if (options.length > MAX_RENDERED_OPTIONS) {
-    elements.push({
-      tag: 'div',
-      text: {
-        tag: 'lark_md',
-        content: `_…另有 ${options.length - MAX_RENDERED_OPTIONS} 个选项未展示（卡片元素预算）_`,
-      },
-    });
+    elements.push(
+      markdownDiv(`_…另有 ${options.length - MAX_RENDERED_OPTIONS} 个选项未展示（卡片元素预算）_`),
+    );
   }
   return elements;
 }
@@ -752,10 +632,7 @@ function renderQuestionOptions(
 function renderCustomAnswerHint(q: UserQuestion): object | undefined {
   const customSelected = q.selected?.find((s) => !q.options.some((o) => o.label === s));
   if (!customSelected) return undefined;
-  return {
-    tag: 'div',
-    text: { tag: 'lark_md', content: `✍️ 自定义答案：${capApprovalText(customSelected)}` },
-  };
+  return markdownDiv(`✍️ 自定义答案：${capApprovalText(customSelected)}`);
 }
 
 /** Codex user_note：输入框 + 已填回显（answerNote 随答案一起提交）。 */
@@ -769,10 +646,7 @@ function renderNoteInputs(
     renderAnswerInput(requestId, qIndex, '补充说明（可选）…', runId, 'approval.answerNote'),
   ];
   if (q.note) {
-    elements.push({
-      tag: 'div',
-      text: { tag: 'lark_md', content: `📝 ${capApprovalText(q.note)}` },
-    });
+    elements.push(markdownDiv(`📝 ${capApprovalText(q.note)}`));
   }
   return elements;
 }
@@ -807,14 +681,11 @@ function renderOptionRow(
   icon: string,
   runId?: string,
 ): object {
-  return {
-    tag: 'column_set',
-    flex_mode: 'none',
-    columns: [
+  return columnSet(
+    [
       {
-        tag: 'column',
         width: 'auto',
-        vertical_align: 'center',
+        verticalAlign: 'center',
         elements: [
           // 固定宽度让所有选项行的按钮左对齐（描述长短不影响按钮列）。
           cardButton(
@@ -832,24 +703,20 @@ function renderOptionRow(
         ],
       },
       {
-        tag: 'column',
         width: 'weighted',
         weight: 1,
-        vertical_align: 'center',
+        verticalAlign: 'center',
         elements: [
-          {
-            tag: 'div',
-            text: {
-              tag: 'lark_md',
-              content: `${icon} ${option.label}${
-                option.description ? `\n_${capApprovalText(option.description)}_` : ''
-              }`,
-            },
-          },
+          markdownDiv(
+            `${icon} ${option.label}${
+              option.description ? `\n_${capApprovalText(option.description)}_` : ''
+            }`,
+          ),
         ],
       },
     ],
-  };
+    'none',
+  );
 }
 
 /**
@@ -868,21 +735,9 @@ function renderAnswerInput(
   // Other 输入 + Note 输入）时元素 name 唯一——飞书对同卡内重复 name
   // 报 ErrCode 11310 拒绝整卡。
   const kind = cmd === 'approval.answerNote' ? 'note' : 'custom';
-  return {
-    tag: 'input',
+  return input({
     name: `answer-${kind}-${requestId}-${questionIndex}`,
-    placeholder: { tag: 'plain_text', content: placeholder },
-    behaviors: [
-      {
-        type: 'callback',
-        value: {
-          cmd,
-          requestId,
-          questionIndex,
-          runId,
-          nonce: mkNonce(),
-        },
-      },
-    ],
-  };
+    placeholder,
+    action: { cmd, requestId, questionIndex, runId, nonce: mkNonce() },
+  });
 }

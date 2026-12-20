@@ -2,13 +2,7 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileContainsCwd, findJsonlLine } from '../common/jsonl.js';
-import { isStale } from '../common/constants.js';
-import type {
-  AgentSession,
-  AgentSessionContentEvent,
-  AgentSessionUsage,
-  SessionContent,
-} from '../../session-contract.js';
+import type { AgentSessionContentEvent, AgentSessionUsage } from '../../session-contract.js';
 import { resolveCodebuddyConfigDir } from '../../config/codebuddy-config.js';
 import {
   SessionKernel,
@@ -267,7 +261,7 @@ function createKernel(configDir?: string): SessionKernel {
 
 const kernels = new Map<string, SessionKernel>();
 
-function kernelFor(configDir?: string): SessionKernel {
+export function getCodebuddySessionKernel(configDir?: string): SessionKernel {
   const key = resolveCodebuddyConfigDir(configDir);
   let kernel = kernels.get(key);
   if (!kernel) {
@@ -275,48 +269,6 @@ function kernelFor(configDir?: string): SessionKernel {
     kernels.set(key, kernel);
   }
   return kernel;
-}
-
-export function listCodebuddySessions(
-  cwd: string,
-  opts: { limit?: number; configDir?: string } = {},
-): AgentSession[] {
-  const all = kernelFor(opts.configDir).listSessions(cwd).sessions;
-  return opts.limit === undefined ? all : all.slice(0, opts.limit);
-}
-
-export function getNewestCodebuddySession(
-  cwd: string,
-  opts: { configDir?: string } = {},
-): AgentSession | undefined {
-  return listCodebuddySessions(cwd, { limit: 1, configDir: opts.configDir })[0];
-}
-
-export function readCodebuddySessionContent(
-  sessionId: string,
-  cwd: string,
-  opts: { maxEvents?: number; configDir?: string } = {},
-): SessionContent {
-  return kernelFor(opts.configDir).readSessionContent(sessionId, cwd, {
-    maxEvents: opts.maxEvents,
-  });
-}
-
-export function isCodebuddySessionActive(
-  sessionId: string,
-  cwd: string,
-  opts: { configDir?: string; now?: number } = {},
-): boolean {
-  if (opts.now !== undefined) {
-    const file = logPath(sessionId, cwd, opts.configDir);
-    if (!fs.existsSync(file) || !fileContainsCwd(file, cwd)) return false;
-    try {
-      return !isStale(fs.statSync(file).mtimeMs, opts.now);
-    } catch {
-      return false;
-    }
-  }
-  return kernelFor(opts.configDir).isSessionActive(sessionId, cwd);
 }
 
 export type { CodebuddyUsageSample } from './usage-log.js';

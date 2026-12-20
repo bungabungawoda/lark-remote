@@ -194,7 +194,5 @@ export async function loadKimiConfigAsync(): Promise<KimiConfigResult> {
 
 /** 启动后台预热：消除首次打开 Kimi 配置卡时的同步 spawn。 */
 export function warmKimiConfigCache(): void {
-  kimiCatalog.refresh().catch((err: unknown) => {
-    getLogger().warn(`[kimi-config] warm failed: ${(err as Error).message}`);
-  });
+  void kimiCatalog.refresh();
 }

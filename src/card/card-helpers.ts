@@ -1,7 +1,16 @@
 /** 卡片构造的共享工具（会话历史卡、分页条、搜索条、ls/ws 面板等）。 */
 
-import { agentDisplayName, cardButton } from './card-shared.js';
-import { collapsibleMarkdownPanel, markdownDiv } from './collapsible.js';
+import { agentDisplayName } from './card-shared.js';
+import {
+  cardButton,
+  cardDocument,
+  collapsibleMarkdownPanel,
+  columnSet,
+  divider,
+  input,
+  markdownDiv,
+  type CardColumn,
+} from './card-kit.js';
 import { formatMonthDayClock } from './time.js';
 import { displayWidth, truncateMiddleToDisplayWidth } from '../common/text-width.js';
 import type { AgentSessionContentEvent } from '../session-contract.js';
@@ -72,7 +81,7 @@ function eventLabel(ev: AgentSessionContentEvent, agentKind: string): string {
   }
 }
 
-export { markdownDiv };
+export { markdownDiv } from './card-kit.js';
 
 /** 分页卡「跳转页码」输入框的组件 name（仅用于结构断言与可读性）。 */
 const PAGE_JUMP_INPUT_NAME = 'pageInput';
@@ -137,12 +146,11 @@ export function paginationBar(opts: {
   const prevText = opts.prevText ?? '⬅ 上一页';
   const nextText = opts.nextText ?? '下一页 ➡';
 
-  const controls: object[] = [];
+  const controls: CardColumn[] = [];
   if (hasPrev) {
     controls.push({
-      tag: 'column',
       width: 'auto',
-      vertical_align: 'center',
+      verticalAlign: 'center',
       elements: [
         cardButton(
           prevText,
@@ -156,29 +164,21 @@ export function paginationBar(opts: {
   // 提交后值经 raw.action.input_value 回传，见 connector includeRawEvent +
   // router/card-action-payload.ts。
   controls.push({
-    tag: 'column',
     width: 'weighted',
     weight: 1,
-    vertical_align: 'center',
+    verticalAlign: 'center',
     elements: [
-      {
-        tag: 'input',
+      input({
         name: PAGE_JUMP_INPUT_NAME,
-        placeholder: { tag: 'plain_text', content: '跳转页码' },
-        behaviors: [
-          {
-            type: 'callback',
-            value: { cmd: opts.cmd, pageSize: opts.pageSize, ...opts.extra },
-          },
-        ],
-      },
+        placeholder: '跳转页码',
+        action: { cmd: opts.cmd, pageSize: opts.pageSize, ...opts.extra },
+      }),
     ],
   });
   if (hasNext) {
     controls.push({
-      tag: 'column',
       width: 'auto',
-      vertical_align: 'center',
+      verticalAlign: 'center',
       elements: [
         cardButton(
           nextText,
@@ -188,10 +188,7 @@ export function paginationBar(opts: {
       ],
     });
   }
-  return [
-    { tag: 'div', text: { tag: 'lark_md', content: opts.label } },
-    { tag: 'column_set', columns: controls },
-  ];
+  return [markdownDiv(opts.label), columnSet(controls)];
 }
 
 /** 搜索输入框的组件 name（仅用于结构断言与可读性）。 */
@@ -227,34 +224,26 @@ export function searchBar(opts: {
   currentQuery?: string;
   extra?: Record<string, unknown>;
 }): object {
-  const columns: object[] = [
+  const columns: CardColumn[] = [
     {
-      tag: 'column',
       width: 'weighted',
       weight: 1,
-      vertical_align: 'center',
+      verticalAlign: 'center',
       elements: [
-        {
-          tag: 'input',
+        input({
           name: SEARCH_INPUT_NAME,
-          placeholder: { tag: 'plain_text', content: opts.placeholder },
-          ...(opts.currentQuery ? { default_value: opts.currentQuery } : {}),
-          max_length: 100,
-          behaviors: [
-            {
-              type: 'callback',
-              value: { cmd: opts.cmd, ...opts.extra },
-            },
-          ],
-        },
+          placeholder: opts.placeholder,
+          defaultValue: opts.currentQuery,
+          maxLength: 100,
+          action: { cmd: opts.cmd, ...opts.extra },
+        }),
       ],
     },
   ];
   if (opts.currentQuery) {
     columns.push({
-      tag: 'column',
       width: 'auto',
-      vertical_align: 'center',
+      verticalAlign: 'center',
       elements: [
         cardButton(
           '清除筛选',
@@ -264,7 +253,7 @@ export function searchBar(opts: {
       ],
     });
   }
-  return { tag: 'column_set', columns };
+  return columnSet(columns);
 }
 
 /** 选出 resume/历史卡该展示的事件。 */
@@ -365,7 +354,7 @@ export function buildSessionHistoryCard(
     header += '\n\n' + sections.join('\n\n──\n\n');
   }
 
-  const elements: object[] = [markdownDiv(header), { tag: 'hr' }];
+  const elements: object[] = [markdownDiv(header), divider()];
 
   // 恢复时该会话仍有一个 turn 在跑（典型来源：上一个桥接实例退出/崩溃后，
   // turn 留在常驻 host 里继续执行）。卡片只是快照，别让用户以为这就是全部。
@@ -403,26 +392,12 @@ export function buildSessionHistoryCard(
   }
 
   if (opts.actions && opts.actions.length > 0) {
-    elements.push({
-      tag: 'column_set',
-      columns: opts.actions.map((btn) => ({
-        tag: 'column',
-        width: 'auto',
-        elements: [btn],
-      })),
-    });
+    elements.push(columnSet(opts.actions.map((button) => ({ width: 'auto', elements: [button] }))));
   }
 
-  return {
-    schema: '2.0',
-    config: { wide_screen_mode: true },
-    header: {
-      ...(opts.headerTemplate ? { template: opts.headerTemplate } : {}),
-      title: {
-        tag: 'plain_text',
-        content: opts.title,
-      },
-    },
-    body: { elements },
-  };
+  return cardDocument({
+    template: opts.headerTemplate,
+    title: opts.title,
+    elements,
+  });
 }

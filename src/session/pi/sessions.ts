@@ -1,11 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type {
-  AgentSessionContentEvent,
-  AgentSessionReader,
-  AgentSessionUsage,
-} from '../../session-contract.js';
+import type { AgentSessionContentEvent, AgentSessionUsage } from '../../session-contract.js';
 import { samePath } from '../../platform/path.js';
 import { getLogger } from '../../logger/index.js';
 import { findJsonlLine } from '../common/jsonl.js';
@@ -194,19 +190,18 @@ function findSessionFile(sessionId: string, cwd: string, sessionsDir: string): s
   }
 }
 
-export class PiSessionReader implements AgentSessionReader {
+export class PiSessionReader extends SessionKernel {
   /** 会话目录（public：测试可重定向到 fixture 目录）。 */
   sessionsDir: string;
-  private readonly kernel: SessionKernel;
 
   constructor(opts: { piDir?: string } = {}) {
-    this.sessionsDir = path.join(opts.piDir ?? defaultPiDir(), 'sessions');
-    this.kernel = new SessionKernel({
+    const sessionsDir = path.join(opts.piDir ?? defaultPiDir(), 'sessions');
+    super({
       agent: 'pi',
       refs: (cwd) =>
         collectSessionFiles({
           agent: 'pi',
-          dir: projectDirForCwd(cwd, this.sessionsDir),
+          dir: projectDirForCwd(cwd, sessionsDir),
           id: (file) => {
             const stem = path.basename(file, '.jsonl');
             return stem.includes('_') ? stem.slice(stem.lastIndexOf('_') + 1) : stem;
@@ -217,7 +212,7 @@ export class PiSessionReader implements AgentSessionReader {
             return fileCwd === undefined || samePath(fileCwd, cwd);
           },
         }),
-      fileFor: (sessionId, cwd) => findSessionFile(sessionId, cwd, this.sessionsDir),
+      fileFor: (sessionId, cwd) => findSessionFile(sessionId, cwd, sessionsDir),
       belongs: (file, cwd) => {
         const fileCwd = readCwdFromPiJsonl(file);
         return fileCwd === undefined || samePath(fileCwd, cwd);
@@ -233,28 +228,6 @@ export class PiSessionReader implements AgentSessionReader {
         }
       },
     });
-  }
-
-  listSessions(
-    cwd: string,
-    opts?: { limit?: number; offset?: number },
-  ): ReturnType<SessionKernel['listSessions']> {
-    return this.kernel.listSessions(cwd, opts);
-  }
-
-  getNewestSession(cwd: string): ReturnType<SessionKernel['getNewestSession']> {
-    return this.kernel.getNewestSession(cwd);
-  }
-
-  readSessionContent(
-    sessionId: string,
-    cwd: string,
-    opts?: { maxEvents?: number },
-  ): ReturnType<SessionKernel['readSessionContent']> {
-    return this.kernel.readSessionContent(sessionId, cwd, opts);
-  }
-
-  isSessionActive(sessionId: string, cwd: string): boolean {
-    return this.kernel.isSessionActive(sessionId, cwd);
+    this.sessionsDir = sessionsDir;
   }
 }

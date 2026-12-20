@@ -564,14 +564,5 @@ function buildModelOptions(
   // 未指定 provider：全部去重。
   const allModels = Object.values(providerModels).flat();
   const unique = [...new Set(allModels)];
-  // currentModel 永远排第一。
-  if (cm && !unique.includes(cm)) {
-    return [cm, ...unique];
-  }
-  // 已在列表中但不在首位时前移。
-  if (cm && unique[0] !== cm) {
-    const filtered = unique.filter((m) => m !== cm);
-    return [cm, ...filtered];
-  }
-  return unique;
+  return cm ? [cm, ...unique.filter((model) => model !== cm)] : unique;
 }

@@ -4,6 +4,7 @@ import type { AgentBinding } from '../../bridge/queue-manager.js';
 import { getLogger } from '../../logger/index.js';
 import type { AgentKind } from '../../agent-kinds.js';
 import { agentDisplayName } from '../../card/card-shared.js';
+import { cardDocument, columnSet, divider, input, markdownDiv } from '../../card/card-kit.js';
 import type { CommandRouter } from '../index.js';
 import type { CardActionResponse } from './shared.js';
 import { CARD_PAYLOAD_MISSING, responseWithCard } from './shared.js';
@@ -317,61 +318,36 @@ export async function handleQueueDiagnose(
     activeRunsInfo = runInfos.join('\n');
   }
 
-  const diagnosticCard = {
-    schema: '2.0',
-    config: { wide_screen_mode: true },
-    header: {
-      template: 'blue',
-      title: { tag: 'plain_text', content: '🔧 队列诊断报告' },
-    },
-    body: {
-      elements: [
-        {
-          tag: 'div',
-          text: { tag: 'lark_md', content: `**时间**: ${now}\n**进程 PID**: ${pid}` },
-        },
-        { tag: 'hr' },
-        {
-          tag: 'div',
-          text: {
-            tag: 'lark_md',
-            content: `**消息信息**\n- 工作目录: \`${cwd}\`\n- 会话 ID: \`${sessionId ?? '(none)'}\`\n- 消息预览: ${task?.messagePreview ?? '(unknown)'}`,
-          },
-        },
-        { tag: 'hr' },
-        {
-          tag: 'div',
-          text: {
-            tag: 'lark_md',
-            content:
-              `**队列状态**\n- 排队的任务数: ${queueInfo.position}\n` +
-              `- Agent 队列正在运行: ${queueInfo.isRunning ? '✅ 是' : '❌ 否'}\n` +
-              `- Bash 独立任务: ${activeBashRuns.length > 0 ? '✅ 有' : '❌ 无'}\n` +
-              `- 排在当前任务之前的消息数: ${tasksAhead}`,
-          },
-        },
-        { tag: 'hr' },
-        {
-          tag: 'div',
-          text: { tag: 'lark_md', content: `**活跃运行**\n${activeRunsInfo}` },
-        },
-        { tag: 'hr' },
-        {
-          tag: 'div',
-          text: {
-            tag: 'lark_md',
-            content: `**队列判断**\n${
-              queueInfo.isRunning
-                ? `当前有 Agent run 在消费队列，该消息前面还有 ${tasksAhead} 个任务。`
-                : activeBashRuns.length > 0
-                  ? '当前没有 Agent run 在消费队列（队列停滞）；Bash 独立任务不影响队列消费。'
-                  : '当前没有 Agent run 在消费队列（队列停滞）。'
-            }`,
-          },
-        },
-      ],
-    },
-  };
+  const diagnosticCard = cardDocument({
+    template: 'blue',
+    title: '🔧 队列诊断报告',
+    elements: [
+      markdownDiv(`**时间**: ${now}\n**进程 PID**: ${pid}`),
+      divider(),
+      markdownDiv(
+        `**消息信息**\n- 工作目录: \`${cwd}\`\n- 会话 ID: \`${sessionId ?? '(none)'}\`\n- 消息预览: ${task?.messagePreview ?? '(unknown)'}`,
+      ),
+      divider(),
+      markdownDiv(
+        `**队列状态**\n- 排队的任务数: ${queueInfo.position}\n` +
+          `- Agent 队列正在运行: ${queueInfo.isRunning ? '✅ 是' : '❌ 否'}\n` +
+          `- Bash 独立任务: ${activeBashRuns.length > 0 ? '✅ 有' : '❌ 无'}\n` +
+          `- 排在当前任务之前的消息数: ${tasksAhead}`,
+      ),
+      divider(),
+      markdownDiv(`**活跃运行**\n${activeRunsInfo}`),
+      divider(),
+      markdownDiv(
+        `**队列判断**\n${
+          queueInfo.isRunning
+            ? `当前有 Agent run 在消费队列，该消息前面还有 ${tasksAhead} 个任务。`
+            : activeBashRuns.length > 0
+              ? '当前没有 Agent run 在消费队列（队列停滞）；Bash 独立任务不影响队列消费。'
+              : '当前没有 Agent run 在消费队列（队列停滞）。'
+        }`,
+      ),
+    ],
+  });
 
   await host.bridge.sendResult({ card: diagnosticCard }, ctx);
 }
@@ -398,46 +374,29 @@ export async function handleQueueEdit(
   // （SDK normalizer 丢弃，需 connector includeRawEvent: true + message-handlers.ts 从 raw 提取）。
   // 用 column_set + input + behaviors，不用 form 容器（form 触发 300123 无 submit button /
   // 200621 嵌套 column，submit-typed button 也被 CardKit 2.0 拒绝 HTTP 400）。
-  const editCard = {
-    schema: '2.0',
-    config: { wide_screen_mode: true },
-    header: {
-      template: 'blue',
-      title: { tag: 'plain_text', content: '✏️ 编辑排队消息' },
-    },
-    body: {
-      elements: [
+  const editCard = cardDocument({
+    template: 'blue',
+    title: '✏️ 编辑排队消息',
+    elements: [
+      markdownDiv(`**当前消息:**\n\`${task.messagePreview}\``),
+      divider(),
+      markdownDiv('💡 输入新内容后按回车提交'),
+      columnSet([
         {
-          tag: 'div',
-          text: { tag: 'lark_md', content: `**当前消息:**\n\`${task.messagePreview}\`` },
-        },
-        { tag: 'hr' },
-        {
-          tag: 'div',
-          text: { tag: 'lark_md', content: '💡 输入新内容后按回车提交' },
-        },
-        {
-          tag: 'column_set',
-          columns: [
-            {
-              tag: 'column',
-              width: 'weighted',
-              weight: 3,
-              elements: [
-                {
-                  tag: 'input',
-                  name: 'newMessage',
-                  placeholder: { tag: 'plain_text', content: '输入新的消息内容...' },
-                  default_value: task.messagePreview,
-                  behaviors: [{ type: 'callback', value: { cmd: 'queue.input', cwd, messageId } }],
-                },
-              ],
-            },
+          width: 'weighted',
+          weight: 3,
+          elements: [
+            input({
+              name: 'newMessage',
+              placeholder: '输入新的消息内容...',
+              defaultValue: task.messagePreview,
+              action: { cmd: 'queue.input', cwd, messageId },
+            }),
           ],
         },
-      ],
-    },
-  };
+      ]),
+    ],
+  });
 
   // 原地更新原排队卡片，而不是发送新卡片
   await host.bridge.updateCardInPlace(editCard, ctx);

@@ -71,20 +71,8 @@ export class BashRunLifecycle {
     // would kill the wrong task. Do NOT re-chain onto the serial queue
     // (QueueManager) here: that would block on the still-pending outer promise
     // and deadlock self-wait.
-    await this.executeBashInternal(command, ctx, cwd);
-  }
-
-  /**
-   * Internal execution of bash command (called directly from executeBash,
-   * bypassing the serial queue — see executeBash).
-   */
-  private async executeBashInternal(
-    command: string,
-    ctx: CommandContext,
-    cwd: string,
-  ): Promise<void> {
     getLogger().debug(
-      `[lark-remote] executeBashInternal userId=${ctx.userId} chatId=${ctx.chatId} cwd=${cwd} command="${command.slice(0, 50)}..."`,
+      `[lark-remote] executeBash userId=${ctx.userId} chatId=${ctx.chatId} cwd=${cwd} command="${command.slice(0, 50)}..."`,
     );
 
     // Note: We don't check activeRuns here because bash bypasses the serial
@@ -129,7 +117,7 @@ export class BashRunLifecycle {
 
     try {
       getLogger().info(
-        `[lark-remote] executeBashInternal about to start stream chatId=${ctx.chatId} messageId=${ctx.messageId}`,
+        `[lark-remote] executeBash about to start stream chatId=${ctx.chatId} messageId=${ctx.messageId}`,
       );
       try {
         await cardSession.start();
@@ -139,16 +127,10 @@ export class BashRunLifecycle {
       }
 
       for await (const event of bashRunner.run(command, { cwd })) {
-        if (event.type === 'stdout') {
-          // 层④：bridge 本地 output 也必须 store-time 截断——仅 session state
-          // 有界并不会让 `output +=` 自然有界（「store 有界则本地拼接自然有界」
-          // 不成立），!yes 洪峰下本地字符串仍全量驻留。capBashOutput 增量调用
-          // O(CAP+chunk)，不会带回 O(n²) 截断成本（output 恒 ≤ CAP，拼接后
-          // ≤ CAP+chunk 再 slice 尾部）。
-          output = capBashOutput(output + event.content);
-          await cardSession.update({ output, stderr });
-        } else if (event.type === 'stderr') {
-          stderr = capBashOutput(stderr + event.content);
+        if (event.type === 'stdout' || event.type === 'stderr') {
+          // Local buffers need the same cap as card state; chunked appends stay O(CAP).
+          if (event.type === 'stdout') output = capBashOutput(output + event.content);
+          else stderr = capBashOutput(stderr + event.content);
           await cardSession.update({ output, stderr });
         } else if (event.type === 'exit') {
           exitCode = event.exitCode ?? 0;
@@ -190,8 +172,7 @@ export class BashRunLifecycle {
           );
         }
       }
-      if (this.activeBashRuns.has(runId)) {
-        this.activeBashRuns.delete(runId);
+      if (this.activeBashRuns.delete(runId)) {
         getLogger().info(`[lark-remote] executeBash done runId=${runId} exitCode=${exitCode}`);
       }
 
@@ -209,31 +190,16 @@ export class BashRunLifecycle {
     terminal: RunTerminal;
     command: string;
   }> {
-    const result: Array<{
-      runId: string;
-      cwd: string;
-      userId: string;
-      chatId: string;
-      terminal: RunTerminal;
-      command: string;
-    }> = [];
-
-    for (const [runId, bashRun] of this.activeBashRuns) {
-      const state = bashRun.cardSession.currentState;
-      // Only include non-terminal runs (bash has no finalizing state)
-      if (state.terminal === 'running') {
-        result.push({
-          runId,
-          cwd: bashRun.cwd,
-          userId: bashRun.userId,
-          chatId: bashRun.chatId,
-          terminal: state.terminal,
-          command: bashRun.command,
-        });
-      }
-    }
-
-    return result;
+    return [...this.activeBashRuns.entries()]
+      .filter(([, bashRun]) => bashRun.cardSession.currentState.terminal === 'running')
+      .map(([runId, bashRun]) => ({
+        runId,
+        cwd: bashRun.cwd,
+        userId: bashRun.userId,
+        chatId: bashRun.chatId,
+        terminal: bashRun.cardSession.currentState.terminal,
+        command: bashRun.command,
+      }));
   }
 
   /**

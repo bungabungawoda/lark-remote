@@ -738,26 +738,12 @@ export class FeishuConnector {
     input: { text: string } | { markdown: string } | { card: object },
     opts?: { replyTo?: string },
   ): Promise<string> {
-    try {
-      const result = await this.channel.send(chatId, input, { replyTo: opts?.replyTo });
-      return result.messageId;
-    } catch (err: unknown) {
-      if (shouldRetrySendError(err)) {
-        getLogger().warn('[feishu] rate limited, retrying in 200ms...');
-        await sleep(200);
-        try {
-          const result = await this.channel.send(chatId, input, { replyTo: opts?.replyTo });
-          return result.messageId;
-        } catch (retryErr: unknown) {
-          // throw the RETRY error, not the outer `err`. Previously
-          // `throw err` here re-threw the first (rate-limit) failure, hiding
-          // the real reason the retry attempt failed (e.g. auth invalid).
-          getLogger().warn('[feishu] retry after rate limit still failed');
-          throw retryErr;
-        }
-      }
-      throw err;
-    }
+    const result = await this.retryTransient(
+      'send',
+      () => this.channel.send(chatId, input, { replyTo: opts?.replyTo }),
+      { maxRetries: 1, delayMs: () => 200, retryable: shouldRetrySendError },
+    );
+    return result.messageId;
   }
 
   async streamCard(
@@ -816,43 +802,51 @@ export class FeishuConnector {
   }
 
   async addReaction(messageId: string, emoji: string): Promise<void> {
-    try {
-      await this.retryReaction('addReaction', () => this.channel.addReaction(messageId, emoji));
-    } catch (err) {
-      getLogger().error('[feishu] addReaction failed:', formatErrorForLog(err));
-    }
+    await this.runReaction('addReaction', () => this.channel.addReaction(messageId, emoji));
   }
 
   /** Remove a reaction by emoji (e.g. retract the Typing indicator). */
   async removeReactionByEmoji(messageId: string, emoji: string): Promise<void> {
+    await this.runReaction('removeReactionByEmoji', () =>
+      this.channel.removeReactionByEmoji(messageId, emoji),
+    );
+  }
+
+  private async runReaction<T>(label: string, op: () => Promise<T>): Promise<void> {
     try {
-      await this.retryReaction('removeReactionByEmoji', () =>
-        this.channel.removeReactionByEmoji(messageId, emoji),
-      );
+      await this.retryTransient(label, op, {
+        maxRetries: REACTION_MAX_RETRIES,
+        delayMs: (attempt) => REACTION_RETRY_BASE_DELAY_MS * (attempt + 1),
+        retryable: isRetryableDeliveryError,
+      });
     } catch (err) {
-      getLogger().error('[feishu] removeReactionByEmoji failed:', formatErrorForLog(err));
+      getLogger().error(`[feishu] ${label} failed:`, formatErrorForLog(err));
     }
   }
 
-  /** reaction 传输层瞬态失败的就地重试；业务错误立即失败。 */
-  private async retryReaction<T>(label: string, op: () => Promise<T>): Promise<T> {
-    let lastError: unknown;
-    for (let attempt = 0; attempt <= REACTION_MAX_RETRIES; attempt += 1) {
+  private async retryTransient<T>(
+    label: string,
+    op: () => Promise<T>,
+    opts: {
+      maxRetries: number;
+      delayMs: (attempt: number) => number;
+      retryable: (err: unknown) => boolean;
+    },
+  ): Promise<T> {
+    for (let attempt = 0; ; attempt += 1) {
       try {
         return await op();
       } catch (err) {
-        lastError = err;
-        if (attempt === REACTION_MAX_RETRIES || !isRetryableDeliveryError(err)) throw err;
-        const delayMs = REACTION_RETRY_BASE_DELAY_MS * (attempt + 1);
+        if (attempt >= opts.maxRetries || !opts.retryable(err)) throw err;
+        const delayMs = opts.delayMs(attempt);
         getLogger().warn(
           `[feishu] ${label} transient failure ` +
-            `(attempt ${attempt + 1}/${REACTION_MAX_RETRIES + 1}), retrying in ${delayMs}ms: ` +
+            `(attempt ${attempt + 1}/${opts.maxRetries + 1}), retrying in ${delayMs}ms: ` +
             `${formatErrorForLog(err)}`,
         );
         await sleep(delayMs);
       }
     }
-    throw lastError;
   }
 
   /** sendFile/sendImage 共用：校验文件存在与大小上限（30MB，对齐飞书 im/v1 上传 API）。 */

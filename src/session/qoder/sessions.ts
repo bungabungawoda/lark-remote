@@ -4,14 +4,9 @@
  */
 
 import path from 'node:path';
-import {
-  listClaudeSessions,
-  readSessionContent,
-  isClaudeSessionActive,
-} from '../claude/sessions.js';
+import { getClaudeSessionKernel } from '../claude/sessions.js';
 import { resolveQoderConfigDir } from '../../config/qoder-config.js';
-import type { AgentSession, AgentSessionReader, SessionContent } from '../../session-contract.js';
-import { paginate } from '../common/pagination.js';
+import { KernelSessionReader } from '../common/kernel-session-reader.js';
 
 interface QoderReaderOptions {
   /** Qoder 配置根目录；缺省自动探测（~/.qoder-cn → ~/.qoder）。 */
@@ -23,75 +18,24 @@ function qoderProjectsDir(configDir?: string): string {
   return path.join(resolveQoderConfigDir(configDir), 'projects');
 }
 
-function listQoderSessions(
-  cwd: string,
-  opts: { limit?: number; configDir?: string } = {},
-): AgentSession[] {
-  try {
-    // 不传 limit = 返回全集不切片；total 由 reader 用全集长度计算。
-    return listClaudeSessions(cwd, { projectsDir: qoderProjectsDir(opts.configDir) });
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    // claude 内核的错误文案重打 qoder 标签（保留 cause 供日志链路）。
-    throw new Error(`qoder session list 读取失败: ${msg}`, { cause: err });
-  }
-}
-
-function readQoderSessionContent(
-  sessionId: string,
-  cwd: string,
-  opts: { maxEvents?: number; configDir?: string } = {},
-): ReturnType<typeof readSessionContent> {
-  return readSessionContent(sessionId, cwd, {
-    projectsDir: qoderProjectsDir(opts.configDir),
-    maxEvents: opts.maxEvents,
-  });
-}
-
-function isQoderSessionActive(
-  sessionId: string,
-  cwd: string,
-  opts: { configDir?: string } = {},
-): boolean {
-  return isClaudeSessionActive(sessionId, cwd, {
-    projectsDir: qoderProjectsDir(opts.configDir),
-  });
-}
-
-/**
- * Adapter that exposes Qoder's session-reading functions through the unified `AgentSessionReader` interface.
- */
-export class QoderSessionReader implements AgentSessionReader {
-  private readonly configDir?: string;
-
+export class QoderSessionReader extends KernelSessionReader {
   constructor(opts: QoderReaderOptions = {}) {
-    this.configDir = opts.configDir;
+    super(getClaudeSessionKernel(qoderProjectsDir(opts.configDir)));
   }
 
   listSessions(
     cwd: string,
     opts?: { limit?: number; offset?: number },
-  ): { sessions: AgentSession[]; total: number } {
-    // 先拿全集（不传 limit → 不切片），total 用全集长度，再按 [offset, offset+limit) 切片。
-    const all = listQoderSessions(cwd, { configDir: this.configDir });
-    const { items, total } = paginate(all, opts ?? {});
-    return { sessions: items, total };
+  ): ReturnType<KernelSessionReader['listSessions']> {
+    try {
+      return super.listSessions(cwd, opts);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      throw new Error(`qoder session list 读取失败: ${message}`, { cause: err });
+    }
   }
 
-  getNewestSession(cwd: string): AgentSession | null {
-    const sessions = listQoderSessions(cwd, { limit: 1, configDir: this.configDir });
-    return sessions[0] ?? null;
-  }
-
-  readSessionContent(
-    sessionId: string,
-    cwd: string,
-    opts?: { maxEvents?: number },
-  ): SessionContent {
-    return readQoderSessionContent(sessionId, cwd, { ...opts, configDir: this.configDir });
-  }
-
-  isSessionActive(sessionId: string, cwd: string): boolean {
-    return isQoderSessionActive(sessionId, cwd, { configDir: this.configDir });
+  getNewestSession(cwd: string): ReturnType<KernelSessionReader['getNewestSession']> {
+    return this.listSessions(cwd, { limit: 1 }).sessions[0] ?? null;
   }
 }

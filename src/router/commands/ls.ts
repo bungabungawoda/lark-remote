@@ -2,7 +2,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { CommandContext, CommandResult } from '../../bridge/index.js';
-import { cardButton } from '../../card/card-shared.js';
+import {
+  autoColumns,
+  cardButton,
+  cardDocument,
+  columnSet,
+  divider,
+  markdownDiv,
+} from '../../card/card-kit.js';
 import { paginationBar, searchBar } from '../../card/card-helpers.js';
 import { inspectPath, statPath } from '../path-validation.js';
 import { pageSlice } from '../paging.js';
@@ -52,28 +59,16 @@ function buildFileCard(filePath: string): CommandResult {
   }
 
   return {
-    card: {
-      schema: '2.0',
-      config: { wide_screen_mode: true, update_multi: true },
-      header: {
-        title: { tag: 'plain_text', content: `📄 ${path.basename(filePath)}` },
-        template: 'blue',
-      },
-      body: {
-        elements: [
-          { tag: 'div', text: { tag: 'lark_md', content: `\`${filePath}\`\n${sizeText}` } },
-          { tag: 'div', text: { tag: 'lark_md', content: `修改时间: ${mtimeText}` } },
-          {
-            tag: 'column_set',
-            columns: buttons.map((button) => ({
-              tag: 'column',
-              width: 'auto',
-              elements: [button],
-            })),
-          },
-        ],
-      },
-    },
+    card: cardDocument({
+      template: 'blue',
+      title: `📄 ${path.basename(filePath)}`,
+      updateMulti: true,
+      elements: [
+        markdownDiv(`\`${filePath}\`\n${sizeText}`),
+        markdownDiv(`修改时间: ${mtimeText}`),
+        columnSet(autoColumns(buttons)),
+      ],
+    }),
   };
 }
 
@@ -203,14 +198,6 @@ function lsPartitionPage(pageItems: LsItem[]): { pageDirs: LsItem[]; pageFiles: 
   return { pageDirs, pageFiles };
 }
 
-function lsColumns(elements: object[]): object[] {
-  const columns: object[] = [];
-  for (const element of elements) {
-    columns.push({ tag: 'column', width: 'auto', elements: [element] });
-  }
-  return columns;
-}
-
 /** 进入子目录：`from` 记录来源目录当前页，「上级/返回」据此恢复原页。 */
 function lsDirButton(
   name: string,
@@ -314,30 +301,20 @@ function lsDirSection(
   safeOffset: number,
   trail: readonly LsTrailEntry[],
 ): object[] {
-  const section: object[] = [
-    { tag: 'div', text: { tag: 'lark_md', content: `**📂 目录 (${visibleDirCount})**` } },
-  ];
+  const section: object[] = [markdownDiv(`**📂 目录 (${visibleDirCount})**`)];
   if (pageDirs.length > 0) {
     for (const dir of pageDirs) {
-      section.push({
-        tag: 'column_set',
-        flex_mode: 'none',
-        columns: [
-          {
-            tag: 'column',
-            width: 'auto',
-            elements: [lsDirButton(dir.name, targetDir, browseRoot, safeOffset, trail)],
-          },
-        ],
-      });
+      section.push(
+        columnSet(
+          autoColumns([lsDirButton(dir.name, targetDir, browseRoot, safeOffset, trail)]),
+          'none',
+        ),
+      );
     }
   } else if (visibleDirCount === 0) {
-    section.push({ tag: 'div', text: { tag: 'lark_md', content: '无子目录' } });
+    section.push(markdownDiv('无子目录'));
   } else {
-    section.push({
-      tag: 'div',
-      text: { tag: 'lark_md', content: `（第 ${currentPage} 页无目录）` },
-    });
+    section.push(markdownDiv(`（第 ${currentPage} 页无目录）`));
   }
   return section;
 }
@@ -348,30 +325,15 @@ function lsFileSection(
   currentPage: number,
   targetDir: string,
 ): object[] {
-  const section: object[] = [
-    { tag: 'div', text: { tag: 'lark_md', content: `**📄 文件 (${visibleFileCount})**` } },
-  ];
+  const section: object[] = [markdownDiv(`**📄 文件 (${visibleFileCount})**`)];
   if (pageFiles.length > 0) {
     for (const file of pageFiles) {
-      section.push({
-        tag: 'column_set',
-        flex_mode: 'none',
-        columns: [
-          {
-            tag: 'column',
-            width: 'auto',
-            elements: [lsFileButton(file.name, file.size, targetDir)],
-          },
-        ],
-      });
+      section.push(columnSet(autoColumns([lsFileButton(file.name, file.size, targetDir)]), 'none'));
     }
   } else if (visibleFileCount === 0) {
-    section.push({ tag: 'div', text: { tag: 'lark_md', content: '无文件' } });
+    section.push(markdownDiv('无文件'));
   } else {
-    section.push({
-      tag: 'div',
-      text: { tag: 'lark_md', content: `（第 ${currentPage} 页无文件）` },
-    });
+    section.push(markdownDiv(`（第 ${currentPage} 页无文件）`));
   }
   return section;
 }
@@ -387,7 +349,7 @@ function lsPagination(
   trail: readonly LsTrailEntry[],
 ): object[] {
   return [
-    { tag: 'hr' },
+    divider(),
     ...paginationBar({
       cmd: 'ls.page',
       offset: safeOffset,
@@ -425,15 +387,9 @@ function lsCard(opts: {
 
   const headerElements = lsHeaderButtons(targetDir, cwd, browseRoot, safeOffset, filter, trail);
   const elements: object[] = [
-    {
-      tag: 'div',
-      text: {
-        tag: 'lark_md',
-        content: `\`${targetDir}\`\n共 ${visibleDirCount} 目录, ${visibleFileCount} 文件`,
-      },
-    },
-    { tag: 'column_set', columns: lsColumns(headerElements) },
-    { tag: 'hr' },
+    markdownDiv(`\`${targetDir}\`\n共 ${visibleDirCount} 目录, ${visibleFileCount} 文件`),
+    columnSet(autoColumns(headerElements)),
+    divider(),
     searchBar({
       cmd: 'ls.filter',
       placeholder: '搜索本层目录/文件名，输完回车',
@@ -442,20 +398,13 @@ function lsCard(opts: {
     }),
   ];
   if (filter) {
-    elements.push({
-      tag: 'div',
-      text: {
-        tag: 'lark_md',
-        content: `🔍 筛选："${filter}" · 命中 ${totalCount} 项（点「清除筛选」取消）`,
-      },
-    });
+    elements.push(
+      markdownDiv(`🔍 筛选："${filter}" · 命中 ${totalCount} 项（点「清除筛选」取消）`),
+    );
   }
 
   if (filter && visibleItems.length === 0) {
-    elements.push({
-      tag: 'div',
-      text: { tag: 'lark_md', content: `🔍 无匹配条目（关键词："${filter}"）` },
-    });
+    elements.push(markdownDiv(`🔍 无匹配条目（关键词："${filter}"）`));
   } else {
     elements.push(
       ...lsDirSection(
@@ -468,7 +417,7 @@ function lsCard(opts: {
         trail,
       ),
     );
-    elements.push({ tag: 'hr' });
+    elements.push(divider());
     elements.push(...lsFileSection(pageFiles, visibleFileCount, currentPage, targetDir));
   }
 
@@ -488,15 +437,12 @@ function lsCard(opts: {
   }
 
   return {
-    card: {
-      schema: '2.0',
-      config: { wide_screen_mode: true, update_multi: true },
-      header: {
-        title: { tag: 'plain_text', content: `📁 ${path.basename(targetDir)}` },
-        template: 'blue',
-      },
-      body: { elements },
-    },
+    card: cardDocument({
+      template: 'blue',
+      title: `📁 ${path.basename(targetDir)}`,
+      updateMulti: true,
+      elements,
+    }),
   };
 }
 

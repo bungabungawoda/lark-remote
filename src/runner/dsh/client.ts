@@ -101,11 +101,10 @@ interface UnaryContext {
   rpcId: string;
 }
 
+type DshCallOptions = { signal?: AbortSignal; timeoutMs?: number };
+
 /** 组合 abort/timeout signal 并生成本次 unary 的 rpcId（循环外一次算好）。 */
-function prepareUnary(
-  opts: { signal?: AbortSignal; timeoutMs?: number },
-  requestTimeoutMs: number,
-): UnaryContext {
+function prepareUnary(opts: DshCallOptions, requestTimeoutMs: number): UnaryContext {
   const timeoutMs = opts.timeoutMs ?? requestTimeoutMs;
   // 0/负数 = 不设超时（兼容「长请求不取消」的配置），其余走 AbortSignal.timeout。
   const timeoutSignal = timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined;
@@ -456,8 +455,23 @@ function approvalStreamTail(state: ApprovalStreamState, signal: AbortSignal): Ap
   return 'ended';
 }
 
-function reconnectBackoff(): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, 200));
+function waitForReconnect(signal: AbortSignal, ms: number): Promise<boolean> {
+  if (signal.aborted) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      cleanup();
+      resolve(true);
+    }, ms);
+    const onAbort = (): void => {
+      cleanup();
+      resolve(false);
+    };
+    const cleanup = (): void => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', onAbort);
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
 }
 
 // =============================================================================
@@ -718,11 +732,7 @@ export class DshClient {
    * when the run is stopped; a timeout (default `requestTimeoutMs`) guards against a server that accepted the
    * connection but never answers.
    */
-  async unary(
-    method: string,
-    payload: unknown,
-    opts: { signal?: AbortSignal; timeoutMs?: number } = {},
-  ): Promise<unknown> {
+  async unary(method: string, payload: unknown, opts: DshCallOptions = {}): Promise<unknown> {
     const ctx = prepareUnary(opts, this.requestTimeoutMs);
     for (let attempt = 0; attempt < 2; attempt++) {
       const result = await this.attemptUnary(method, payload, opts, ctx, attempt);
@@ -731,12 +741,16 @@ export class DshClient {
     throw new DshError('auth', `DSH ${method} authentication failed after refresh`);
   }
 
+  private async unaryAs<T>(method: string, payload: unknown, opts?: DshCallOptions): Promise<T> {
+    return (await this.unary(method, payload, opts)) as T;
+  }
+
   /** One unary POST attempt: obtain cookie, then post; both stages may ask to
    *  retry once (401 → re-mint cookie); all other failures throw DshError. */
   private async attemptUnary(
     method: string,
     payload: unknown,
-    opts: { signal?: AbortSignal; timeoutMs?: number },
+    opts: DshCallOptions,
     ctx: UnaryContext,
     attempt: number,
   ): Promise<UnaryAttemptResult> {
@@ -747,7 +761,7 @@ export class DshClient {
 
   private async obtainUnaryCookie(
     method: string,
-    opts: { signal?: AbortSignal; timeoutMs?: number },
+    opts: DshCallOptions,
     ctx: UnaryContext,
     attempt: number,
   ): Promise<{ kind: 'cookie'; cookie: string | undefined } | { kind: 'retry' }> {
@@ -778,7 +792,7 @@ export class DshClient {
   private async postUnary(
     method: string,
     payload: unknown,
-    opts: { signal?: AbortSignal; timeoutMs?: number },
+    opts: DshCallOptions,
     ctx: UnaryContext,
     cookie: string | undefined,
     attempt: number,
@@ -834,23 +848,22 @@ export class DshClient {
       cwd: string;
       agentPreset?: string;
     },
-    opts?: { signal?: AbortSignal; timeoutMs?: number },
+    opts?: DshCallOptions,
   ): Promise<{ sessionId: string; agentPreset?: string }> {
-    return (await this.unary('session/create', payload, opts)) as {
-      sessionId: string;
-      agentPreset?: string;
-    };
+    return this.unaryAs('session/create', payload, opts);
   }
 
   /** Align the session's model/reasoningEffort (also persists as global default
    *  server-side). Failures are surfaced as DshError for the caller to downgrade. */
   async selectModel(
     payload: DshModelSelection & { sessionId: string },
-    opts?: { signal?: AbortSignal; timeoutMs?: number },
+    opts?: DshCallOptions,
   ): Promise<DshModelSelection> {
-    const value = (await this.unary('session/selectModel', payload, opts)) as {
-      selected: DshModelSelection;
-    };
+    const value = await this.unaryAs<{ selected: DshModelSelection }>(
+      'session/selectModel',
+      payload,
+      opts,
+    );
     return value.selected;
   }
 
@@ -859,18 +872,15 @@ export class DshClient {
    * Host-level `models/catalog`; keep the old endpoint as a fallback so both
    * 0.2.x and 0.3.x hosts work.
    */
-  async listModels(opts?: {
-    signal?: AbortSignal;
-    timeoutMs?: number;
-  }): Promise<DshModelCatalogValue> {
+  async listModels(opts?: DshCallOptions): Promise<DshModelCatalogValue> {
     try {
-      return (await this.unary('models/catalog', {}, opts)) as DshModelCatalogValue;
+      return await this.unaryAs('models/catalog', {}, opts);
     } catch (err) {
       if (!isDshMissingMethod(err)) throw err;
       getLogger().debug(
         '[dsh] models/catalog unavailable; falling back to session/modelCatalog (DSH 0.2.x)',
       );
-      return (await this.unary('session/modelCatalog', {}, opts)) as DshModelCatalogValue;
+      return this.unaryAs('session/modelCatalog', {}, opts);
     }
   }
 
@@ -878,9 +888,7 @@ export class DshClient {
    * Wait until the Host accepts session RPCs. — Any other failure is inconclusive — log and proceed — so an
    * older Host is never blocked by a probe it does not implement.
    */
-  async waitForSessionService(
-    opts: { signal?: AbortSignal; timeoutMs?: number } = {},
-  ): Promise<void> {
+  async waitForSessionService(opts: DshCallOptions = {}): Promise<void> {
     const timeoutMs = opts.timeoutMs ?? DEFAULT_SERVICE_READY_TIMEOUT_MS;
     if (timeoutMs <= 0) return;
     const deadline = Date.now() + timeoutMs;
@@ -959,7 +967,7 @@ export class DshClient {
   async executeCommand(
     sessionId: string,
     line: string,
-    opts?: { signal?: AbortSignal; timeoutMs?: number },
+    opts?: DshCallOptions,
   ): Promise<DshCommandResult | undefined> {
     const value = (await this.unary(
       'commands/execute',
@@ -988,12 +996,12 @@ export class DshClient {
 
   /** Read the preset catalog (agentPresets/list). */
   async listPresets(): Promise<DshPresetListValue> {
-    return (await this.unary('agentPresets/list', {})) as DshPresetListValue;
+    return this.unaryAs('agentPresets/list', {});
   }
 
   /** Read the permission preset catalog (permissionPresets/catalog). */
   async listPermissionPresets(): Promise<DshPermissionCatalogValue> {
-    return (await this.unary('permissionPresets/catalog', {})) as DshPermissionCatalogValue;
+    return this.unaryAs('permissionPresets/catalog', {});
   }
 
   /** Answer one forwarded approval waterfall ($events/result). */
@@ -1001,16 +1009,13 @@ export class DshClient {
     clientId: string,
     eventId: string,
     outcome: DshRemoteEventOutcome,
-    opts?: { signal?: AbortSignal; timeoutMs?: number },
+    opts?: DshCallOptions,
   ): Promise<void> {
     await this.unary('$events/result', { clientId, eventId, outcome }, opts);
   }
 
   /** Return the highest event `seq` currently persisted for the session. */
-  async latestEventSeq(
-    sessionId: string,
-    opts?: { signal?: AbortSignal; timeoutMs?: number },
-  ): Promise<number> {
+  async latestEventSeq(sessionId: string, opts?: DshCallOptions): Promise<number> {
     const value = await this.projectionSnapshot(sessionId, opts);
     return typeof value?.asOfSeq === 'number' ? value.asOfSeq : -1;
   }
@@ -1021,9 +1026,9 @@ export class DshClient {
     sessionId: string,
     throughSeq: number,
     maxMessages: number,
-    opts?: { signal?: AbortSignal; timeoutMs?: number },
+    opts?: DshCallOptions,
   ): Promise<DshSessionPageValue> {
-    return (await this.unary(
+    return this.unaryAs(
       'session/page',
       {
         address: { kind: 'session', sessionId },
@@ -1031,18 +1036,18 @@ export class DshClient {
         maxMessages,
       },
       opts,
-    )) as DshSessionPageValue;
+    );
   }
 
   /** Read the session's exact projection values. */
   async projectionSnapshot(
     sessionId: string,
-    opts?: { signal?: AbortSignal; timeoutMs?: number },
+    opts?: DshCallOptions,
   ): Promise<DshProjectionSnapshot | null> {
-    const value = (await this.unary('session/projections', { sessionId }, opts)) as {
+    const value = await this.unaryAs<{
       asOfSeq?: unknown;
       values?: unknown;
-    } | null;
+    } | null>('session/projections', { sessionId }, opts);
     if (!value || typeof value !== 'object') return null;
     return {
       ...(typeof value.asOfSeq === 'number' ? { asOfSeq: value.asOfSeq } : {}),
@@ -1059,7 +1064,7 @@ export class DshClient {
    */
   async goalState(
     sessionId: string,
-    opts?: { signal?: AbortSignal; timeoutMs?: number },
+    opts?: DshCallOptions,
   ): Promise<{ known: boolean; goal: GoalView | null }> {
     let snapshot: DshProjectionSnapshot | null;
     try {
@@ -1116,7 +1121,7 @@ export class DshClient {
   async findPendingPrompt(
     sessionId: string,
     requestId: string,
-    opts?: { signal?: AbortSignal; timeoutMs?: number },
+    opts?: DshCallOptions,
   ): Promise<string | undefined> {
     const snapshot = await this.projectionSnapshot(sessionId, opts);
     if (!snapshot) return undefined;
@@ -1134,7 +1139,7 @@ export class DshClient {
   async removeQueuedPrompt(
     sessionId: string,
     itemId: string,
-    opts?: { signal?: AbortSignal; timeoutMs?: number },
+    opts?: DshCallOptions,
   ): Promise<boolean> {
     try {
       await this.unary(
@@ -1157,10 +1162,7 @@ export class DshClient {
    * 服务端不返回 `running` 时，回退到事件探测（{@link probeOpenTurnByEvents}），
    * 两者都判不出来就返回 false（fail open，仍由 DSH 自己拒绝）。
    */
-  async hasOpenTurn(
-    sessionId: string,
-    opts?: { signal?: AbortSignal; timeoutMs?: number },
-  ): Promise<boolean> {
+  async hasOpenTurn(sessionId: string, opts?: DshCallOptions): Promise<boolean> {
     return (await this.openTurnState(sessionId, opts)) === 'open';
   }
 
@@ -1171,10 +1173,7 @@ export class DshClient {
    * could not tell" — reporting `closed` on a failed probe would let a still
    * running turn be reported as stopped. `unknown` is the honest answer there.
    */
-  async openTurnState(
-    sessionId: string,
-    opts?: { signal?: AbortSignal; timeoutMs?: number },
-  ): Promise<DshOpenTurnState> {
+  async openTurnState(sessionId: string, opts?: DshCallOptions): Promise<DshOpenTurnState> {
     try {
       const list = (await this.unary('session/list', {}, opts)) as DshSessionListValue;
       const row = list?.items?.find((item) => String(item.sessionId) === sessionId);
@@ -1190,7 +1189,7 @@ export class DshClient {
   /** Fallback probe: the newest durable event's type tells whether a turn is open. */
   private async probeOpenTurnByEvents(
     sessionId: string,
-    opts?: { signal?: AbortSignal; timeoutMs?: number },
+    opts?: DshCallOptions,
   ): Promise<DshOpenTurnState> {
     try {
       // A missing projection snapshot is not "idle": the host simply cannot
@@ -1230,23 +1229,6 @@ export class DshClient {
       authCookie: () => this.authCookie(),
       webSocketFactory: this.webSocketImpl,
     });
-  }
-
-  /** One logical `session/follow` stream. */
-  private async *followStream(
-    sessionId: string,
-    signal: AbortSignal,
-  ): AsyncGenerator<DshFollowFrame> {
-    const payload = {
-      args: dshArgs('session/follow', {
-        address: { kind: 'session', sessionId },
-        assistantStream: true,
-        maxMessages: FOLLOW_MAX_MESSAGES,
-      }),
-    };
-    for await (const frame of this.muxStream('session/follow', payload, signal)) {
-      yield frame as DshFollowFrame;
-    }
   }
 
   /** Consume the Gateway-owned `$events` stream. */
@@ -1292,7 +1274,7 @@ export class DshClient {
           getLogger().warn(
             `[dsh] approval event stream dropped (attempt ${action.attempt}/3); reconnecting`,
           );
-          await reconnectBackoff();
+          if (!(await waitForReconnect(signal, RECONNECT_BACKOFF_MS))) return;
           continue;
         }
         getLogger().warn(`[dsh] approval event stream unavailable: ${action.message}`);
@@ -1305,7 +1287,7 @@ export class DshClient {
         getLogger().warn(
           `[dsh] approval event stream ended (attempt ${state.reconnectAttempts}/3); reconnecting`,
         );
-        await reconnectBackoff();
+        if (!(await waitForReconnect(signal, RECONNECT_BACKOFF_MS))) return;
         continue;
       }
       // A clean end before ready means the Host does not expose `$events`;
@@ -1343,8 +1325,16 @@ export class DshClient {
     while (!signal.aborted) {
       let receivedFrame = false;
       try {
-        for await (const frame of this.followStream(sessionId, signal)) {
+        const followPayload = {
+          args: dshArgs('session/follow', {
+            address: { kind: 'session', sessionId },
+            assistantStream: true,
+            maxMessages: FOLLOW_MAX_MESSAGES,
+          }),
+        };
+        for await (const raw of this.muxStream('session/follow', followPayload, signal)) {
           if (signal.aborted) return;
+          const frame = raw as DshFollowFrame;
           receivedFrame = true;
           disconnectedSince = undefined;
           state.authRefreshAttempted = false;
@@ -1394,7 +1384,7 @@ export class DshClient {
       // 本轮拿到过帧 = 连接曾恢复：退避归零后按首轮节奏重连（干净断开同理）。
       const backoff = reconnectBackoffMs(receivedFrame ? 0 : failedReconnects);
       failedReconnects = receivedFrame ? 0 : failedReconnects + 1;
-      await new Promise((resolve) => setTimeout(resolve, backoff));
+      if (!(await waitForReconnect(signal, backoff))) return;
     }
   }
 
@@ -1514,10 +1504,7 @@ export class DshClient {
   }
 
   /** One session's current background-job roster (snapshot). */
-  async jobRows(
-    sessionId: string,
-    opts: { signal?: AbortSignal; timeoutMs?: number } = {},
-  ): Promise<DshJobView[] | undefined> {
+  async jobRows(sessionId: string, opts: DshCallOptions = {}): Promise<DshJobView[] | undefined> {
     const timer = new AbortController();
     const timeout = setTimeout(() => timer.abort(), opts.timeoutMs ?? 2_000);
     const signal = opts.signal ? AbortSignal.any([opts.signal, timer.signal]) : timer.signal;
@@ -1534,11 +1521,7 @@ export class DshClient {
   }
 
   /** Kill one background job on the user's behalf (`job/kill`). */
-  async jobKill(
-    sessionId: string,
-    jobId: string,
-    opts: { signal?: AbortSignal } = {},
-  ): Promise<boolean> {
+  async jobKill(sessionId: string, jobId: string, opts: DshCallOptions = {}): Promise<boolean> {
     try {
       await this.unary('job/kill', { sessionId, jobId }, opts);
       return true;

@@ -14,6 +14,17 @@ interface TextCommandLimits {
   maxBuffer: number;
 }
 
+export interface CapturedCommandResult {
+  status: number | null;
+  stdout: string;
+  stderr: string;
+}
+
+interface CapturedCommandOptions {
+  killSignal?: NodeJS.Signals;
+  maxStderrBytes?: number;
+}
+
 /** stderr 进错误信息的截断长度：够定位原因，又不至于把日志冲爆。 */
 const STDERR_TAIL = 200;
 
@@ -44,11 +55,23 @@ export function runTextCommandSync(
 }
 
 /** 异步跑完一条命令，流式收集 stdout。 */
-export function runTextCommandAsync(
+export async function runTextCommandAsync(
   binary: string,
   args: readonly string[],
   limits: TextCommandLimits,
 ): Promise<string> {
+  const result = await runCapturedCommandAsync(binary, args, limits);
+  if (result.status !== 0) throw exitError(limits, result.status, result.stderr);
+  return result.stdout;
+}
+
+/** 异步收集 stdout/stderr；调用方自行决定非零退出码是否算失败。 */
+export function runCapturedCommandAsync(
+  binary: string,
+  args: readonly string[],
+  limits: TextCommandLimits,
+  options: CapturedCommandOptions = {},
+): Promise<CapturedCommandResult> {
   return new Promise((resolve, reject) => {
     const child = spawnProcess(binary, args, { stdio: ['ignore', 'pipe', 'pipe'] });
     let stdout = '';
@@ -60,35 +83,31 @@ export function runTextCommandAsync(
       clearTimeout(timer);
       fn();
     };
-    const timer = setTimeout(() => {
+    const fail = (message: string): void => {
       settle(() => {
-        child.kill();
-        reject(new Error(`${limits.label} timed out after ${limits.timeoutMs}ms`));
+        child.kill(options.killSignal);
+        reject(new Error(message));
       });
-    }, limits.timeoutMs);
+    };
+    const timer = setTimeout(
+      () => fail(`${limits.label} timed out after ${limits.timeoutMs}ms`),
+      limits.timeoutMs,
+    );
     child.stdout?.on('data', (chunk: string | Buffer) => {
       stdout += String(chunk);
       if (stdout.length > limits.maxBuffer) {
-        settle(() => {
-          child.kill();
-          reject(
-            new Error(`${limits.label} stdout exceeded maxBuffer (${limits.maxBuffer} bytes)`),
-          );
-        });
+        fail(`${limits.label} stdout exceeded maxBuffer (${limits.maxBuffer} bytes)`);
       }
     });
     child.stderr?.on('data', (chunk: string | Buffer) => {
       stderr += String(chunk);
+      if (options.maxStderrBytes !== undefined && stderr.length > options.maxStderrBytes) {
+        fail(`${limits.label} stderr exceeded maxBuffer (${options.maxStderrBytes} bytes)`);
+      }
     });
     child.on('error', (err: Error) => settle(() => reject(err)));
-    child.on('close', (code: number | null) => {
-      settle(() => {
-        if (code === 0) {
-          resolve(stdout);
-        } else {
-          reject(exitError(limits, code, stderr));
-        }
-      });
+    child.on('close', (status: number | null) => {
+      settle(() => resolve({ status, stdout, stderr }));
     });
   });
 }

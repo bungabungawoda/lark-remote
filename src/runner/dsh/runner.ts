@@ -1771,23 +1771,31 @@ export class DshRunner implements AgentRunner {
     if (abort && !abort.signal.aborted) abort.abort();
     if (!sessionId) return { status: 'noop' };
 
-    let releaseGate = (): void => {};
+    return this.withStopGate(sessionId, (release) =>
+      this.performStop(sessionId, promptRequestId, promptAdmitted, release),
+    );
+  }
+
+  /** Hold the next prompt until one session-scoped stop has reached the host. */
+  private async withStopGate<T>(
+    sessionId: string,
+    run: (release: () => void) => Promise<T>,
+  ): Promise<T> {
+    let resolveGate = (): void => {};
     const gate = new Promise<void>((resolve) => {
-      releaseGate = resolve;
+      resolveGate = resolve;
     });
     this.pendingStopGate = gate;
     this.pendingStopSessionId = sessionId;
-    let settled = false;
+    let released = false;
     const release = (): void => {
-      if (settled) return;
-      settled = true;
-      releaseGate();
+      if (released) return;
+      released = true;
+      resolveGate();
     };
-
     try {
-      return await this.performStop(sessionId, promptRequestId, promptAdmitted, release);
+      return await run(release);
     } finally {
-      // Safety net for early returns/throws; performStop normally releases first.
       release();
       if (this.pendingStopGate === gate) {
         this.pendingStopGate = null;
@@ -1834,14 +1842,13 @@ export class DshRunner implements AgentRunner {
       }
 
       // Nothing (or nothing claimable) in the inbox: the turn/compact is live.
-      if (!(await this.cancelWithRetry(sessionId, deadline))) {
+      const cancelled = await this.settleCancel(sessionId, deadline, false);
+      if (!cancelled.accepted) {
         releaseGate();
         getLogger().warn(`[dsh] stop unconfirmed session=${sessionId}: cancel not accepted`);
         return { status: 'unconfirmed', sessionId, detail: 'session/cancel was not accepted' };
       }
-
-      const state = await this.waitForClosed(sessionId, deadline);
-      if (state === 'closed') {
+      if (cancelled.state === 'closed') {
         releaseGate();
         // cancel 是 keepInbox：prompt 可能仍在 inbox 里，等下一个无人订阅的
         // turn 认领（探测超时/迟到 admit 退到 cancel 分支时，
@@ -1859,29 +1866,11 @@ export class DshRunner implements AgentRunner {
         getLogger().info(`[dsh] cancelled session ${sessionId}`);
         return { status: 'cancelled', sessionId };
       }
-      if (state === 'unknown') {
+      if (cancelled.state === 'unknown') {
         releaseGate();
         return { status: 'unconfirmed', sessionId, detail: 'turn state unavailable after cancel' };
       }
-
-      // The host still reports an open turn (slow unwind or lost cancel): one
-      // more attempt, then report honestly instead of pretending it stopped.
-      // Keep the gate closed through the retry: it is session-scoped, so the
-      // successor must not submit its prompt until this attempt has landed.
-      await this.cancelWithRetry(sessionId, deadline);
-      const retryState = await this.waitForClosed(sessionId, deadline);
       releaseGate();
-      if (retryState === 'closed') {
-        if (promptRequestId) {
-          await this.withdrawPendingPromptAfterCancel(
-            sessionId,
-            promptRequestId,
-            promptAdmitted,
-            deadline,
-          );
-        }
-        return { status: 'cancelled', sessionId };
-      }
       getLogger().warn(`[dsh] stop unconfirmed session=${sessionId}: turn still open`);
       return { status: 'unconfirmed', sessionId, detail: 'turn still open after cancel' };
     } catch (err) {
@@ -1889,6 +1878,24 @@ export class DshRunner implements AgentRunner {
       getLogger().warn(`[dsh] stop failed session=${sessionId}: ${(err as Error).message}`);
       return { status: 'unconfirmed', sessionId, detail: (err as Error).message };
     }
+  }
+
+  /** Cancel a session and verify it closed, optionally retrying an unknown probe once. */
+  private async settleCancel(
+    sessionId: string,
+    deadline: number,
+    retryUnknown: boolean,
+  ): Promise<{ accepted: boolean; state: DshOpenTurnState }> {
+    if (!(await this.cancelWithRetry(sessionId, deadline))) {
+      return { accepted: false, state: 'unknown' };
+    }
+    let state = await this.waitForClosed(sessionId, deadline);
+    if (state === 'closed' || (state === 'unknown' && !retryUnknown)) {
+      return { accepted: true, state };
+    }
+    await this.cancelWithRetry(sessionId, deadline);
+    state = await this.waitForClosed(sessionId, deadline);
+    return { accepted: true, state };
   }
 
   /**
@@ -1901,20 +1908,7 @@ export class DshRunner implements AgentRunner {
       return await this.withHostStopGoal(sessionId, await this.stop({ immediate: true }));
     }
 
-    let releaseGate = (): void => {};
-    const gate = new Promise<void>((resolve) => {
-      releaseGate = resolve;
-    });
-    this.pendingStopGate = gate;
-    this.pendingStopSessionId = sessionId;
-    let settled = false;
-    const release = (): void => {
-      if (settled) return;
-      settled = true;
-      releaseGate();
-    };
-
-    try {
+    return this.withStopGate(sessionId, async (release): Promise<HostStopOutcome> => {
       const deadline = Date.now() + STOP_BUDGET_MS;
       const open = await this.client.openTurnState(sessionId, {
         timeoutMs: this.stopProbeTimeout(deadline),
@@ -1923,43 +1917,32 @@ export class DshRunner implements AgentRunner {
         release();
         return { status: 'noop', sessionId };
       }
-      if (!(await this.cancelWithRetry(sessionId, deadline))) {
+      const cancelled = await this.settleCancel(sessionId, deadline, true);
+      if (!cancelled.accepted) {
         release();
         getLogger().warn(`[dsh] host stop unconfirmed session=${sessionId}: cancel not accepted`);
         return { status: 'unconfirmed', sessionId, detail: 'session/cancel was not accepted' };
       }
-      const state = await this.waitForClosed(sessionId, deadline);
-      if (state !== 'closed') {
-        // Slow unwind or a lost cancel: one more session-scoped attempt while
-        // the successor prompt is still gated, then report honestly.
-        await this.cancelWithRetry(sessionId, deadline);
-      }
-      const finalState = state === 'closed' ? state : await this.waitForClosed(sessionId, deadline);
       release();
-      if (finalState === 'closed') {
+      if (cancelled.state === 'closed') {
         getLogger().info(`[dsh] host turn cancelled session=${sessionId}`);
         return await this.withHostStopGoal(sessionId, { status: 'cancelled', sessionId });
       }
-      getLogger().warn(`[dsh] host stop unconfirmed session=${sessionId}: state=${finalState}`);
+      getLogger().warn(
+        `[dsh] host stop unconfirmed session=${sessionId}: state=${cancelled.state}`,
+      );
       return {
         status: 'unconfirmed',
         sessionId,
         detail:
-          finalState === 'unknown'
+          cancelled.state === 'unknown'
             ? 'turn state unavailable after cancel'
             : 'turn still open after cancel',
       };
-    } catch (err) {
-      release();
+    }).catch((err: unknown) => {
       getLogger().warn(`[dsh] host stop failed session=${sessionId}: ${(err as Error).message}`);
-      return { status: 'unconfirmed', sessionId, detail: (err as Error).message };
-    } finally {
-      release();
-      if (this.pendingStopGate === gate) {
-        this.pendingStopGate = null;
-        this.pendingStopSessionId = null;
-      }
-    }
+      return { status: 'unconfirmed' as const, sessionId, detail: (err as Error).message };
+    });
   }
 
   /** Attach the post-cancel goal observation to a successful host stop. */

@@ -7,7 +7,15 @@ import type {
 } from '../../session-contract.js';
 import { isAgentKind } from '../../agent-kinds.js';
 import type { SessionDisplayUsage } from '../../card/usage-format.js';
-import { agentDisplayName, cardButton } from '../../card/card-shared.js';
+import { agentDisplayName } from '../../card/card-shared.js';
+import {
+  autoColumns,
+  cardButton,
+  cardDocument,
+  columnSet,
+  divider,
+  markdownDiv,
+} from '../../card/card-kit.js';
 import { buildSessionHistoryCard, paginationBar } from '../../card/card-helpers.js';
 import { pageInfo } from '../paging.js';
 import { clampInt } from '../../common/clamp.js';
@@ -360,31 +368,20 @@ function resumeRowElements(session: AgentSession, opts: RowOptions): object[] {
   const sections = resumeInfoSections(session, meta, titleText, titleLabel);
   const infoStr = sections.length > 0 ? '\n' + sections.join('\n──\n') : '';
   return [
-    { tag: 'hr' },
-    {
-      tag: 'div',
-      text: {
-        tag: 'lark_md',
-        content: `**${session.sessionId}**${infoStr}\n⏱ ${formatRelativeTime(session.mtime, opts.now)}${isCurrent ? '  •' : ''}`,
-      },
-    },
-    {
-      tag: 'column_set',
-      columns: [
-        {
-          tag: 'column',
-          width: 'auto',
-          elements: [
-            cardButton(isCurrent ? '✓ 当前会话' : '恢复此会话', {
-              cmd: 'resume.use',
-              sessionId: session.sessionId,
-              agent: opts.agentKind,
-              cwd: opts.cwd,
-            }),
-          ],
-        },
-      ],
-    },
+    divider(),
+    markdownDiv(
+      `**${session.sessionId}**${infoStr}\n⏱ ${formatRelativeTime(session.mtime, opts.now)}${isCurrent ? '  •' : ''}`,
+    ),
+    columnSet(
+      autoColumns([
+        cardButton(isCurrent ? '✓ 当前会话' : '恢复此会话', {
+          cmd: 'resume.use',
+          sessionId: session.sessionId,
+          agent: opts.agentKind,
+          cwd: opts.cwd,
+        }),
+      ]),
+    ),
   ];
 }
 
@@ -396,16 +393,14 @@ function resumeListElements(
   pageOffset: number,
   opts: RowOptions,
 ): object[] {
-  const elements: object[] = [
-    { tag: 'div', text: { tag: 'lark_md', content: `📂 当前工作目录：\`${cwd}\`` } },
-  ];
+  const elements: object[] = [markdownDiv(`📂 当前工作目录：\`${cwd}\``)];
   for (const session of allSessions) {
     elements.push(...resumeRowElements(session, opts));
   }
   if (total > pageSize) {
     const { totalPages, currentPage } = pageInfo(total, pageOffset, pageSize);
     elements.push(
-      { tag: 'hr' },
+      divider(),
       ...paginationBar({
         cmd: 'resume.page',
         offset: pageOffset,
@@ -462,17 +457,10 @@ function resumeList(
   });
 
   return {
-    card: {
-      schema: '2.0',
-      config: { wide_screen_mode: true },
-      header: {
-        title: {
-          tag: 'plain_text',
-          content: `🔁 恢复历史会话 · ${agentDisplayName(agentKind)}`,
-        },
-      },
-      body: { elements },
-    },
+    card: cardDocument({
+      title: `🔁 恢复历史会话 · ${agentDisplayName(agentKind)}`,
+      elements,
+    }),
   };
 }
 

@@ -20,6 +20,7 @@ import {
   agentDisplayName,
 } from './card-shared.js';
 import { collapsibleMarkdownPanel, markdownDiv, type PanelBorder } from './collapsible.js';
+import { columnSet } from './card-kit.js';
 import { toolBodyMd, toolHeaderText } from './tool-render.js';
 import { truncateMarkdownTables } from './text-truncate.js';
 import { truncateUtf8, truncateUtf8WithOmissionMarker } from '../common/truncate.js';
@@ -255,15 +256,19 @@ type GroupContentPrepared = Map<BlockGroup, string>;
  * 单次截断：把每个超限块（thinking/plan/text）的最终渲染内容算出来，
  * 供 buildChronologicalContent / final-answer 路径复用。
  */
-function prepareGroupContent(groups: BlockGroup[]): GroupContentPrepared {
+function prepareGroupContent(
+  groups: BlockGroup[],
+  reasoningBytes = REASONING_BYTES,
+  textBytes = TEXT_BYTES,
+): GroupContentPrepared {
   const prepared = new Map<BlockGroup, string>();
   for (const group of groups) {
     if (group.kind === 'thinking') {
-      prepared.set(group, truncateUtf8WithOmissionMarker(group.content, REASONING_BYTES));
+      prepared.set(group, truncateUtf8WithOmissionMarker(group.content, reasoningBytes));
     } else if (group.kind === 'plan') {
-      prepared.set(group, truncateUtf8WithOmissionMarker(group.content, REASONING_BYTES * 2));
+      prepared.set(group, truncateUtf8WithOmissionMarker(group.content, reasoningBytes * 2));
     } else if (group.kind === 'text') {
-      prepared.set(group, truncateUtf8(group.content, TEXT_BYTES, true, '…（已截断）\n'));
+      prepared.set(group, truncateUtf8(group.content, textBytes, true, '…（已截断）\n'));
     }
   }
   return prepared;
@@ -391,13 +396,9 @@ function selectVisibleGroups(groups: BlockGroup[]): {
  * differing only in how aggressively content is cut).
  */
 interface BudgetTierConfig {
-  /** Max thinking blocks to keep. */
   thinkingKeep: number;
-  /** Thinking block truncation byte budget. */
   thinkingBytes: number;
-  /** Max tool blocks to keep. */
   toolKeep: number;
-  /** Text block truncation byte budget. */
   textBytes: number;
 }
 
@@ -437,14 +438,7 @@ function actionRow(state: RunState, options: RunCardRenderOptions): object[] {
   if (actionButtons.length === 0) return [];
   return [
     { tag: 'div', text: { content: '‎', tag: 'lark_md' } }, // spacer
-    {
-      tag: 'column_set',
-      columns: actionButtons.map((btn) => ({
-        tag: 'column',
-        width: 'auto',
-        elements: [btn],
-      })),
-    },
+    columnSet(actionButtons.map((btn) => ({ width: 'auto', elements: [btn] }))),
   ];
 }
 
@@ -573,39 +567,10 @@ function buildFallbackElements(
     ...omittedStepsHint(totalOmitted),
   ];
 
-  // notices 作为普通消息按时间插入内容流（与正常路径同语义）；降级只裁剪
-  // 内容块，不裁剪运行期通知。
-  const contentItems = mergeNoticesIntoContent(groupsToRender, state.notices);
-  // Render thinking/text/tool/notice in chronological order
-  for (const item of contentItems) {
-    if (item.kind === 'notice') {
-      elements.push(renderNoticeRow(item.notice));
-      continue;
-    }
-    const group = item;
-    if (group.kind === 'thinking') {
-      const ts = formatTimestamp(group.timestamp);
-      const title = '💭 **思考完成**';
-      const content = truncateUtf8WithOmissionMarker(group.content, tier.thinkingBytes);
-      const header = ts ? `${title} (${ts})` : title;
-      elements.push(
-        collapsibleMarkdownPanel({
-          title: header,
-          expanded: false,
-          border: 'grey',
-          content,
-          textSize: 'notation',
-        }),
-      );
-    } else if (group.kind === 'text') {
-      const content = truncateUtf8(group.content, tier.textBytes, true, '…（已截断）\n');
-      const ts = formatTimestamp(group.timestamp);
-      elements.push(...renderTextBlock(content, ts));
-    } else if (group.kind === 'tool') {
-      // Show tool individually (each tool is independent now)
-      elements.push(renderTool(group.tool, outputMax));
-    }
-  }
+  const prepared = prepareGroupContent(groupsToRender, tier.thinkingBytes, tier.textBytes);
+  elements.push(
+    ...renderContentGroups(state, prepared, groupsToRender, { outputMax, fallback: true }),
+  );
 
   elements.push(...buildSummaryContent(state, { includeNotices: false }));
   elements.push(...actionRow(state, options));
@@ -782,58 +747,31 @@ export function renderRunCardDetailed(
 function renderTimelineRunCard(state: RunState, options: RunCardRenderOptions): object {
   const groups = groupBlocks(state.blocks);
   const prepared = prepareGroupContent(groups);
-  const elements: object[] = [
-    statusRow(state),
-    ...gitRow(state),
+  const fixedStart = [statusRow(state), ...gitRow(state)];
+  const summary = buildSummaryContent(state, { includeNotices: false });
+  const controls = [...actionRow(state, options), ...approvalArea(state)];
+
+  const normal = tryAssembleRunCard(state, options, [
+    ...fixedStart,
     ...buildChronologicalContent(state, prepared, groups, state.omittedBlocks ?? 0),
-    ...buildSummaryContent(state, { includeNotices: false }),
-    ...actionRow(state, options),
-    ...approvalArea(state),
-  ];
-  const card = assembleRunCard(state, options, elements);
-  if (withinRunCardBudget(card)) return card;
+    ...summary,
+    ...controls,
+  ]);
+  if (normal) return normal;
 
-  const degradedCard = assembleRunCard(state, options, buildDegradedElements(state, options));
-  if (withinRunCardBudget(degradedCard)) {
-    return degradedCard;
-  }
-
-  // Extreme fallback: even degraded exceeds budget
-  const extremeCard = assembleRunCard(state, options, buildExtremeFallbackElements(state, options));
-
-  // Final safety net: extreme fallback 是最后一层，但高转义内容（反斜杠 4× 膨胀）
-  // 可能让 extreme 产物本身 >28KB。补上 stringify 兜底（与 normal/degraded 对称）：
-  // 超预算则降级到结构性保证 ≤28KB 的 skeleton 卡，避免飞书 11310 整卡不可用。
-  if (withinRunCardBudget(extremeCard)) {
-    return extremeCard;
-  }
-
-  const skeletonCard = assembleRunCard(state, options, buildSkeletonElements(state, options));
-  // skeleton 卡是静态结构，理论上必 ≤28KB；但审批区/summary 携带 agent 产出
-  // 文本，仍可能把任一维度顶爆（此前只查字节——题数×选项的元素数超限会漏网）。
-  // 保留兜底断言以防未来结构膨胀；超限则降级到 truncatedSkeleton。
-  if (withinRunCardBudget(skeletonCard)) {
-    return skeletonCard;
-  }
-
-  // 理论上不可达：skeleton 已是静态最小结构。若仍超限（超长 reason、题数×
-  // 选项爆元素数等审批区输入），硬截断只丢 summary 与完整审批区——审批入口
-  // （紧凑形态：标题 + 摘要 + 决策/跳过按钮）与 stop/新会话按钮是红线，任何
-  // 一级兜底都不能把它们截掉（丢了用户就再也停不下这个 run / 答不了审批）。
-  const truncatedSkeleton = {
-    ...skeletonCard,
-    body: {
-      elements: [
-        statusRow(state),
-        ...gitRow(state),
-        markdownDiv('_⚠️ 输出过大_'),
-        ...approvalAreaCompact(state),
-        ...actionRow(state, options),
-      ],
-    },
-  };
-  if (withinRunCardBudget(truncatedSkeleton)) {
-    return truncatedSkeleton;
+  for (const elements of [
+    buildDegradedElements(state, options),
+    buildExtremeFallbackElements(state, options),
+    buildSkeletonElements(state, options),
+    [
+      ...fixedStart,
+      markdownDiv('_⚠️ 输出过大_'),
+      ...approvalAreaCompact(state),
+      ...actionRow(state, options),
+    ],
+  ]) {
+    const card = tryAssembleRunCard(state, options, elements);
+    if (card) return card;
   }
 
   const firstApproval = state.approvals?.find((approval) => !approval.expired);
@@ -919,21 +857,25 @@ function buildFinalAnswerPriorityCard(
   // 部分。先按完整 summary 组装（后台任务也在），超预算就只留用量统计——
   // 统计本身只有几行，不能因为任务清单长而整块丢掉。最后一档退回最小卡，
   // 保证任何输入都不会产出飞书拒收的超限卡。
-  const buildOverflow = (summaryElements: object[]): object =>
-    assembleRunCard(state, options, [
+  const buildOverflow = (summaryElements: object[]): object | undefined =>
+    tryAssembleRunCard(state, options, [
       ...fixedStart,
       ...omittedBlocksHint(state),
       markdownDiv(FINAL_ANSWER_OVERFLOW_MARKER),
       ...summaryElements,
       ...controls,
     ]);
-  const overflowWithSummary = buildOverflow(summary);
   // summary 首元素就是该终态的结论（done 是统计，error/interrupted 是原因），
   // 丢掉后台任务清单后通常足够小；仍超限才退回最小卡。
-  const conclusionOnly = withinRunCardBudget(overflowWithSummary)
-    ? overflowWithSummary
-    : buildOverflow(summary.slice(0, 1));
-  const overflowCard = withinRunCardBudget(conclusionOnly) ? conclusionOnly : buildOverflow([]);
+  const overflowCard =
+    buildOverflow(summary) ??
+    buildOverflow(summary.slice(0, 1)) ??
+    assembleRunCard(state, options, [
+      ...fixedStart,
+      ...omittedBlocksHint(state),
+      markdownDiv(FINAL_ANSWER_OVERFLOW_MARKER),
+      ...controls,
+    ]);
   return {
     card: overflowCard,
     finalAnswerStatus: 'overflow',
@@ -949,9 +891,10 @@ function renderContentGroups(
   state: RunState,
   prepared: GroupContentPrepared,
   visible: BlockGroup[],
+  opts: { outputMax?: number; fallback?: boolean } = {},
 ): object[] {
   const elements: object[] = [];
-  const outputMax = toolOutputBudget(state);
+  const outputMax = opts.outputMax ?? toolOutputBudget(state);
   const contentItems = mergeNoticesIntoContent(visible, state.notices);
   for (const item of contentItems) {
     if (item.kind === 'notice') {
@@ -967,6 +910,21 @@ function renderContentGroups(
       const content = prepared.get(group) ?? '';
       const ts = formatTimestamp(group.timestamp);
       elements.push(...renderTextBlock(content, ts));
+      continue;
+    }
+    if (opts.fallback) {
+      if (group.kind !== 'thinking') continue;
+      const ts = formatTimestamp(group.timestamp);
+      const title = '💭 **思考完成**';
+      elements.push(
+        collapsibleMarkdownPanel({
+          title: ts ? `${title} (${ts})` : title,
+          expanded: false,
+          border: 'grey',
+          content: prepared.get(group) ?? '',
+          textSize: 'notation',
+        }),
+      );
       continue;
     }
     const spec = describePanelGroup(group, prepared);
@@ -987,6 +945,16 @@ function renderContentGroups(
 /** 同时满足飞书字节、元素、组件三轴预算。 */
 function withinRunCardBudget(card: object): boolean {
   return fitsCardBudget(card);
+}
+
+/** Assemble a card and return it only when all Feishu limits fit. */
+function tryAssembleRunCard(
+  state: RunState,
+  options: RunCardRenderOptions,
+  elements: object[],
+): object | undefined {
+  const card = assembleRunCard(state, options, elements);
+  return withinRunCardBudget(card) ? card : undefined;
 }
 
 /** Build content in chronological order using groupBlocks to interleave thinking/text/tools. */

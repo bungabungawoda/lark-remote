@@ -105,18 +105,25 @@ interface ApprovalActionSpec {
 }
 
 const QUESTION_INDEX_PRESENT = (v: CardActionPayload) => v.questionIndex !== undefined;
+const hasApprovalBase = (v: CardActionPayload): boolean =>
+  !!v.runId && v.requestId !== undefined && !!v.nonce;
+const hasQuestionBase = (v: CardActionPayload): boolean =>
+  hasApprovalBase(v) && QUESTION_INDEX_PRESENT(v);
+const approvalBase = (v: CardActionPayload) => ({
+  runId: v.runId!,
+  requestId: v.requestId!,
+  nonce: v.nonce!,
+});
+const questionBase = (v: CardActionPayload) => ({
+  ...approvalBase(v),
+  questionIndex: v.questionIndex!,
+});
 
 const APPROVAL_ACTION_SPECS: Record<string, ApprovalActionSpec> = {
   'approval.respond': {
-    missing: (v) => !v.runId || v.requestId === undefined || !v.decision || !v.nonce,
+    missing: (v) => !hasApprovalBase(v) || !v.decision,
     missingToast: '缺少审批响应参数',
-    run: (bridge, v) =>
-      bridge.handleApprovalRespond({
-        runId: v.runId!,
-        requestId: v.requestId!,
-        decision: v.decision!,
-        nonce: v.nonce!,
-      }),
+    run: (bridge, v) => bridge.handleApprovalRespond({ ...approvalBase(v), decision: v.decision! }),
     successToast: '审批已提交',
     failureToast: (msg) => {
       // 审批已过期：给用户明确反馈，不静默不误导（否则点了允许无任何反馈）。
@@ -127,12 +134,11 @@ const APPROVAL_ACTION_SPECS: Record<string, ApprovalActionSpec> = {
     },
   },
   'approval.toggle': {
-    missing: (v) => !v.runId || v.requestId === undefined || !v.permId,
+    missing: (v) => !hasApprovalBase(v) || !v.permId,
     missingToast: '缺少权限切换参数',
     run: (bridge, v) =>
       bridge.handleApprovalToggle({
-        runId: v.runId!,
-        requestId: v.requestId!,
+        ...approvalBase(v),
         permId: v.permId!,
         selected: v.selected ?? true,
       }),
@@ -141,76 +147,48 @@ const APPROVAL_ACTION_SPECS: Record<string, ApprovalActionSpec> = {
     failureToast: (msg) => ({ toast: { type: 'error', content: `权限切换失败：${msg}` } }),
   },
   'approval.answer': {
-    missing: (v) =>
-      !v.runId || v.requestId === undefined || !QUESTION_INDEX_PRESENT(v) || !v.option || !v.nonce,
+    missing: (v) => !hasQuestionBase(v) || !v.option,
     missingToast: '缺少问题答案参数',
     run: (bridge, v) =>
       bridge.handleApprovalAnswer({
-        runId: v.runId!,
-        requestId: v.requestId!,
-        questionIndex: v.questionIndex!,
+        ...questionBase(v),
         option: v.option!,
-        nonce: v.nonce!,
       }),
     successToast: '已选择',
   },
   'approval.answerSubmit': {
-    missing: (v) => !v.runId || v.requestId === undefined || !QUESTION_INDEX_PRESENT(v) || !v.nonce,
+    missing: (v) => !hasQuestionBase(v),
     missingToast: '缺少提交参数',
-    run: (bridge, v) =>
-      bridge.handleApprovalAnswerSubmit({
-        runId: v.runId!,
-        requestId: v.requestId!,
-        questionIndex: v.questionIndex!,
-        nonce: v.nonce!,
-      }),
+    run: (bridge, v) => bridge.handleApprovalAnswerSubmit(questionBase(v)),
     successToast: '答案已提交',
   },
   'approval.answerCustom': {
-    missing: (v) =>
-      !v.runId ||
-      v.requestId === undefined ||
-      !QUESTION_INDEX_PRESENT(v) ||
-      !v.nonce ||
-      !v.inputValue,
+    missing: (v) => !hasQuestionBase(v) || !v.inputValue,
     missingToast: '缺少答案文本参数',
     run: (bridge, v) =>
       bridge.handleApprovalAnswerCustom({
-        runId: v.runId!,
-        requestId: v.requestId!,
-        questionIndex: v.questionIndex!,
+        ...questionBase(v),
         text: v.inputValue!,
-        nonce: v.nonce!,
       }),
     successToast: '答案已提交',
   },
   'approval.answerNote': {
-    missing: (v) =>
-      !v.runId ||
-      v.requestId === undefined ||
-      !QUESTION_INDEX_PRESENT(v) ||
-      !v.nonce ||
-      !v.inputValue,
+    missing: (v) => !hasQuestionBase(v) || !v.inputValue,
     missingToast: '缺少补充说明参数',
     run: (bridge, v) =>
       bridge.handleApprovalAnswerNote({
-        runId: v.runId!,
-        requestId: v.requestId!,
-        questionIndex: v.questionIndex!,
+        ...questionBase(v),
         text: v.inputValue!,
-        nonce: v.nonce!,
       }),
     successToast: '补充说明已保存',
   },
   'approval.planFeedback': {
-    missing: (v) => !v.runId || v.requestId === undefined || !v.nonce || !v.inputValue,
+    missing: (v) => !hasApprovalBase(v) || !v.inputValue,
     missingToast: '缺少修改意见参数',
     run: (bridge, v) =>
       bridge.handleApprovalPlanFeedback({
-        runId: v.runId!,
-        requestId: v.requestId!,
+        ...approvalBase(v),
         text: v.inputValue!,
-        nonce: v.nonce!,
       }),
     successToast: '修改意见已保存',
     failureToast: (msg) => ({ toast: { type: 'error', content: `修改意见保存失败：${msg}` } }),
@@ -219,14 +197,15 @@ const APPROVAL_ACTION_SPECS: Record<string, ApprovalActionSpec> = {
 
 // ===========================================================================
 // 命令名单单一事实源
-// 直返语义（cardAction 同步返回 toast 给飞书回调，message-handlers.ts 控制层据此不经
-// 队列直接处理）与即时语义（绕串行队列 enqueueImmediate，§9.6）正交，两个
-// 独立清单只共享审批命令名来源（APPROVAL_ACTION_SPECS keys）——历史上同一
-// 份知识四份拷贝曾两次漂移（order.textInput 漏 immediate、answer 家族漏直返）。
+// 直返动作同步回 toast / card 给飞书回调，也必须是绕串行队列的即时动作；
+// 即时清单从直返清单展开，避免两份名单漂移。审批命令统一来自
+// APPROVAL_ACTION_SPECS keys。
 // ===========================================================================
 
 /** 审批命令名清单（APPROVAL_ACTION_SPECS keys，handleCardAction 分发共用）。 */
 export const APPROVAL_ACTION_CMDS: readonly string[] = Object.keys(APPROVAL_ACTION_SPECS);
+
+const CONFIG_ACTION_CMDS = ['config.set', 'config.input', 'config.refresh', 'config.save'] as const;
 
 /**
  * 直返命令：点击后同步返回 toast / card 给飞书回调，不经队列。
@@ -237,57 +216,7 @@ export const DIRECT_RETURN_CMDS: ReadonlySet<string> = new Set([
   'order.aliasInput',
   'order.aliasRemove',
   'order.textInput',
-  'config.set',
-  'config.input',
-  'config.refresh',
-  'config.save',
-  ...APPROVAL_ACTION_CMDS,
-]);
-
-/** 即时命令清单（绕串行队列 enqueueImmediate）。 */
-const IMMEDIATE_ACTION_CMDS: ReadonlySet<string> = new Set([
-  'new-session',
-  'stop',
-  'ls.file',
-  'ls.refresh',
-  'ls.browse',
-  'ls.switch',
-  'ls.page', // control operation: paginate only, never spawns claude
-  'ls.filter', // control operation: refilter the /ls list only
-  'resume.page', // control operation: paginate only, never spawns claude
-  'active.page', // control operation: paginate active card
-  'ws.page', // control operation: paginate /ws list only
-  'ws.filter', // control operation: refilter the /ws list only
-  'ws.remove',
-  'ws.sort', // control operation: toggle sort mode only
-  'resume.use',
-  'ws.use',
-  'queue.immediate',
-  'queue.cancel',
-  'queue.diagnose',
-  'queue.edit',
-  'queue.input',
-  // 终态卡「停止后台任务」：纯远程 job/kill 请求，不产生 agent 工作（§9.19
-  // 控制操作免排队）。排进串行队列会等当前 run 结束才杀任务——stop 类按钮
-  // 排队正是 §9.6 要防的形态，且排队期间还占 lane 多出一张排队卡。
-  'job.kill',
-  // 恢复卡「终止」取消宿主轮次，与 stop 同类：排队会等当前 run 结束才执行，
-  // 队列满时还会被拒收（终止请求丢失）。
-  'stop.session',
-  'order.delete',
-  'order.page',
-  'order.aliasEdit',
-  'order.aliasInput',
-  'order.aliasRemove',
-  'order.textEdit',
-  'order.textInput',
-  'config.set',
-  'config.input',
-  'config.refresh',
-  'config.save',
-  // 审批响应/权限切换必须即时触达在途 run（同 stop 类控制动作）。若走串行
-  // 队列会排在等待审批的 run 之后形成死锁：run 不结束审批不执行，run 结束
-  // coordinator 已删响应空转（approval.respond 落进排队卡、审批永不生效）。
+  ...CONFIG_ACTION_CMDS,
   ...APPROVAL_ACTION_CMDS,
 ]);
 
@@ -330,6 +259,10 @@ type CardActionHandler = (
 ) => Promise<CardActionResponse | void> | CardActionResponse | void;
 
 const CARD_ACTION_SPECS = new Map<string, CardActionHandler>([
+  ...APPROVAL_ACTION_CMDS.map(
+    (cmd) =>
+      [cmd, (host, value) => host.handleApprovalAction(value)] as [string, CardActionHandler],
+  ),
   ['ls.file', (host, value, ctx) => lsActions.cardLsFile(host, value.path, ctx)],
   ['ls.refresh', (host, value, ctx) => lsActions.handleLsRefresh(host, value, ctx)],
   ['ls.browse', (host, value, ctx) => lsActions.handleLsBrowse(host, value, ctx)],
@@ -362,14 +295,22 @@ const CARD_ACTION_SPECS = new Map<string, CardActionHandler>([
   ],
   ['order.textEdit', (host, value, ctx) => orderActions.handleOrderTextEdit(host, value, ctx)],
   ['order.textInput', (host, value, ctx) => orderActions.handleOrderTextInput(host, value, ctx)],
-  ['config.set', (host, value, ctx) => configActions.enqueueConfigAction(host, value, ctx)],
-  ['config.input', (host, value, ctx) => configActions.enqueueConfigAction(host, value, ctx)],
-  ['config.refresh', (host, value, ctx) => configActions.enqueueConfigAction(host, value, ctx)],
-  ['config.save', (host, value, ctx) => configActions.enqueueConfigAction(host, value, ctx)],
+  ...CONFIG_ACTION_CMDS.map(
+    (cmd) => [cmd, configActions.enqueueConfigAction] as [string, CardActionHandler],
+  ),
   ['compact', (host, value, ctx) => host.bridge.handleCompactAction(value, ctx)],
   ['resume.compact', (host, value, ctx) => host.bridge.handleResumeCompact(value, ctx)],
   ['stop.session', (host, value, ctx) => sessionActions.handleStopSession(host, value, ctx)],
 ]);
+
+/**
+ * 即时命令清单（绕串行队列 enqueueImmediate）。
+ *
+ * 卡片动作默认都是控制操作；只有会产生 Compact 工作的动作必须排队。
+ */
+const IMMEDIATE_ACTION_CMDS: ReadonlySet<string> = new Set(
+  [...CARD_ACTION_SPECS.keys()].filter((cmd) => !COMPACT_ACTION_CMDS.has(cmd)),
+);
 
 type CommandHandler = (
   host: CommandRouter,
@@ -652,11 +593,6 @@ export class CommandRouter {
     value: CardActionPayload,
     ctx: CommandContext,
   ): Promise<CardActionResponse | void> {
-    // 审批家族以 APPROVAL_ACTION_SPECS keys 为单一来源分发
-    // （原 7 个 case 与 spec keys 是同一份知识的两份拷贝，已两次漂移）。
-    if (APPROVAL_ACTION_CMDS.includes(value.cmd)) {
-      return this.handleApprovalAction(value, ctx);
-    }
     const handler = CARD_ACTION_SPECS.get(value.cmd);
     if (handler) {
       return handler(this, value, ctx);
@@ -722,10 +658,7 @@ export class CommandRouter {
     return { toast: { type: 'error', content: `答案提交失败：${msg}` } };
   }
 
-  async handleApprovalAction(
-    value: CardActionPayload,
-    _ctx: CommandContext,
-  ): Promise<CardActionResponse> {
+  async handleApprovalAction(value: CardActionPayload): Promise<CardActionResponse> {
     const spec = APPROVAL_ACTION_SPECS[value.cmd];
     if (!spec) {
       return { toast: { type: 'error', content: '未知的审批操作' } };

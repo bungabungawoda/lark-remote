@@ -10,6 +10,7 @@ import {
   newSessionButton,
   resumeCompactButton,
 } from '../../card/card-shared.js';
+import { cardDocument, columnSet, divider, markdownDiv } from '../../card/card-kit.js';
 import { buildSessionHistoryCard, paginationBar } from '../../card/card-helpers.js';
 import { activeRunUsage } from '../active-run-usage.js';
 import { isRunTerminal } from '../../card/run-state.js';
@@ -97,11 +98,9 @@ export function cmdHelp(_host: CommandRouter): CommandResult {
   // 按钮文字被截断成 "..."。改 2:3 后按钮列占 40% ≈ 132px，足够显示
   // 最长的 /config /c，文本列仍占 60% 足以放下描述。
   for (const c of buttonCommands) {
-    bodyElements.push({
-      tag: 'column_set',
-      columns: [
+    bodyElements.push(
+      columnSet([
         {
-          tag: 'column',
           width: 'weighted',
           weight: 2,
           elements: [
@@ -109,85 +108,58 @@ export function cmdHelp(_host: CommandRouter): CommandResult {
           ],
         },
         {
-          tag: 'column',
           width: 'weighted',
           weight: 3,
-          vertical_align: 'center',
-          elements: [
-            {
-              tag: 'div',
-              text: { tag: 'lark_md', content: c.desc },
-            },
-          ],
+          verticalAlign: 'center',
+          elements: [markdownDiv(c.desc)],
         },
-      ],
-    });
+      ]),
+    );
   }
 
   // 分隔：按钮组与文本组之间
-  bodyElements.push({ tag: 'hr' });
+  bodyElements.push(divider());
 
   // 文本组 — lark_md 文本行
   for (const c of textCommands) {
-    bodyElements.push({
-      tag: 'div',
-      text: { tag: 'lark_md', content: `\`${c.label}\` — ${c.desc}` },
-    });
+    bodyElements.push(markdownDiv(`\`${c.label}\` — ${c.desc}`));
   }
 
   // 快捷命令
-  bodyElements.push({ tag: 'hr' });
-  bodyElements.push({
-    tag: 'div',
-    text: {
-      tag: 'lark_md',
-      content: '**快捷命令**\n`!<bash-command>` — 执行 bash 命令并流式输出到卡片',
-    },
-  });
+  bodyElements.push(divider());
+  bodyElements.push(
+    markdownDiv('**快捷命令**\n`!<bash-command>` — 执行 bash 命令并流式输出到卡片'),
+  );
 
   // 快捷别名（$name）
-  bodyElements.push({ tag: 'hr' });
-  bodyElements.push({
-    tag: 'div',
-    text: {
-      tag: 'lark_md',
-      content:
-        '**快捷别名**\n`$<name>` — 触发已保存指令的别名（在 /order 卡片给指令起别名后生效），' +
+  bodyElements.push(divider());
+  bodyElements.push(
+    markdownDiv(
+      '**快捷别名**\n`$<name>` — 触发已保存指令的别名（在 /order 卡片给指令起别名后生效），' +
         '如 `$all` 等价于执行「跑全量测试」。只匹配消息开头的 `$name`，`!`/`/` 开头不展开',
-    },
-  });
+    ),
+  );
 
   // Agent 说明
-  bodyElements.push({ tag: 'hr' });
-  bodyElements.push({
-    tag: 'div',
-    text: {
-      tag: 'lark_md',
-      content:
-        '**Agent**\n通过 `/config` → 默认 Agent 切换：' +
+  bodyElements.push(divider());
+  bodyElements.push(
+    markdownDiv(
+      '**Agent**\n通过 `/config` → 默认 Agent 切换：' +
         AGENT_KINDS.map((kind) => agentDisplayName(kind)).join(' / '),
-    },
-  });
+    ),
+  );
 
   // 系统休眠说明
-  bodyElements.push({ tag: 'hr' });
-  bodyElements.push({
-    tag: 'div',
-    text: {
-      tag: 'lark_md',
-      content:
-        '**系统休眠**\nlark-remote 运行期间会阻止系统自动休眠，以免远程连接不上，' +
+  bodyElements.push(divider());
+  bodyElements.push(
+    markdownDiv(
+      '**系统休眠**\nlark-remote 运行期间会阻止系统自动休眠，以免远程连接不上，' +
         '不影响显示器睡眠',
-    },
-  });
+    ),
+  );
 
   return {
-    card: {
-      schema: '2.0',
-      config: { wide_screen_mode: true },
-      header: { title: { tag: 'plain_text', content: '📖 可用命令' } },
-      body: { elements: bodyElements },
-    },
+    card: cardDocument({ title: '📖 可用命令', elements: bodyElements }),
   };
 }
 
@@ -890,17 +862,8 @@ export function buildActiveCardFromMemory(
     activeRuns,
     '## 🤖 Agent 任务',
     (run, statusLabel) => [
-      {
-        tag: 'div',
-        text: { tag: 'lark_md', content: `**📂 ${displayName(run.cwd)}**` },
-      },
-      {
-        tag: 'div',
-        text: {
-          tag: 'lark_md',
-          content: `> session: ${run.sessionId.slice(0, 12)}...  \n> 状态: ${statusLabel}`,
-        },
-      },
+      markdownDiv(`**📂 ${displayName(run.cwd)}**`),
+      markdownDiv(`> session: ${run.sessionId.slice(0, 12)}...  \n> 状态: ${statusLabel}`),
     ],
     remaining,
     skipped,
@@ -912,14 +875,8 @@ export function buildActiveCardFromMemory(
     activeBashRuns,
     '## 💻 Bash 命令',
     (run, statusLabel) => [
-      {
-        tag: 'div',
-        text: { tag: 'lark_md', content: `**\`${run.command}\`**` },
-      },
-      {
-        tag: 'div',
-        text: { tag: 'lark_md', content: `> 目录: ${run.cwd}  \n> 状态: ${statusLabel}` },
-      },
+      markdownDiv(`**\`${run.command}\`**`),
+      markdownDiv(`> 目录: ${run.cwd}  \n> 状态: ${statusLabel}`),
     ],
     remaining,
     skipped,
@@ -941,15 +898,11 @@ export function buildActiveCardFromMemory(
     );
   }
 
-  const card = {
-    schema: '2.0',
-    config: { wide_screen_mode: true },
-    header: {
-      title: { tag: 'plain_text', content: '🔄 进行中的任务' },
-      template: 'blue' as const,
-    },
-    body: { elements },
-  };
+  const card = cardDocument({
+    template: 'blue',
+    title: '🔄 进行中的任务',
+    elements,
+  });
 
   return { card };
 }
@@ -967,7 +920,7 @@ function appendActiveCardSection<T extends { runId: string; cwd: string; termina
   skipped: number,
 ): { remaining: number; skipped: number } {
   if (runs.length > 0 && skipped < runs.length && remaining > 0) {
-    elements.push({ tag: 'div', text: { tag: 'lark_md', content: title } });
+    elements.push(markdownDiv(title));
     const start = skipped;
     const end = Math.min(start + remaining, runs.length);
     for (let i = start; i < end; i++) {
@@ -981,7 +934,7 @@ function appendActiveCardSection<T extends { runId: string; cwd: string; termina
           { type: 'danger', size: 'small' },
         ),
       );
-      elements.push({ tag: 'hr' });
+      elements.push(divider());
     }
     return { remaining: remaining - (end - start), skipped: 0 };
   }

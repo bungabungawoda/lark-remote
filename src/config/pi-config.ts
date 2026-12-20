@@ -70,12 +70,9 @@ function getPiProviderFallback(): string[] {
 }
 
 function getPiModelFallback(provider?: string): string[] {
-  const all = FALLBACK_ENTRIES.map((e) => e.modelId);
-  if (!provider) return all;
-  return all.filter((m) => {
-    const entry = FALLBACK_ENTRIES.find((e) => e.modelId === m);
-    return entry?.provider === provider;
-  });
+  return FALLBACK_ENTRIES.filter((entry) => !provider || entry.provider === provider).map(
+    (entry) => entry.modelId,
+  );
 }
 
 /** 首行必须是表头；只取前两列，脏行/短行跳过，首行不是表头即空清单。 */
@@ -162,22 +159,23 @@ export function _invalidatePiListCacheForTest(): void {
 /** 未拿到模型或 provider 无模型时回退，避免下拉为空。 */
 export function loadPiConfig(): PiConfigResult {
   const listed = loadPiListedModels();
-  if (listed.length === 0) {
-    return {
-      providerNames: getPiProviderFallback(),
-      modelOptions: (provider?: string) => getPiModelFallback(provider),
-    };
-  }
-
-  const providerNames = [...new Set(listed.map((m) => m.provider))];
-
-  const modelOptions = (provider?: string): string[] => {
-    const models = listed.filter((m) => !provider || m.provider === provider).map((m) => m.model);
-    const unique = [...new Set(models)];
-    return unique.length > 0 ? unique : getPiModelFallback(provider);
+  const providerNames =
+    listed.length === 0
+      ? getPiProviderFallback()
+      : [...new Set(listed.map((entry) => entry.provider))];
+  return {
+    providerNames,
+    modelOptions: (provider?: string) => {
+      const models = [
+        ...new Set(
+          listed
+            .filter((entry) => !provider || entry.provider === provider)
+            .map((entry) => entry.model),
+        ),
+      ];
+      return models.length > 0 ? models : getPiModelFallback(provider);
+    },
   };
-
-  return { providerNames, modelOptions };
 }
 
 /** 指定 provider 时只返回该 provider 的 model ID。 */

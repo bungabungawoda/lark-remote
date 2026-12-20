@@ -43,13 +43,17 @@ const emittedCmds = [...renderSource.matchAll(/cmd:\s*'(config\.[a-z]+)'/g)].map
 /** router 的 config.* 处理分支。 */
 const handledCmds = [...routerSource.matchAll(/case '(config\.[a-z]+)':/g)].map((m) => m[1]!);
 
-/** router 的即时（不进串行队列）名单。 */
-const immediateCmds = [
-  ...(
-    routerSource.match(/const IMMEDIATE_ACTION_CMDS[\s\S]*?=\s*new Set\(\[([\s\S]*?)\]\)/)?.[1] ??
-    ''
-  ).matchAll(/'(config\.[a-z]+)'/g),
+/** router 的 config.* 动作名，以及它们进入即时分发表的接线。 */
+const configCmds = [
+  ...(routerSource.match(/const CONFIG_ACTION_CMDS\s*=\s*\[([\s\S]*?)\]/)?.[1] ?? '').matchAll(
+    /'(config\.[a-z]+)'/g,
+  ),
 ].map((m) => m[1]!);
+const configCmdsAreCardActions = /\.\.\.CONFIG_ACTION_CMDS\.map/.test(routerSource);
+const immediateCmdsComeFromCardActions =
+  /IMMEDIATE_ACTION_CMDS[\s\S]*?CARD_ACTION_SPECS\.keys\(\)[\s\S]*?!COMPACT_ACTION_CMDS\.has/.test(
+    routerSource,
+  );
 
 describe('/config 卡片控件一致性', () => {
   it('声明的每种控件形态都有对应 builder', () => {
@@ -63,8 +67,10 @@ describe('/config 卡片控件一致性', () => {
   });
 
   it('config.* 控件动作全部在即时名单里（否则连击会排在串行队列后卡死，2026-07-04）', () => {
-    expect(immediateCmds.length).toBeGreaterThan(0);
-    expect(emittedCmds.filter((cmd) => !immediateCmds.includes(cmd))).toEqual([]);
+    expect(configCmds.length).toBeGreaterThan(0);
+    expect(configCmdsAreCardActions).toBe(true);
+    expect(immediateCmdsComeFromCardActions).toBe(true);
+    expect(emittedCmds.filter((cmd) => !configCmds.includes(cmd))).toEqual([]);
   });
 
   it('boolean/config.toggle 这套控件已经成套删除，不许只长回来一半', () => {

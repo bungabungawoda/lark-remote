@@ -3,57 +3,6 @@ import { getLogger } from '../../logger/index.js';
 import { samePath } from '../../platform/path.js';
 
 /**
- * Stream a JSONL file line-by-line using chunked reads.
- *
- * Opens the file, reads in 64KB chunks, splits on `\n`, and invokes `onLine`
- * for each non-empty trimmed line. Handles files without a trailing newline.
- *
- * `onLine` may return `true` to **stop early** (no further reads); the file
- * descriptor is always closed in a `finally` block.
- *
- * @returns `true` if the file was opened and scanned, `false` on open error.
- */
-function forEachJsonlLine(filePath: string, onLine: (line: string) => boolean | void): boolean {
-  return forEachJsonlLineCore(filePath, { onLine });
-}
-
-/**
- * Variant of `forEachJsonlLine` that also tracks **byte offsets** for each line.
- *
- * `onLine` receives `(line, offset)` where `offset` is the starting byte offset
- * of the line within the file. May return `true` to stop early.
- *
- * @returns `true` if the file was opened and scanned, `false` on open error.
- */
-function forEachJsonlLineWithOffset(
-  filePath: string,
-  onLine: (line: string, offset: number) => boolean | void,
-): boolean {
-  return forEachJsonlLineCore(filePath, {
-    onLine: (line, offset) => onLine(line, offset ?? 0),
-    trackOffsets: true,
-  });
-}
-
-/**
- * Variant of `forEachJsonlLine` that starts reading from a byte `offset`.
- *
- * @param filePath Absolute path to a `.jsonl` file.
- * @param offset   Byte offset to seek to before reading. **Must fall on a line
- *                 boundary**; a mid-line offset will include a leading partial line.
- * @param onLine   Called for each non-empty trimmed line. May return `true` to stop early.
- * @returns `true` if the file was opened and scanned, `false` on open error.
- */
-function forEachJsonlLineFromOffset(
-  filePath: string,
-  offset: number,
-  onLine: (line: string) => boolean | void,
-): boolean {
-  if (offset < 0) return false;
-  return forEachJsonlLineCore(filePath, { startOffset: offset, onLine });
-}
-
-/**
  * Core chunked JSONL reader shared by the three public variants. Reads the
  * file in 64KB chunks, splitting on `\n` at the byte level (UTF-8 multi-byte
  * characters never contain 0x0A, so this never truncates a multi-byte seq).
@@ -150,11 +99,12 @@ function forEachJsonlLineCore(
  */
 export function findJsonlLine(filePath: string, pred: (line: string) => boolean): string | null {
   let found: string | null = null;
-  forEachJsonlLine(filePath, (line) => {
-    if (pred(line)) {
+  forEachJsonlLineCore(filePath, {
+    onLine: (line) => {
+      if (!pred(line)) return;
       found = line;
-      return true; // stop early
-    }
+      return true;
+    },
   });
   return found;
 }
@@ -167,9 +117,7 @@ export function findJsonlLine(filePath: string, pred: (line: string) => boolean)
  */
 export function readLastJsonlLine(filePath: string): string | null {
   let last: string | null = null;
-  forEachJsonlLine(filePath, (line) => {
-    last = line;
-  });
+  forEachJsonlLineCore(filePath, { onLine: (line) => void (last = line) });
   return last;
 }
 
@@ -187,11 +135,11 @@ export function readLastJsonlLine(filePath: string): string | null {
 export function readLastNJsonlLines(filePath: string, n: number): string[] {
   if (n <= 0) return [];
   const lines: string[] = [];
-  forEachJsonlLine(filePath, (line) => {
-    lines.push(line);
-    if (lines.length > n) {
-      lines.splice(0, lines.length - n);
-    }
+  forEachJsonlLineCore(filePath, {
+    onLine: (line) => {
+      lines.push(line);
+      if (lines.length > n) lines.splice(0, lines.length - n);
+    },
   });
   return lines;
 }
@@ -212,7 +160,10 @@ export function scanJsonlLines(
   filePath: string,
   onLine: (line: string, offset: number) => void,
 ): boolean {
-  return forEachJsonlLineWithOffset(filePath, onLine);
+  return forEachJsonlLineCore(filePath, {
+    trackOffsets: true,
+    onLine: (line, offset) => onLine(line, offset ?? 0),
+  });
 }
 
 /**
@@ -227,9 +178,13 @@ export function scanJsonlLines(
  *          excluded). Empty array on open/seek error or `offset` past EOF.
  */
 export function readJsonlLinesFromOffset(filePath: string, offset: number): string[] {
+  if (offset < 0) return [];
   const lines: string[] = [];
-  forEachJsonlLineFromOffset(filePath, offset, (line) => {
-    lines.push(line);
+  forEachJsonlLineCore(filePath, {
+    startOffset: offset,
+    onLine: (line) => {
+      lines.push(line);
+    },
   });
   return lines;
 }
@@ -242,8 +197,10 @@ export function readJsonlLinesFromOffset(filePath: string, offset: number): stri
  */
 export function readJsonlLines(filePath: string): string[] {
   const lines: string[] = [];
-  forEachJsonlLine(filePath, (line) => {
-    lines.push(line);
+  forEachJsonlLineCore(filePath, {
+    onLine: (line) => {
+      lines.push(line);
+    },
   });
   return lines;
 }

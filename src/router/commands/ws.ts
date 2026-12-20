@@ -1,6 +1,13 @@
 import type { CommandContext, CommandResult } from '../../bridge/index.js';
 import type { WorkspaceEntry } from '../../workspace/index.js';
-import { cardButton } from '../../card/card-shared.js';
+import {
+  autoColumns,
+  cardButton,
+  cardDocument,
+  columnSet,
+  divider,
+  markdownDiv,
+} from '../../card/card-kit.js';
 import { paginationBar, searchBar } from '../../card/card-helpers.js';
 import { pageSlice } from '../paging.js';
 import { resolveDirectory } from '../path-validation.js';
@@ -65,38 +72,22 @@ function wsEntryElements(
   filter: string | undefined,
 ): object[] {
   return [
-    {
-      tag: 'div',
-      text: { tag: 'lark_md', content: `**${entry.name}** → \`${entry.path}\`` },
-    },
-    {
-      tag: 'column_set',
-      columns: [
-        {
-          tag: 'column',
-          width: 'auto',
-          elements: [
-            cardButton(
-              '切换',
-              withQuery({ cmd: 'ws.use', name: entry.name, offset: safeOffset }, filter),
-              { type: 'primary', size: 'small' },
-            ),
-          ],
-        },
-        {
-          tag: 'column',
-          width: 'auto',
-          elements: [
-            cardButton(
-              '删除',
-              withQuery({ cmd: 'ws.remove', name: entry.name, offset: safeOffset }, filter),
-              { type: 'danger', size: 'small' },
-            ),
-          ],
-        },
-      ],
-    },
-    { tag: 'hr' },
+    markdownDiv(`**${entry.name}** → \`${entry.path}\``),
+    columnSet(
+      autoColumns([
+        cardButton(
+          '切换',
+          withQuery({ cmd: 'ws.use', name: entry.name, offset: safeOffset }, filter),
+          { type: 'primary', size: 'small' },
+        ),
+        cardButton(
+          '删除',
+          withQuery({ cmd: 'ws.remove', name: entry.name, offset: safeOffset }, filter),
+          { type: 'danger', size: 'small' },
+        ),
+      ]),
+    ),
+    divider(),
   ];
 }
 
@@ -109,35 +100,25 @@ function wsListRows(
 ): object[] {
   const { currentLabel, switchLabel } = wsSortLabels(sortMode);
   const rows: object[] = [
-    { tag: 'hr' },
-    {
-      tag: 'column_set',
-      columns: [
-        {
-          tag: 'column',
-          width: 'weighted',
-          weight: 1,
-          vertical_align: 'center',
-          elements: [
-            {
-              tag: 'div',
-              text: { tag: 'lark_md', content: `排序：${currentLabel}` },
-            },
-          ],
-        },
-        {
-          tag: 'column',
-          width: 'auto',
-          elements: [
-            cardButton(`切换为 ${switchLabel}`, withQuery({ cmd: 'ws.sort' }, filter), {
-              type: 'default',
-              size: 'small',
-            }),
-          ],
-        },
-      ],
-    },
-    { tag: 'hr' },
+    divider(),
+    columnSet([
+      {
+        width: 'weighted',
+        weight: 1,
+        verticalAlign: 'center',
+        elements: [markdownDiv(`排序：${currentLabel}`)],
+      },
+      {
+        width: 'auto',
+        elements: [
+          cardButton(`切换为 ${switchLabel}`, withQuery({ cmd: 'ws.sort' }, filter), {
+            type: 'default',
+            size: 'small',
+          }),
+        ],
+      },
+    ]),
+    divider(),
   ];
   for (const entry of pageEntries) rows.push(...wsEntryElements(entry, safeOffset, filter));
   return rows;
@@ -151,7 +132,7 @@ function wsPagination(
   filter: string | undefined,
 ): object[] {
   return [
-    { tag: 'hr' },
+    divider(),
     ...paginationBar({
       cmd: 'ws.page',
       offset: safeOffset,
@@ -255,14 +236,8 @@ function wsList(
   } = pageSlice(visible, offset, WS_PAGE_SIZE);
 
   const bodyElements: object[] = [
-    {
-      tag: 'div',
-      text: {
-        tag: 'lark_md',
-        content: `📂 当前工作目录：\`${currentCwd ?? '(未设置)'}\``,
-      },
-    },
-    { tag: 'hr' },
+    markdownDiv(`📂 当前工作目录：\`${currentCwd ?? '(未设置)'}\``),
+    divider(),
     searchBar({
       cmd: 'ws.filter',
       placeholder: '搜索名称或路径，输完回车',
@@ -270,25 +245,15 @@ function wsList(
     }),
   ];
   if (filter) {
-    bodyElements.push({
-      tag: 'div',
-      text: {
-        tag: 'lark_md',
-        content: `🔍 筛选："${filter}" · 命中 ${totalCount} 个 workspace（点「清除筛选」取消）`,
-      },
-    });
+    bodyElements.push(
+      markdownDiv(`🔍 筛选："${filter}" · 命中 ${totalCount} 个 workspace（点「清除筛选」取消）`),
+    );
   }
 
   if (entries.length === 0 && !filter) {
-    bodyElements.push({
-      tag: 'div',
-      text: { tag: 'lark_md', content: '没有保存的 workspace' },
-    });
+    bodyElements.push(markdownDiv('没有保存的 workspace'));
   } else if (filter && visible.length === 0) {
-    bodyElements.push({
-      tag: 'div',
-      text: { tag: 'lark_md', content: `🔍 无匹配条目（关键词："${filter}"）` },
-    });
+    bodyElements.push(markdownDiv(`🔍 无匹配条目（关键词："${filter}"）`));
   } else {
     bodyElements.push(...wsListRows(pageEntries, sortMode, safeOffset, filter));
     bodyElements.pop();
@@ -299,12 +264,7 @@ function wsList(
   }
 
   return {
-    card: {
-      schema: '2.0',
-      config: { wide_screen_mode: true, update_multi: true },
-      header: { title: { tag: 'plain_text', content: 'Workspaces' } },
-      body: { elements: bodyElements },
-    },
+    card: cardDocument({ title: 'Workspaces', updateMulti: true, elements: bodyElements }),
   };
 }
 

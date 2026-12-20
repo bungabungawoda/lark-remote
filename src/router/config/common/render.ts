@@ -6,7 +6,16 @@
  */
 
 import { getConfigValue, type AppConfig } from '../../../config/index.js';
-import { cardButton } from '../../../card/card-shared.js';
+import {
+  cardButton,
+  cardDocument,
+  columnSet,
+  divider,
+  input,
+  markdownDiv,
+  plainTextDiv,
+  selectStatic,
+} from '../../../card/card-kit.js';
 import type { ConfigField } from '../types.js';
 
 /** A tab/section in the config card. */
@@ -37,26 +46,23 @@ function buildFieldElements(fields: ConfigField[], displayConfig: AppConfig): ob
 
 /** 配置项统一行：左 label（2 份宽）+ 右控件（3 份宽）。 */
 function fieldRow(label: string, control: object): object {
-  return {
-    tag: 'column_set',
-    flex_mode: 'none',
-    columns: [
+  return columnSet(
+    [
       {
-        tag: 'column',
         width: 'weighted',
         weight: 2,
-        vertical_align: 'center',
-        elements: [{ tag: 'div', text: { tag: 'lark_md', content: label } }],
+        verticalAlign: 'center',
+        elements: [markdownDiv(label)],
       },
       {
-        tag: 'column',
         width: 'weighted',
         weight: 3,
-        vertical_align: 'center',
+        verticalAlign: 'center',
         elements: [control],
       },
     ],
-  };
+    'none',
+  );
 }
 
 /** 选中值：优先 field.currentValue（卡片显示覆盖值），否则取 config 值。 */
@@ -68,7 +74,7 @@ function resolveSelectedValue(field: ConfigField, currentValue: unknown): string
 function buildSelectElement(field: ConfigField, currentValue: unknown): object {
   const selectedValue = resolveSelectedValue(field, currentValue);
   const options = field.options!.map((opt) => ({
-    text: { tag: 'plain_text', content: optionText(opt) },
+    text: optionText(opt),
     value: optionValue(opt),
   }));
   // 目录刷新后草稿里的值可能已不在新清单里。不静默改草稿（保存会写入用户
@@ -77,18 +83,17 @@ function buildSelectElement(field: ConfigField, currentValue: unknown): object {
   // 目录为空表示「没探到清单」，此时不能拿一个孤立的当前值冒充清单本身：
   // 空下拉要继续走 builder 的 default 语义（codex 档位目录为空时即如此）。
   if (selectedValue && options.length > 0 && !options.some((opt) => opt.value === selectedValue)) {
-    options.unshift({
-      text: { tag: 'plain_text', content: `${selectedValue}（当前，已失效）` },
-      value: selectedValue,
-    });
+    options.unshift({ text: `${selectedValue}（当前，已失效）`, value: selectedValue });
   }
-  return fieldRow(field.label, {
-    tag: 'select_static',
-    placeholder: { tag: 'plain_text', content: '请选择' },
-    options,
-    initial_option: selectedValue,
-    behaviors: [{ type: 'callback', value: { cmd: 'config.set', key: field.key } }],
-  });
+  return fieldRow(
+    field.label,
+    selectStatic({
+      placeholder: '请选择',
+      options,
+      initialOption: selectedValue,
+      action: { cmd: 'config.set', key: field.key },
+    }),
+  );
 }
 
 function optionText(opt: string | { text: string }): string {
@@ -107,37 +112,36 @@ function buildInputElement(field: ConfigField, currentValue: unknown): object {
       : currentValue == null
         ? ''
         : String(currentValue);
-  return fieldRow(field.label, {
-    tag: 'input',
-    name: field.key,
-    placeholder: { tag: 'plain_text', content: '请输入值' },
-    default_value: currentStr,
-    behaviors: [{ type: 'callback', value: { cmd: 'config.input', key: field.key } }],
-  });
+  return fieldRow(
+    field.label,
+    input({
+      name: field.key,
+      placeholder: '请输入值',
+      defaultValue: currentStr,
+      action: { cmd: 'config.input', key: field.key },
+    }),
+  );
 }
 
 /** 刷新按钮行：与表单行同构（左列 weight 2 + 右列 weight 3），与上方控件列左右对齐、同宽。 */
 function refreshButtonRow(): object {
-  return {
-    tag: 'column_set',
-    flex_mode: 'none',
-    columns: [
+  return columnSet(
+    [
       {
-        tag: 'column',
         width: 'weighted',
         weight: 2,
-        vertical_align: 'center',
-        elements: [{ tag: 'div', text: { tag: 'plain_text', content: ' ' } }],
+        verticalAlign: 'center',
+        elements: [plainTextDiv(' ')],
       },
       {
-        tag: 'column',
         width: 'weighted',
         weight: 3,
-        vertical_align: 'center',
+        verticalAlign: 'center',
         elements: [cardButton('🔄 刷新模型', { cmd: 'config.refresh' }, { type: 'default' })],
       },
     ],
-  };
+    'none',
+  );
 }
 
 /** Build the full CardKit 2.0 card from tabs. */
@@ -145,7 +149,7 @@ export function buildConfigCardFromTabs(tabs: ConfigTab[], displayConfig: AppCon
   const elements: object[] = [];
   tabs.forEach((tab, tabIndex) => {
     // Section header - bold markdown
-    elements.push({ tag: 'div', text: { tag: 'lark_md', content: `**${tab.label}**` } });
+    elements.push(markdownDiv(`**${tab.label}**`));
     // Section fields
     elements.push(...buildFieldElements(tab.fields, displayConfig));
     // 刷新按钮行收在第一个 tab（当前 agent 配置区）的最底部、分区分隔线之前：
@@ -155,15 +159,15 @@ export function buildConfigCardFromTabs(tabs: ConfigTab[], displayConfig: AppCon
     if (tabIndex === 0) {
       elements.push(refreshButtonRow());
     }
-    elements.push({ tag: 'hr' });
+    elements.push(divider());
   });
 
   elements.push(cardButton('💾 保存所有修改', { cmd: 'config.save' }, { type: 'primary' }));
 
-  return {
-    schema: '2.0',
-    config: { wide_screen_mode: true, update_multi: true },
-    header: { title: { tag: 'plain_text', content: '⚙️ 系统配置' }, template: 'blue' as const },
-    body: { elements },
-  };
+  return cardDocument({
+    template: 'blue',
+    title: '⚙️ 系统配置',
+    updateMulti: true,
+    elements,
+  });
 }

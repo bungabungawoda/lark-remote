@@ -1,6 +1,13 @@
 import type { CommandContext, CommandResult } from '../../bridge/index.js';
 import type { OrderEntry } from '../../order/index.js';
-import { cardButton } from '../../card/card-shared.js';
+import {
+  autoColumns,
+  cardButton,
+  cardDocument,
+  columnSet,
+  divider,
+  markdownDiv,
+} from '../../card/card-kit.js';
 import { paginationBar } from '../../card/card-helpers.js';
 import { pageSlice } from '../paging.js';
 
@@ -52,67 +59,38 @@ function orderRowElements(order: OrderEntry, safeOffset: number, isLast: boolean
       ];
 
   const row: object[] = [
-    {
-      tag: 'div',
-      text: {
-        tag: 'lark_md',
-        content: order.alias ? `\`$${order.alias}\` ${displayText}` : displayText,
+    markdownDiv(order.alias ? `\`$${order.alias}\` ${displayText}` : displayText),
+    columnSet([
+      { width: 'weighted', weight: 1, elements: leftColumn },
+      {
+        width: 'weighted',
+        weight: 1,
+        verticalAlign: 'center',
+        elements: [
+          columnSet(
+            autoColumns([
+              cardButton(
+                '▶ 执行',
+                { cmd: 'order.exec', orderId: order.id },
+                { type: 'primary', size: 'small' },
+              ),
+              cardButton(
+                '编辑',
+                { cmd: 'order.textEdit', orderId: order.id, offset: safeOffset },
+                { type: 'default', size: 'small' },
+              ),
+              cardButton(
+                '删除',
+                { cmd: 'order.delete', orderId: order.id, offset: safeOffset },
+                { type: 'danger', size: 'small' },
+              ),
+            ]),
+          ),
+        ],
       },
-    },
-    {
-      tag: 'column_set',
-      columns: [
-        { tag: 'column', width: 'weighted', weight: 1, elements: leftColumn },
-        {
-          tag: 'column',
-          width: 'weighted',
-          weight: 1,
-          vertical_align: 'center',
-          elements: [
-            {
-              tag: 'column_set',
-              columns: [
-                {
-                  tag: 'column',
-                  width: 'auto',
-                  elements: [
-                    cardButton(
-                      '▶ 执行',
-                      { cmd: 'order.exec', orderId: order.id },
-                      { type: 'primary', size: 'small' },
-                    ),
-                  ],
-                },
-                {
-                  tag: 'column',
-                  width: 'auto',
-                  elements: [
-                    cardButton(
-                      '编辑',
-                      { cmd: 'order.textEdit', orderId: order.id, offset: safeOffset },
-                      { type: 'default', size: 'small' },
-                    ),
-                  ],
-                },
-                {
-                  tag: 'column',
-                  width: 'auto',
-                  elements: [
-                    cardButton(
-                      '删除',
-                      { cmd: 'order.delete', orderId: order.id, offset: safeOffset },
-                      { type: 'danger', size: 'small' },
-                    ),
-                  ],
-                },
-              ],
-            },
-          ],
-        },
-      ],
-    },
+    ]),
   ];
-  if (!isLast) row.push({ tag: 'hr' });
+  if (!isLast) row.push(divider());
   return row;
 }
 
@@ -123,7 +101,7 @@ function orderPagination(
   currentPage: number,
 ): object[] {
   return [
-    { tag: 'hr' },
+    divider(),
     ...paginationBar({
       cmd: 'order.page',
       offset: safeOffset,
@@ -153,7 +131,7 @@ function orderList(
   const allOrders = deps.list();
   const elements: object[] = [];
   if (allOrders.length === 0) {
-    elements.push({ tag: 'div', text: { tag: 'lark_md', content: '暂无指令' } });
+    elements.push(markdownDiv('暂无指令'));
   } else {
     const {
       totalCount,
@@ -174,12 +152,12 @@ function orderList(
   }
 
   return {
-    card: {
-      schema: '2.0',
-      config: { wide_screen_mode: true, update_multi: true },
-      header: { title: { tag: 'plain_text', content: '📋 指令' }, template: 'turquoise' },
-      body: { elements },
-    },
+    card: cardDocument({
+      template: 'turquoise',
+      title: '📋 指令',
+      updateMulti: true,
+      elements,
+    }),
   };
 }
 

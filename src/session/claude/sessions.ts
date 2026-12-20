@@ -280,11 +280,15 @@ function kernelFor(projectsDir: string): SessionKernel {
   return kernel;
 }
 
+export function getClaudeSessionKernel(projectsDir?: string): SessionKernel {
+  return kernelFor(projectsDir ?? defaultProjectsDir());
+}
+
 export function listClaudeSessions(
   cwd: string,
   opts: { limit?: number; projectsDir?: string } = {},
 ): AgentSession[] {
-  const all = kernelFor(opts.projectsDir ?? defaultProjectsDir()).listSessions(cwd, {
+  const all = getClaudeSessionKernel(opts.projectsDir).listSessions(cwd, {
     limit: Number.MAX_SAFE_INTEGER,
   }).sessions;
   return opts.limit === undefined ? all : all.slice(0, opts.limit);
@@ -302,7 +306,7 @@ export function isClaudeSessionActive(
   cwd: string,
   opts: { projectsDir?: string } = {},
 ): boolean {
-  return kernelFor(opts.projectsDir ?? defaultProjectsDir()).isSessionActive(sessionId, cwd);
+  return getClaudeSessionKernel(opts.projectsDir).isSessionActive(sessionId, cwd);
 }
 
 export function readSessionContent(
@@ -310,7 +314,7 @@ export function readSessionContent(
   cwd: string,
   opts: { projectsDir?: string; maxEvents?: number } = {},
 ): SessionContent {
-  return kernelFor(opts.projectsDir ?? defaultProjectsDir()).readSessionContent(sessionId, cwd, {
+  return getClaudeSessionKernel(opts.projectsDir).readSessionContent(sessionId, cwd, {
     maxEvents: opts.maxEvents,
   });
 }

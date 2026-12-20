@@ -4,6 +4,7 @@ import type { OrderEntry } from '../../order/index.js';
 import { ORDER_NOT_FOUND_TEXT } from '../../order/index.js';
 import { ORDER_PAGE_SIZE } from '../commands/order.js';
 import { WS_PAGE_SIZE } from '../commands/ws.js';
+import { cardDocument, columnSet, divider, input, markdownDiv } from '../../card/card-kit.js';
 import type { CommandRouter } from '../index.js';
 import type { CardActionPayload, CardActionResponse } from './shared.js';
 import {
@@ -161,52 +162,30 @@ async function showOrderEditCard(
   const displayText = order.text.length > 100 ? order.text.slice(0, 97) + '...' : order.text;
   // CardKit 2.0 input 提交（回车/完成键；input_value 经 raw 回传，红线）。
   // 不用 form 容器（触发 300123 无 submit button / 200621 嵌套 column）。
-  const editCard = {
-    schema: '2.0',
-    config: { wide_screen_mode: true },
-    header: {
-      template: 'blue',
-      title: { tag: 'plain_text', content: opts.title },
-    },
-    body: {
-      elements: [
+  const editCard = cardDocument({
+    template: 'blue',
+    title: opts.title,
+    elements: [
+      markdownDiv(`**当前指令:**\n\`${displayText}\``),
+      divider(),
+      markdownDiv(opts.hint),
+      columnSet([
         {
-          tag: 'div',
-          text: { tag: 'lark_md', content: `**当前指令:**\n\`${displayText}\`` },
-        },
-        { tag: 'hr' },
-        {
-          tag: 'div',
-          text: { tag: 'lark_md', content: opts.hint },
-        },
-        {
-          tag: 'column_set',
-          columns: [
-            {
-              tag: 'column',
-              width: 'weighted',
-              weight: 3,
-              elements: [
-                {
-                  tag: 'input',
-                  name: opts.inputName,
-                  placeholder: { tag: 'plain_text', content: opts.placeholder },
-                  default_value: opts.defaultValue(order),
-                  ...(opts.maxLength !== undefined ? { max_length: opts.maxLength } : {}),
-                  behaviors: [
-                    {
-                      type: 'callback',
-                      value: { cmd: opts.inputCmd, orderId, offset },
-                    },
-                  ],
-                },
-              ],
-            },
+          width: 'weighted',
+          weight: 3,
+          elements: [
+            input({
+              name: opts.inputName,
+              placeholder: opts.placeholder,
+              defaultValue: opts.defaultValue(order),
+              maxLength: opts.maxLength,
+              action: { cmd: opts.inputCmd, orderId, offset },
+            }),
           ],
         },
-      ],
-    },
-  };
+      ]),
+    ],
+  });
   await host.bridge.updateCardInPlace(editCard, ctx);
   return responseWithCard(editCard);
 }

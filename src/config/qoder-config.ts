@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { getLogger } from '../logger/index.js';
-import { spawnProcess } from '../platform/spawn.js';
+import { runCapturedCommandAsync } from '../platform/cli-command.js';
 import { SyncCatalog } from './catalog-cache.js';
 
 /** Qoder CLI 输出中模型的宽松形态（结构未承诺，字段全部可选）。 */
@@ -122,55 +122,13 @@ function dedupe(names: string[]): string[] {
   return [...new Set(names)];
 }
 
-interface CapturedRun {
-  status: number | null;
-  stdout: string;
-  stderr: string;
-}
-
-/** 一次性异步探测；超时/起不来 reject。 */
-function runCaptured(binary: string, args: string[]): Promise<CapturedRun> {
-  return new Promise((resolve, reject) => {
-    const child = spawnProcess(binary, args, {
-      stdio: ['ignore', 'pipe', 'pipe'],
-      windowsHide: true,
-    });
-    let stdout = '';
-    let stderr = '';
-    let settled = false;
-    const settle = (fn: () => void): void => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      fn();
-    };
-    const timer = setTimeout(() => {
-      settle(() => {
-        child.kill('SIGKILL');
-        reject(new Error(`${binary} timed out after ${PROBE_TIMEOUT_MS}ms`));
-      });
-    }, PROBE_TIMEOUT_MS);
-    child.stdout?.on('data', (chunk: Buffer | string) => {
-      stdout += String(chunk);
-      if (stdout.length > MAX_OUTPUT_BYTES) {
-        settle(() => {
-          child.kill('SIGKILL');
-          reject(new Error(`${binary} stdout exceeded ${MAX_OUTPUT_BYTES} bytes`));
-        });
-      }
-    });
-    child.stderr?.on('data', (chunk: Buffer | string) => {
-      stderr += String(chunk);
-      if (stderr.length > MAX_OUTPUT_BYTES) {
-        settle(() => {
-          child.kill('SIGKILL');
-          reject(new Error(`${binary} stderr exceeded ${MAX_OUTPUT_BYTES} bytes`));
-        });
-      }
-    });
-    child.on('error', (err: Error) => settle(() => reject(err)));
-    child.on('close', (status: number | null) => settle(() => resolve({ status, stdout, stderr })));
-  });
+function runCaptured(binary: string, args: string[]) {
+  return runCapturedCommandAsync(
+    binary,
+    args,
+    { label: binary, timeoutMs: PROBE_TIMEOUT_MS, maxBuffer: MAX_OUTPUT_BYTES },
+    { killSignal: 'SIGKILL', maxStderrBytes: MAX_OUTPUT_BYTES },
+  );
 }
 
 /** 任何失败返回 undefined，调用方保留上次成功快照。 */
@@ -303,5 +261,5 @@ export function refreshQoderConfig(
 
 /** fire-and-forget 预热。 */
 export function warmQoderConfigCache(binary = 'qodercn'): void {
-  void refreshQoderConfig(binary).catch(() => {});
+  void refreshQoderConfig(binary);
 }

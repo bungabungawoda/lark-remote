@@ -11,6 +11,7 @@ import { getLogger } from '../../logger/index.js';
 import { sleep } from '../../common/sleep.js';
 import { agentDisplayName } from '../../card/card-shared.js';
 import { markdownDiv } from '../../card/card-helpers.js';
+import { cardDocument } from '../../card/card-kit.js';
 import type { AgentKind } from '../../agent-kinds.js';
 import { getConfigBuilder, listRegisteredAgents, sortAgentsForDisplay } from '../config/index.js';
 import { buildConfigCardFromTabs } from '../config/common/render.js';
@@ -439,10 +440,7 @@ export async function cmdConfig(
         // buildConfigCardFromTabs 恒返回 body.elements（至少含保存按钮），
         // 这里直接收窄插入提示条——同模块自己刚构建的值无需逐层探测。
         const body = (card.card as { body: { elements: object[] } }).body;
-        body.elements.unshift({
-          tag: 'div',
-          text: { tag: 'lark_md', content: `⚠️ 已丢弃 ${discarded} 项未保存修改` },
-        });
+        body.elements.unshift(markdownDiv(`⚠️ 已丢弃 ${discarded} 项未保存修改`));
       }
       // 发送成功后由 router 登记（trackConfigCard）：deferred 目录刷新与后续
       // config.* 兄弟卡刷新都要覆盖这张卡。
@@ -590,14 +588,7 @@ export function buildConfigSwitchCard(
   if (!cwd || !sessionId) {
     const elements: object[] = [markdownDiv(switchResult.notice!)];
     return {
-      card: {
-        schema: '2.0',
-        config: { wide_screen_mode: true },
-        header: {
-          title: { tag: 'plain_text', content: `🔀 切换到 ${agentName}` },
-        },
-        body: { elements },
-      },
+      card: cardDocument({ title: `🔀 切换到 ${agentName}`, elements }),
     };
   }
 
