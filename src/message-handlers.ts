@@ -58,6 +58,47 @@ function isStopCommand(text: string): boolean {
   return t === '/stop' || t === '/t';
 }
 
+type ChatOrderTask<T> = (holdOrder: (completion: Promise<void>) => void) => Promise<T>;
+
+function createChatSequencer(): <T>(
+  userId: string,
+  chatId: string,
+  task: ChatOrderTask<T>,
+  priority?: boolean,
+) => Promise<T> {
+  const tails = new Map<string, Promise<void>>();
+  return <T>(
+    userId: string,
+    chatId: string,
+    task: ChatOrderTask<T>,
+    priority = false,
+  ): Promise<T> => {
+    const key = `${userId}\0${chatId}`;
+    const previous = tails.get(key);
+    let held: Promise<void> | undefined;
+    const invoke = () =>
+      task((completion) => {
+        held = completion;
+      });
+    const result = previous && !priority ? previous.then(invoke) : invoke();
+    const completion = (async () => {
+      try {
+        await result;
+      } catch {
+        // 调用方负责呈现错误；顺序链只负责继续放行后续输入。
+      }
+      if (held) await held.catch(() => undefined);
+    })();
+    const tail =
+      priority && previous ? Promise.all([previous, completion]).then(() => undefined) : completion;
+    tails.set(key, tail);
+    void tail.finally(() => {
+      if (tails.get(key) === tail) tails.delete(key);
+    });
+    return result;
+  };
+}
+
 interface MessageHandlerDeps {
   connector: FeishuConnector;
   router: CommandRouter;
@@ -219,7 +260,7 @@ function handleInboundMedia(ctx: HandlerContext, msg: InboundMediaMessage): void
 }
 
 /** 普通入站消息：鉴权 → clone 拦截 → /stop → 命令前缀 → 装配器。 */
-function handleInboundMessage(ctx: HandlerContext, msg: FeishuMessage): void {
+async function handleInboundMessage(ctx: HandlerContext, msg: FeishuMessage): Promise<void> {
   const decision = ctx.authorizer.authorize(msg.userId, msg.chatId);
   if (decision === 'rejected' || decision === 'bind_success') return;
 
@@ -229,7 +270,7 @@ function handleInboundMessage(ctx: HandlerContext, msg: FeishuMessage): void {
   void ctx.connector.addReaction(msg.messageId, 'Typing');
 
   if (ctx.cloneSession.isActive() && !isStopCommand(msg.content)) {
-    void ctx.cloneSession
+    await ctx.cloneSession
       .handleMessage(msg.content, {
         userId: msg.userId,
         chatId: msg.chatId,
@@ -241,13 +282,12 @@ function handleInboundMessage(ctx: HandlerContext, msg: FeishuMessage): void {
 
   const content = ctx.router.expandAliasMessage(msg.content);
   if (isStopCommand(content)) {
-    void (async () => {
-      const stopCtx = { userId: msg.userId, chatId: msg.chatId, messageId: msg.messageId };
-      // 与 /stop 斜杠命令共用同一实现：本地 miss 时必须继续走 DSH 宿主轮次
-      // 取消，并保留 unconfirmed 警告。文本快路径自己拼一份会漏掉这两条。
-      const result = await stopCurrentTurn(ctx.bridge, stopCtx);
-      if (result) await ctx.bridge.sendResult(result, stopCtx);
-    })().catch((err: unknown) => ctx.logger.error('[control] /stop failed:', err));
+    ctx.assembler.cancel(msg.userId, msg.chatId);
+    const stopCtx = { userId: msg.userId, chatId: msg.chatId, messageId: msg.messageId };
+    // 与 /stop 斜杠命令共用同一实现：本地 miss 时必须继续走 DSH 宿主轮次
+    // 取消，并保留 unconfirmed 警告。文本快路径自己拼一份会漏掉这两条。
+    const result = await stopCurrentTurn(ctx.bridge, stopCtx);
+    if (result) await ctx.bridge.sendResult(result, stopCtx);
     return;
   }
 
@@ -288,18 +328,16 @@ function handleInboundMessage(ctx: HandlerContext, msg: FeishuMessage): void {
       });
       return;
     }
-    void (async () => {
-      await ctx.assembler.flush(msg.userId, msg.chatId, 'flush');
-      await ctx.router.handle(
-        stripped.clean,
-        {
-          userId: msg.userId,
-          chatId: msg.chatId,
-          messageId: msg.messageId,
-        },
-        { allowCommandPrefix: true },
-      );
-    })().catch((err: unknown) => ctx.logger.error('[control] command failed:', err));
+    await ctx.assembler.flush(msg.userId, msg.chatId, 'flush');
+    await ctx.router.handle(
+      stripped.clean,
+      {
+        userId: msg.userId,
+        chatId: msg.chatId,
+        messageId: msg.messageId,
+      },
+      { allowCommandPrefix: true },
+    );
     return;
   }
 
@@ -320,6 +358,7 @@ function handleInboundMessage(ctx: HandlerContext, msg: FeishuMessage): void {
 async function handleCardAction(
   ctx: HandlerContext,
   action: CardActionEvent,
+  holdOrder?: (completion: Promise<void>) => void,
 ): Promise<CardActionResponse | void> {
   if (!ctx.binder.isOwner(action.operator.openId)) {
     ctx.binder.recordRejectedCardAction(action.operator.openId);
@@ -359,7 +398,7 @@ async function handleCardAction(
       sleep(SESSION_MUTATING_FLUSH_BUDGET_MS).then(() => false),
     ]);
     if (!completed) {
-      void flushP
+      const continuation = flushP
         .then(() => {
           return dispatchCardAction(ctx, {
             actionValue,
@@ -370,7 +409,9 @@ async function handleCardAction(
             cwd,
           });
         })
-        .catch((err: unknown) => ctx.logger.error('[control] delayed card action failed:', err));
+        .catch((err: unknown) => ctx.logger.error('[control] delayed card action failed:', err))
+        .then(() => undefined);
+      holdOrder?.(continuation);
       return SESSION_MUTATING_PENDING_TOAST;
     }
   }
@@ -465,7 +506,28 @@ export function setupMessageHandlers(deps: MessageHandlerDeps): void {
 
   ctx = { ...deps, assembler, authorizer };
 
-  deps.connector.setInboundMediaDetectedHandler((msg) => handleInboundMedia(ctx, msg));
-  deps.connector.setMessageHandler((msg) => handleInboundMessage(ctx, msg));
-  deps.connector.setCardActionHandler((action) => handleCardAction(ctx, action));
+  const runInChatOrder = createChatSequencer();
+
+  deps.connector.setInboundMediaDetectedHandler((msg) =>
+    runInChatOrder(msg.userId, msg.chatId, async () => handleInboundMedia(ctx, msg)),
+  );
+  deps.connector.setMessageHandler((msg) => {
+    const priority = isStopCommand(msg.content);
+    void runInChatOrder(
+      msg.userId,
+      msg.chatId,
+      () => handleInboundMessage(ctx, msg),
+      priority,
+    ).catch((err: unknown) => ctx.logger.error('[control] message failed:', err));
+  });
+  deps.connector.setCardActionHandler((action) => {
+    const command = (action.action.value as CardActionPayload | undefined)?.cmd;
+    const priority = command === 'stop' || (command !== undefined && isImmediateAction(command));
+    return runInChatOrder(
+      action.operator.openId,
+      action.chatId,
+      (holdOrder) => handleCardAction(ctx, action, holdOrder),
+      priority,
+    );
+  });
 }

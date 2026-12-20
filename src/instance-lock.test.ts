@@ -232,15 +232,13 @@ describe('InstanceLock registerExitHandlers', () => {
 });
 
 describe('InstanceLock readPidAndName edge cases', () => {
-  it('handles malformed lock file by unlinking it and returning undefined', async () => {
-    // Write a lock file with non-numeric PID
+  it('refuses a malformed lock file instead of treating it as stale', async () => {
     fs.writeFileSync(lockPath, 'not-a-pid\nsome-name', 'utf-8');
 
-    // acquire should handle the malformed file: unlink it and proceed
-    await new InstanceLock(lockPath).acquire();
-
-    const raw = fs.readFileSync(lockPath, 'utf-8');
-    expect(raw.split('\n')[0]).toBe(String(process.pid));
+    await expect(new InstanceLock(lockPath).acquire()).rejects.toBeInstanceOf(
+      InstanceAlreadyRunningError,
+    );
+    expect(fs.readFileSync(lockPath, 'utf-8')).toBe('not-a-pid\nsome-name');
   });
 
   it('handles missing lock file gracefully', () => {

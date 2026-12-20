@@ -5,6 +5,9 @@
  * in-flight（这正是「先图后文」在慢下载下会丢图的路径）。
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { InboundTurnAssembler } from './turn-assembler.js';
 import type { InboundAttachment, InboundTurn, MediaOutcome } from './turn.js';
 import { mockLogger } from '../../tests/lib/logger-mock.js';
@@ -385,5 +388,49 @@ describe('InboundTurnAssembler：dispose 清理活跃窗口', () => {
     await vi.advanceTimersByTimeAsync(1000);
     await vi.runAllTimersAsync();
     expect(h.commits).toHaveLength(0);
+  });
+});
+
+describe('InboundTurnAssembler：cancel 丢弃未提交 turn', () => {
+  it('取消已装配文本后不再 commit', async () => {
+    const h = makeAssembler();
+    h.assembler.ingest(textEvent('m1', 'cancel me'));
+
+    expect(h.assembler.cancel('u1', 'c1')).toBe(true);
+    expect(h.assembler.cancel('u1', 'c1')).toBe(false);
+    await vi.advanceTimersByTimeAsync(800);
+
+    expect(h.commits).toHaveLength(0);
+  });
+
+  it('取消时在途媒体落定后删除附件且不 commit', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lark-remote-cancel-'));
+    const resolvedPath = path.join(dir, 'resolved.png');
+    const pendingPath = path.join(dir, 'pending.png');
+    fs.writeFileSync(resolvedPath, 'resolved');
+    fs.writeFileSync(pendingPath, 'pending');
+    try {
+      const h = makeAssembler();
+      const download = deferred<MediaOutcome>();
+      h.assembler.ingest(
+        mediaEvent(
+          'm1',
+          Promise.resolve(mediaOutcome([{ ...ATTACHMENT, path: resolvedPath, sourceMsgId: 'm1' }])),
+        ),
+      );
+      h.assembler.ingest(mediaEvent('m2', download.promise));
+      await Promise.resolve();
+
+      h.assembler.cancel('u1', 'c1');
+      download.resolve(mediaOutcome([{ ...ATTACHMENT, path: pendingPath, sourceMsgId: 'm2' }]));
+      await Promise.resolve();
+      await vi.advanceTimersByTimeAsync(800);
+
+      expect(fs.existsSync(resolvedPath)).toBe(false);
+      expect(fs.existsSync(pendingPath)).toBe(false);
+      expect(h.commits).toHaveLength(0);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

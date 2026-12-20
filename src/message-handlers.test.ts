@@ -263,13 +263,22 @@ describe('setupMessageHandlers', () => {
       toast: { type: 'loading', content: '正在等待附件处理…' },
     });
     expect(h.router.handleCardAction).not.toHaveBeenCalled();
+    h.handlers.message?.(message('after workspace switch', 'm2'));
 
     await new Promise((resolve) => setTimeout(resolve, 1_100));
     expect(h.router.handleCardAction).not.toHaveBeenCalled();
 
     releaseDownload();
-    await vi.waitFor(() =>
-      expect(h.order).toEqual(['enqueue:text', 'handle:old workspace message', 'card:config.save']),
+    await vi.waitFor(
+      () =>
+        expect(h.order).toEqual([
+          'enqueue:text',
+          'handle:old workspace message',
+          'card:config.save',
+          'enqueue:text',
+          'handle:after workspace switch',
+        ]),
+      { timeout: 2_000 },
     );
   });
 
@@ -310,6 +319,73 @@ describe('setupMessageHandlers', () => {
  * 拆分时把闭包抽成模块级命名函数，这些可观察行为必须逐字不变。
  */
 describe('setupMessageHandlers 分支口径（ub characterization）', () => {
+  it('/stop 取消仍在装配窗口中的消息，不再延迟启动 agent', async () => {
+    vi.useFakeTimers();
+    try {
+      const h = makeHarness();
+      h.handlers.message?.(message('do the work', 'm1'));
+      h.handlers.message?.(message('/stop', 'm2'));
+
+      await vi.advanceTimersByTimeAsync(800);
+
+      expect(h.bridge.enqueue).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('阻塞中的命令持有会话顺序屏障，后续消息不能越过它提交', async () => {
+    vi.useFakeTimers();
+    try {
+      const h = makeHarness();
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      h.router.handle.mockImplementationOnce(async (text: string) => {
+        h.order.push(`handle:${text}`);
+        await gate;
+      });
+
+      h.handlers.message?.(message('/new', 'm1'));
+      h.handlers.message?.(message('next turn', 'm2'));
+      await vi.advanceTimersByTimeAsync(800);
+
+      expect(h.order).not.toContain('enqueue:text');
+
+      release();
+      await gate;
+      await vi.advanceTimersByTimeAsync(800);
+
+      expect(h.order.indexOf('handle:/new')).toBeLessThan(h.order.indexOf('enqueue:text'));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('/stop 绕过阻塞中的普通命令立即生效', async () => {
+    const h = makeHarness();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    h.router.handle.mockImplementationOnce(async () => {
+      await gate;
+    });
+
+    h.handlers.message?.(message('/new', 'm1'));
+    h.handlers.message?.(message('/stop', 'm2'));
+
+    await vi.waitFor(() =>
+      expect(h.bridge.interruptCurrentRunDetailed).toHaveBeenCalledWith({
+        userId: 'u1',
+        chatId: 'c1',
+      }),
+    );
+    release();
+    await gate;
+  });
+
   it('/stop 且无运行中进程 → 回「当前没有运行中的进程」', async () => {
     const h = makeHarness();
     h.handlers.message?.(message('/stop'));

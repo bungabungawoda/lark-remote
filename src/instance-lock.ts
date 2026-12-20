@@ -40,6 +40,9 @@ interface InstanceLockOptions {
   verifyIdentity?: LockIdentityVerifier;
 }
 
+type LockRead =
+  { kind: 'valid'; pid: number; name: string } | { kind: 'missing' } | { kind: 'invalid' };
+
 export class InstanceLock {
   private readonly verifyIdentity: LockIdentityVerifier;
 
@@ -63,9 +66,16 @@ export class InstanceLock {
       // 1) 原子创建：'wx' 在文件已存在时失败，正常路径一步到位。
       if (this.tryCreate()) return;
 
-      // 2) 锁已存在：活的就拒绝，无法证伪也拒绝（fail-open）。
-      const owner = this.readPidAndName(this.lockPath);
-      if (owner.pid && (await this.isHeldByLiveInstance(owner.pid, owner.name))) {
+      // 2) 锁已存在：活的就拒绝，无法证伪也拒绝（fail-closed）。
+      const owner = this.readLock(this.lockPath);
+      if (owner.kind === 'missing') {
+        await sleep(acquireBackoffMs());
+        continue;
+      }
+      if (owner.kind === 'invalid') {
+        throw new InstanceAlreadyRunningError(-1, this.lockPath);
+      }
+      if (await this.isHeldByLiveInstance(owner.pid, owner.name)) {
         throw new InstanceAlreadyRunningError(owner.pid, this.lockPath);
       }
 
@@ -85,9 +95,13 @@ export class InstanceLock {
       // 4) 复核夺到的锁：读→rename 之间可能已被新实例替换成活锁。
       // 内容与刚才读到的陈旧锁一致 = 同一个文件，直接沿用第 2 步的裁决（陈旧），
       // 不重复查身份（win32 上每次身份查询要拉 PowerShell）。
-      const stolen = this.readPidAndName(quarantine);
+      const stolen = this.readLock(quarantine);
+      if (stolen.kind !== 'valid') {
+        this.restoreQuarantine(quarantine);
+        throw new InstanceAlreadyRunningError(-1, this.lockPath);
+      }
       const unchanged = stolen.pid === owner.pid && stolen.name === owner.name;
-      if (!unchanged && stolen.pid && (await this.isHeldByLiveInstance(stolen.pid, stolen.name))) {
+      if (!unchanged && (await this.isHeldByLiveInstance(stolen.pid, stolen.name))) {
         this.restoreQuarantine(quarantine);
         throw new InstanceAlreadyRunningError(stolen.pid, this.lockPath);
       }
@@ -97,8 +111,11 @@ export class InstanceLock {
       bestEffortUnlink(quarantine);
       if (created) return;
 
-      const winner = this.readPidAndName(this.lockPath);
-      if (winner.pid && (await this.isHeldByLiveInstance(winner.pid, winner.name))) {
+      const winner = this.readLock(this.lockPath);
+      if (winner.kind === 'invalid') {
+        throw new InstanceAlreadyRunningError(-1, this.lockPath);
+      }
+      if (winner.kind === 'valid' && (await this.isHeldByLiveInstance(winner.pid, winner.name))) {
         throw new InstanceAlreadyRunningError(winner.pid, this.lockPath);
       }
       await sleep(acquireBackoffMs());
@@ -106,15 +123,16 @@ export class InstanceLock {
 
     // 有限重试耗尽：仍然拿不到，按「有（可能是陈旧的）锁存在」报错，
     // 不递归、不无界重试（并发启动风暴下宁可失败也不双开）。
+    const remaining = this.readLock(this.lockPath);
     throw new InstanceAlreadyRunningError(
-      this.readPidAndName(this.lockPath).pid ?? -1,
+      remaining.kind === 'valid' ? remaining.pid : -1,
       this.lockPath,
     );
   }
 
   release(): void {
-    const { pid } = this.readPidAndName(this.lockPath);
-    if (pid === process.pid) {
+    const owner = this.readLock(this.lockPath);
+    if (owner.kind === 'valid' && owner.pid === process.pid) {
       bestEffortUnlink(this.lockPath);
     }
   }
@@ -214,23 +232,20 @@ export class InstanceLock {
   }
 
   /** 读取锁文件内容（无副作用：不再在读取失败时 unlink 当前锁）。 */
-  private readPidAndName(file: string): {
-    pid: number | undefined;
-    name: string | undefined;
-  } {
+  private readLock(file: string): LockRead {
     let raw: string;
     try {
       raw = fs.readFileSync(file, 'utf-8').trim();
     } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { kind: 'missing' };
       getLogger().debug(`[instance-lock] failed to read lock file ${file}:`, err);
-      return { pid: undefined, name: undefined };
+      return { kind: 'invalid' };
     }
     const [pidStr, ...nameParts] = raw.split('\n');
     const pid = Number(pidStr);
     const name = nameParts.join('\n') || undefined;
-    if (Number.isInteger(pid) && pid > 0 && name) return { pid, name };
-    // Malformed or missing name — treat as corrupt/stale (caller quarantines it).
-    return { pid: undefined, name: undefined };
+    if (Number.isInteger(pid) && pid > 0 && name) return { kind: 'valid', pid, name };
+    return { kind: 'invalid' };
   }
 
   /**

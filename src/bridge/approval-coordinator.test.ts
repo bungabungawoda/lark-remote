@@ -170,6 +170,38 @@ describe('ApprovalCoordinator', () => {
   });
 
   describe('submit', () => {
+    it('重复 requestId 不复活 submitting 或 resolved 的审批', async () => {
+      let release!: () => void;
+      responder.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            release = resolve;
+          }),
+      );
+      const event = makeCommandEvent({ requestId: 1001 });
+      coordinator.onRequested(event);
+
+      const submitting = coordinator.submit({ action: 'accept' }, { requestId: 1001 });
+      coordinator.onRequested(event);
+
+      expect(coordinator.pendingCount()).toBe(0);
+      await expect(coordinator.submit({ action: 'decline' }, { requestId: 1001 })).rejects.toThrow(
+        /no longer pending/,
+      );
+      coordinator.onResolved(1001);
+      coordinator.onRequested(event);
+      expect(coordinator.pendingCount()).toBe(0);
+
+      release();
+      await submitting;
+      coordinator.onRequested(event);
+
+      expect(coordinator.pendingCount()).toBe(0);
+      await expect(coordinator.submit({ action: 'decline' }, { requestId: 1001 })).rejects.toThrow(
+        /no longer pending/,
+      );
+    });
+
     it('accepts a valid approval', async () => {
       const event = makeCommandEvent();
       coordinator.onRequested(event);

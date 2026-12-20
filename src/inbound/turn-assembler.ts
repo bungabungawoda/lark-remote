@@ -4,6 +4,7 @@
  */
 
 import { getLogger } from '../logger/index.js';
+import { bestEffortUnlink } from '../common/fs.js';
 import type { InboundEvent } from './event.js';
 import { isDownloadablePlaceholder } from './placeholder.js';
 import { buildPrompt } from './prompt.js';
@@ -59,6 +60,7 @@ interface Bucket {
   timer?: unknown;
   commitPromise?: Promise<void>;
   committed: boolean;
+  cancelled: boolean;
 }
 
 export class InboundTurnAssembler {
@@ -147,6 +149,27 @@ export class InboundTurnAssembler {
     await Promise.all(buckets.map((b) => this.flush(b.userId, b.chatId, reason)));
   }
 
+  /** 取消并丢弃尚未提交的 turn；已在途的媒体落定后也会清理。 */
+  cancel(userId: string, chatId: string): boolean {
+    const key = bucketKey(userId, chatId);
+    const bucket = this.buckets.get(key);
+    if (!bucket) return false;
+    bucket.cancelled = true;
+    bucket.committed = true;
+    if (bucket.timer !== undefined) {
+      this.clearTimer(bucket.timer);
+      bucket.timer = undefined;
+    }
+    this.buckets.delete(key);
+    for (const result of bucket.mediaOutcomes.values()) {
+      this.discardAttachments(result.attachments);
+    }
+    bucket.mediaOutcomes.clear();
+    this.discardAttachments(bucket.attachments);
+    bucket.attachments = [];
+    return true;
+  }
+
   /** 进程退出：丢弃定时器，避免悬挂。 */
   dispose(): void {
     this.disposed = true;
@@ -170,6 +193,7 @@ export class InboundTurnAssembler {
       mediaOutcomes: new Map(),
       windowElapsed: false,
       committed: false,
+      cancelled: false,
       nextMediaSequence: 0,
     };
     this.buckets.set(key, bucket);
@@ -205,9 +229,14 @@ export class InboundTurnAssembler {
     const tracked: Promise<void> = Promise.resolve(outcome)
       .then(
         (result) => {
+          if (bucket.cancelled) {
+            this.discardAttachments(result.attachments);
+            return;
+          }
           bucket.mediaOutcomes.set(sequence, result);
         },
         (err: unknown) => {
+          if (bucket.cancelled) return;
           this.pushRejected(bucket, {
             kind: 'file',
             reason: `下载失败: ${(err as Error)?.message ?? String(err)}`,
@@ -217,6 +246,7 @@ export class InboundTurnAssembler {
       )
       .then(() => {
         bucket.pendingOutcomes.delete(tracked);
+        if (bucket.cancelled) return;
         if (bucket.pendingOutcomes.size === 0) {
           const ordered = [...bucket.mediaOutcomes.entries()]
             .sort(([left], [right]) => left - right)
@@ -231,6 +261,10 @@ export class InboundTurnAssembler {
         }
       });
     bucket.pendingOutcomes.add(tracked);
+  }
+
+  private discardAttachments(attachments: readonly InboundAttachment[]): void {
+    for (const attachment of attachments) bestEffortUnlink(attachment.path);
   }
 
   private tryCommit(key: string, reason: CommitReason): Promise<void> {

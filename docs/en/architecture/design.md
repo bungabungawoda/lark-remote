@@ -440,7 +440,10 @@ Feishu WebSocket provides at-least-once delivery; the same event may be pushed m
 
 ### 9.9 Process and Singleton
 
-Only one lark-remote main process can run simultaneously per `configDir`. On startup, `InstanceLock` reads `<configDir>/lark-remote.pid`: if the pid is still alive, it refuses to start; if the pid no longer exists, it overwrites the stale lock; on process exit, only the lock belonging to the current pid is cleaned up.
+Only one lark-remote main process can run simultaneously per `configDir`. On startup, `InstanceLock` reads
+`<configDir>/lark-remote.pid`: if the pid is still alive, it refuses to start; if the pid no longer exists, it
+overwrites the stale lock. An existing lock that cannot be read or parsed is treated as held and is not
+reclaimed. On process exit, only the lock belonging to the current pid is cleaned up.
 
 When lark-remote crashes, agent child processes become orphans. Every time a runner slot is created for a (workspace, agent) pair (`Bridge.getRunner` → `runner.killOrphan()`), lark-remote reads `<configDir>/<agent>-*.pid` (isolated by workspace), first verifies process identity (`ps -o command=` matching binary to prevent pid-reuse mistaken kills), then sends SIGTERM to the entire process group; on lark-remote exit (`process.on('exit'|'SIGINT'|'SIGTERM')`), it sends SIGTERM+SIGKILL cleanup to the process group and deletes pid files.
 

@@ -640,7 +640,9 @@ cardAction）。300ms 挡飞书瞬时重投递（<100ms 级），放过用户连
 
 ### 9.9 进程与单例
 
-同一 `configDir` 只能同时运行一个 lark-remote 主进程。启动时 `InstanceLock` 读取 `<configDir>/lark-remote.pid`：若 pid 仍存活则拒绝启动，若 pid 已不存在则覆盖陈旧锁；进程退出时只清理属于当前 pid 的锁。
+同一 `configDir` 只能同时运行一个 lark-remote 主进程。启动时 `InstanceLock` 读取
+`<configDir>/lark-remote.pid`：若 pid 仍存活则拒绝启动，若 pid 已不存在则覆盖陈旧锁；锁文件存在但
+无法读取或解析时按占用处理，不接管。进程退出时只清理属于当前 pid 的锁。
 
 lark-remote 崩溃时 agent 子进程变孤儿。每次为某个 (workspace, agent) 槽位创建 runner 时
 （`Bridge.getRunner` → `runner.killOrphan()`）读 `<configDir>/<agent>-*.pid`（按 workspace

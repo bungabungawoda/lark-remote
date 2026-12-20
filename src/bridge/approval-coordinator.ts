@@ -24,6 +24,8 @@ interface TrackedApproval {
   timeoutTimer: ReturnType<typeof setTimeout> | null;
   /** 本次审批的超时窗口（ms）：响应失败回滚 pending 时按同一窗口重新计时。 */
   timeoutMs: number;
+  /** 服务端明确 resolved 或审批过期后，同一 requestId 可以被重新发起。 */
+  reissueAllowed: boolean;
   /** AskUserQuestion 已答问题索引 → 答案 label[]（kind === 'question'）。 */
   answers?: Map<number, string[]>;
   /** AskUserQuestion 补充说明（Codex user_note）：问题索引 → 文本。 */
@@ -76,8 +78,16 @@ export class ApprovalCoordinator {
     const timeoutMs = event.timeoutMs ?? this.approvalTimeoutMs;
     const existing = this.approvals.get(event.requestId);
     if (existing) {
-      // Already tracked — update state
+      if (
+        existing.state !== 'pending' &&
+        !(existing.state === 'resolved' && existing.reissueAllowed) &&
+        existing.state !== 'expired'
+      ) {
+        return;
+      }
       existing.state = 'pending';
+      existing.reissueAllowed = false;
+      // Already tracked — update state
       existing.view = this.reapplyRecordedAnswers(existing, event.view);
       existing.timeoutMs = timeoutMs;
       // 重投必须重新计时：上一路的计时器在 resolved/expired 时已清掉，不重装
@@ -94,6 +104,7 @@ export class ApprovalCoordinator {
       createdAt: Date.now(),
       timeoutTimer: null,
       timeoutMs,
+      reissueAllowed: false,
     };
 
     this.approvals.set(event.requestId, tracked);
@@ -105,7 +116,9 @@ export class ApprovalCoordinator {
     const tracked = this.approvals.get(requestId);
     if (!tracked) return;
 
+    const wasSubmitting = tracked.state === 'submitting';
     tracked.state = 'resolved';
+    tracked.reissueAllowed = !wasSubmitting;
     this.clearTimer(tracked);
   }
 
@@ -585,6 +598,7 @@ export class ApprovalCoordinator {
     const tracked = this.approvals.get(requestId);
     if (!tracked || tracked.state !== 'pending') return;
     tracked.state = 'expired';
+    tracked.reissueAllowed = true;
     this.clearTimer(tracked);
     // 闭环：审批过期时向 server 发送 cancel（真实协议决策空间中的「停止等待」语义），
     // 避免 server 无限等待审批响应。decline 仅是本桥 UI 安全兜底，不在真实协议内。
