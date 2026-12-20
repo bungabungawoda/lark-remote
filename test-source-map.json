@@ -1,0 +1,99 @@
+{
+  "suites": {
+    "infra-bridge": [
+      "src/bridge/**",
+      "src/inbound/**"
+    ],
+    "infra-card": [
+      "src/card/**"
+    ],
+    "infra-connector": [
+      "src/connector/**"
+    ],
+    "infra-router": [
+      "src/router/**"
+    ],
+    "infra-session": [
+      "src/session/*.ts",
+      "src/session/common/**"
+    ],
+    "infra-runner": [
+      "src/runner/*.ts",
+      "src/runner/common/**",
+      "src/wiring/**"
+    ],
+    "infra-config": [
+      "src/config/**",
+      "src/persistence/**"
+    ],
+    "infra-order": [
+      "src/order/**"
+    ],
+    "infra-platform": [
+      "src/platform/**"
+    ],
+    "infra-misc": [
+      "src/common/**",
+      "src/git/**",
+      "src/logger/**",
+      "src/send/**",
+      "src/update/**",
+      "src/workspace/**"
+    ],
+    "agent-claude": [
+      "src/runner/claude/**",
+      "src/session/claude/**",
+      "src/router/config/claude.ts"
+    ],
+    "agent-codex": [
+      "src/runner/codex/**",
+      "src/session/codex/**",
+      "src/config/codex-config.ts",
+      "src/router/config/codex.ts"
+    ],
+    "agent-opencode": [
+      "src/runner/opencode/**",
+      "src/session/opencode/**",
+      "src/config/opencode-config.ts",
+      "src/router/config/opencode.ts"
+    ],
+    "agent-pi": [
+      "src/runner/pi/**",
+      "src/session/pi/**",
+      "src/config/pi-config.ts",
+      "src/router/config/pi.ts"
+    ],
+    "agent-kimi": [
+      "src/runner/kimi/**",
+      "src/session/kimi/**",
+      "src/config/kimi-config.ts",
+      "src/router/config/kimi.ts"
+    ],
+    "agent-dsh": [
+      "src/dsh/**",
+      "src/runner/dsh/**",
+      "src/session/dsh/**",
+      "src/router/config/dsh.ts"
+    ],
+    "agent-bash": [
+      "src/runner/bash/**"
+    ],
+    "agent-codebuddy": [
+      "src/runner/codebuddy/**",
+      "src/session/codebuddy/**",
+      "src/config/codebuddy-catalog.ts",
+      "src/config/codebuddy-config.ts",
+      "src/config/codebuddy-model-state.ts",
+      "src/router/config/codebuddy.ts"
+    ],
+    "agent-qoder": [
+      "src/runner/qoder/**",
+      "src/session/qoder/**",
+      "src/config/qoder-config.ts",
+      "src/router/config/qoder.ts"
+    ]
+  },
+  "fullTestFallback": [
+    "src/*.ts"
+  ]
+}

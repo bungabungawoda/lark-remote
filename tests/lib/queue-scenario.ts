@@ -12,6 +12,7 @@ import {
   createStubRunner,
   createStubSessionReaderRegistry,
 } from './bridge-stubs.js';
+import { rmRf } from './tmp-cleanup.js';
 import { waitForOrThrow } from './wait-for.js';
 
 export interface TwoTaskQueueScenario {
@@ -165,5 +166,5 @@ export function makeQueueTestContext(): QueueTestContext {
 
 /** 测试收尾：清理 tmpDir（beforeEach/afterEach 配对使用）。 */
 export function cleanupQueueTestContext(ctx: QueueTestContext): void {
-  fs.rmSync(ctx.tmpDir, { recursive: true, force: true });
+  rmRf(ctx.tmpDir);
 }

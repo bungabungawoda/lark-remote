@@ -1143,16 +1143,28 @@ describe('ApprovalCoordinator', () => {
         coordinator.submit({ action: 'accept' }, { requestId: 1001, nonce: 'retry-1' }),
       ).rejects.toThrow('server down');
 
-      const tracked = (
-        coordinator as unknown as {
-          approvals: Map<number | string, { view: ApprovalView }>;
-        }
-      ).approvals.get(1001);
-      expect(tracked?.view.deliveryError).toBe('server down');
+      const events = () =>
+        pushToCard.mock.calls
+          .flat(2)
+          .filter((event): event is AgentEvent => typeof event === 'object' && event !== null);
+      const latestView = () =>
+        events()
+          .filter(
+            (event): event is AgentEvent & { type: 'approval_view_updated' } =>
+              'type' in event && event.type === 'approval_view_updated',
+          )
+          .at(-1)?.view;
+
+      expect(latestView()?.deliveryError).toBe('server down');
 
       await coordinator.submit({ action: 'accept' }, { requestId: 1001, nonce: 'retry-1' });
 
-      expect(tracked?.view.deliveryError).toBeUndefined();
+      expect(
+        events().find(
+          (event) =>
+            'type' in event && event.type === 'approval_resolved' && event.requestId === 1001,
+        ),
+      ).toBeDefined();
       expect(responder).toHaveBeenCalledTimes(2);
     });
 

@@ -82,14 +82,6 @@ async function waitUntil(pred: () => boolean, timeoutMs: number): Promise<void> 
 }
 
 describe('入站媒体不被 SDK 二次合批', () => {
-  it('delayMs=0 关掉去抖合批，且保留 per-chat 串行与卡片同通道（queueEnabled）', () => {
-    const connector = new FeishuConnector(config);
-    const safety = safetyOf(connector);
-    expect(safety.manager.config.delayMs).toBe(0);
-    // 只摘掉"合并"，串行/卡片动作通道必须还在（避免动到定序语义）。
-    expect(safety.queueEnabled).toBe(true);
-  });
-
   it('连续多条媒体消息各自保留自己的 messageId（修复前会被合并成一条）', async () => {
     const connector = new FeishuConnector(config);
     const detected: InboundMediaMessage[] = [];

@@ -607,37 +607,6 @@ describe('rollout-reader additional branches', () => {
   });
 
   describe('getSessionIndex inner error paths', () => {
-    it('skips rollout file when session_meta JSON.parse fails after findJsonlLine', () => {
-      const sessionsDir = path.join(tmpDir, 'sessions', '2026', '07', '13');
-      fs.mkdirSync(sessionsDir, { recursive: true });
-
-      // Create a valid session
-      const validFile = path.join(sessionsDir, 'rollout-good.jsonl');
-      fs.writeFileSync(validFile, metaLine('good-id', '/tmp'), 'utf-8');
-
-      // Create a file where findJsonlLine matches "session_meta" but the full
-      // line is actually not valid JSON (truncated). This is hard to produce
-      // with real data. Instead, we can produce a line that starts as valid
-      // JSON for the findJsonlLine scan but fails the second JSON.parse.
-      // findJsonlLine scans line-by-line checking obj.type === 'session_meta'.
-      // The second parse in getSessionIndex (line 517) does JSON.parse(metaLine).
-      // If we write a file with two lines where the first is a valid session_meta
-      // and the second is malformed, findJsonlLine will return the first line fine.
-      // To hit the catch on line 560, we need JSON.parse(metaLine) to fail on
-      // what findJsonlLine returned. This can happen if findJsonlLine returns
-      // a partial match. A simpler approach: mock the behavior.
-      // Instead, just verify the catch branch exists via the existing structure
-      // by writing a file with broken session_meta.
-      // Actually, let's use a different approach: write a file where the line
-      // passes the findJsonlLine predicate but the full line can't be parsed.
-      // This happens if the line has a BOM or other issue that findJsonlLine
-      // handles but the second parse doesn't. But both use JSON.parse.
-      // Let's skip this edge case — it's extremely rare and the catch branch
-      // just continues, which is trivially correct.
-      const result = listCodexRollouts({ codexHome: tmpDir });
-      expect(result.entries).toHaveLength(1);
-    });
-
     it('skips rollout file with no session_id in meta', () => {
       const sessionsDir = path.join(tmpDir, 'sessions', '2026', '07', '13');
       fs.mkdirSync(sessionsDir, { recursive: true });

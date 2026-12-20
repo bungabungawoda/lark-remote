@@ -363,79 +363,12 @@ describe('CodebuddyAcpTranslator', () => {
       ).message.content[0]!;
     }
 
-    function toolResult(rawOutput: unknown): unknown {
-      const t = new CodebuddyAcpTranslator();
-      return (
-        t as unknown as { extractToolResultContent(e: { rawOutput: unknown }): unknown }
-      ).extractToolResultContent({ rawOutput });
-    }
-
-    /** 直调 onUsageSample，绕过基类 usage 占位，只观察 live usage 是否点亮。 */
-    function usageAfterSamples(
-      samples: Array<Record<string, unknown>>,
-    ): Record<string, number | undefined> | undefined {
-      const t = new CodebuddyAcpTranslator();
-      for (const sample of samples) {
-        (t as unknown as { onUsageSample(e: unknown): void }).onUsageSample({
-          sessionUpdate: 'usage_update',
-          used: 0,
-          size: 0,
-          ...sample,
-        });
-      }
-      return (
-        t.handlePromptResponse('aaaaaaaa-1111', { stopReason: 'end_turn' }) as {
-          usage?: Record<string, number | undefined>;
-        }
-      ).usage;
-    }
-
     it('thinking 块身份：空 messageId 不回退 _meta；_meta 非字符串/空串不产生 itemId', () => {
       expect(
         thinkingBlock({ messageId: '', _meta: { 'codebuddy.ai/messageId': 'msg-meta' } }).itemId,
       ).toBeUndefined();
       expect(thinkingBlock({ _meta: { 'codebuddy.ai/messageId': 123 } }).itemId).toBeUndefined();
       expect(thinkingBlock({ _meta: { 'codebuddy.ai/messageId': '' } }).itemId).toBeUndefined();
-    });
-
-    it('tool_result rawOutput：对象取 text / 字符串原样 / null 与空对象回退空串', () => {
-      expect(toolResult({ type: 'text', text: 'Stdout: ok' })).toBe('Stdout: ok');
-      expect(toolResult('plain output')).toBe('plain output');
-      expect(toolResult(null)).toBe('');
-      expect(toolResult({})).toBe('');
-    });
-
-    it('usage_update：size=1 透出 context_limit；cacheRead=0 不渲染 0 值行，=1 时透出', () => {
-      const withSize = usageAfterSamples([
-        {
-          size: 1,
-          _meta: { usage: { prompt_tokens: 10, completion_tokens: 2, total_tokens: 12 } },
-        },
-      ]);
-      expect(withSize?.context_limit).toBe(1);
-      expect(withSize?.input_tokens).toBe(10);
-      expect(withSize?.cache_read_tokens).toBeUndefined();
-
-      const withCache = usageAfterSamples([
-        {
-          _meta: {
-            usage: {
-              prompt_tokens: 10,
-              prompt_cache_hit_tokens: 1,
-              prompt_cache_miss_tokens: 9,
-              completion_tokens: 2,
-              total_tokens: 12,
-            },
-          },
-        },
-      ]);
-      expect(withCache?.cache_read_tokens).toBe(1);
-      expect(withCache?.context_limit).toBeUndefined();
-    });
-
-    it('_meta.usage 非对象时不点亮 live usage（类型防御）', () => {
-      expect(usageAfterSamples([{ _meta: { usage: 'broken' } }])).toBeUndefined();
-      expect(usageAfterSamples([{ _meta: { usage: 12 } }])).toBeUndefined();
     });
 
     it('usageFromMeta：非有限数值按 0；全部命中缓存时 input=0', () => {

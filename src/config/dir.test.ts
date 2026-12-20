@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import os from 'node:os';
 import path from 'node:path';
-import { parseCliArgs, printVersion, resolveConfigDir } from './dir.js';
+import { ordersPathForConfigDir, parseCliArgs, printVersion, resolveConfigDir } from './dir.js';
 
 describe('resolveConfigDir tilde expansion', () => {
   it('expands ~ and ~/ for posix-style input', () => {
@@ -18,6 +18,13 @@ describe('resolveConfigDir tilde expansion', () => {
     // 断言与 path.resolve 全等而非 endsWith 字面量：win32 上 resolve 产出
     // 反斜杠分隔符，endsWith('relative/dir') 恒 false（Windows CI 实测）。
     expect(resolveConfigDir('relative/dir')).toBe(path.resolve('relative/dir'));
+  });
+});
+
+describe('ordersPathForConfigDir', () => {
+  it('keeps orders inside the configured directory', () => {
+    const configDir = path.join('workspace', 'config');
+    expect(ordersPathForConfigDir(configDir)).toBe(path.join(configDir, 'orders.json'));
   });
 });
 

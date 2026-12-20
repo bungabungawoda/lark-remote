@@ -26,6 +26,8 @@
     "format": "prettier --write 'src/**/*.ts' 'tests/**/*.ts'",
     "format:check": "prettier --check 'src/**/*.ts' 'tests/**/*.ts'",
     "test": "vitest run",
+    "test:changed": "bun scripts/run-changed-tests.ts",
+    "test:classification": "npx tsx scripts/verify-test-classification.ts",
     "test:watch": "vitest",
     "test:bridge": "vitest run --project infra-bridge",
     "test:card": "vitest run --project infra-card",

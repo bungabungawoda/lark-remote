@@ -42,6 +42,10 @@ export function setConfigDir(dir: string): void {
   cachedConfigDir = dir;
 }
 
+export function ordersPathForConfigDir(configDir: string): string {
+  return path.join(configDir, 'orders.json');
+}
+
 export function parseCliArgs(args: string[] = process.argv.slice(2)): CliArgs {
   const result: CliArgs = {};
 

@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { buildLsCommand } from '../../src/router/commands/ls.js';
+import { escapeMarkdown } from '../../src/card/card-kit.js';
 import type { CommandContext } from '../../src/bridge/index.js';
 import { writeSizedFile } from '../lib/sized-file.js';
 
@@ -49,7 +50,7 @@ describe('formatBytes via /ls file card', () => {
     it(`renders ${size} bytes as ${expected}`, () => {
       const filePath = path.join(tmpDir, `f-${size}.bin`);
       writeSizedFile(filePath, size);
-      expect(fileCardFirstLine(filePath)).toBe(`\`${filePath}\`\n${expected}`);
+      expect(fileCardFirstLine(filePath)).toBe(`\`${escapeMarkdown(filePath)}\`\n${expected}`);
     });
   }
 });

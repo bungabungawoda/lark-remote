@@ -4,6 +4,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { CommandRouter } from '../router/index.js';
 import { SessionStore } from '../session/index.js';
 import { AppConfigSchema, type AppConfig } from '../config/index.js';
+import { escapeMarkdown } from '../card/card-kit.js';
 import { createMockBridge, createStubSessionReaderRegistry } from '../../tests/lib/bridge-stubs.js';
 import { expectNoV1ActionContainer } from '../../tests/lib/card-view.js';
 import { makeTempDir } from '../../tests/lib/temp-dir.js';
@@ -140,8 +141,8 @@ describe('ls tilde expansion', () => {
     expect(bodyText).toContain(norm(homeDir));
     // The header div should show homeDir as the listed directory
     const headerDiv = card.body.elements[0];
-    const headerContent = JSON.stringify(headerDiv);
-    expect(headerContent).toContain(norm(homeDir));
+    const headerContent = (headerDiv as { text?: { content?: string } }).text?.content ?? '';
+    expect(headerContent).toContain(escapeMarkdown(homeDir));
   });
 
   it('test_anchor_ls_tilde_with_subpath_expands_correctly', async () => {
@@ -161,8 +162,8 @@ describe('ls tilde expansion', () => {
     expect(bodyText).toContain(norm(projectsDir));
     // The header div should show projectsDir as the listed directory
     const headerDiv = card.body.elements[0];
-    const headerContent = JSON.stringify(headerDiv);
-    expect(headerContent).toContain(norm(projectsDir));
+    const headerContent = (headerDiv as { text?: { content?: string } }).text?.content ?? '';
+    expect(headerContent).toContain(escapeMarkdown(projectsDir));
   });
 
   it('test_anchor_ls_invalid_path_returns_error_not_fallback', async () => {

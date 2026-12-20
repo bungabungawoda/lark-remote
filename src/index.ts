@@ -7,6 +7,7 @@ import {
   setConfigDir,
   printHelp,
   printVersion,
+  ordersPathForConfigDir,
 } from './config/dir.js';
 import { applyConfigDirPick } from './config/pick-dir.js';
 import { FeishuConnector } from './connector/index.js';
@@ -449,7 +450,7 @@ function wire(boot: BootstrapContext): WiredApp {
     config,
     configPath: path.join(configDir, 'config.yaml'),
     workspacePath: path.join(configDir, 'workspace.json'),
-    ordersPath: path.join(configDir, 'orders.json'),
+    ordersPath: ordersPathForConfigDir(configDir),
     restartSpawner: () => spawnReplacementBridge(path.join(configDir, 'logs'), configDir),
     sessionReaderRegistry,
     devMode: cliArgs.dev,

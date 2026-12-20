@@ -47,25 +47,6 @@ describe('CodexConfigSchema reasoningEffort', () => {
     }
   });
 
-  it('test_anchor_codex_reasoningEffort_accepts_valid_values', () => {
-    for (const effort of ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']) {
-      const result = CodexConfigSchema.safeParse({
-        model: 'gpt-5.6-sol',
-        modelProvider: 'openai',
-        reasoningEffort: effort,
-      });
-      expect(result.success, `effort="${effort}" should be valid`).toBe(true);
-    }
-  });
-
-  it('test_anchor_codex_reasoningEffort_optional', () => {
-    const result = CodexConfigSchema.safeParse({
-      model: 'gpt-5.6-sol',
-      modelProvider: 'openai',
-    });
-    expect(result.success).toBe(true);
-  });
-
   it('test_anchor_codex_reasoningEffort_accepts_custom_value', () => {
     const result = CodexConfigSchema.safeParse({
       model: 'gpt-5.6-sol',

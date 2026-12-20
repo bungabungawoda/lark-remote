@@ -6,6 +6,7 @@
  * 1. 每个 .test.ts 文件至少被一个 project 包含
  * 2. 没有文件被多个 project 包含
  * 3. 映射中的 glob 路径确实匹配到文件
+ * 4. 源码改动映射到已有测试套件，未归属源码只能走显式全量回退
  */
 
 import { readFileSync } from 'fs';
@@ -20,8 +21,16 @@ interface Classification {
   [project: string]: string[];
 }
 
+interface SourceMap {
+  suites: Record<string, string[]>;
+  fullTestFallback: string[];
+}
+
 const classification: Classification = JSON.parse(
   readFileSync(resolve(root, 'test-classification.json'), 'utf-8'),
+);
+const sourceMap: SourceMap = JSON.parse(
+  readFileSync(resolve(root, 'test-source-map.json'), 'utf-8'),
 );
 
 /**
@@ -113,11 +122,45 @@ for (const [project, includes] of Object.entries(classification)) {
   }
 }
 
+const sourceFiles = collect('src/**/*.ts').filter((file) => !file.endsWith('.test.ts'));
+const unknownSourceSuites = Object.keys(sourceMap.suites).filter(
+  (suite) => !(suite in classification),
+);
+if (unknownSourceSuites.length > 0) {
+  console.error('❌ Source map references unknown suites:');
+  for (const suite of unknownSourceSuites) console.error(`  ${suite}`);
+}
+
+const sourcePatternFiles = new Map<string, Set<string>>();
+for (const [suite, patterns] of Object.entries(sourceMap.suites)) {
+  const files = new Set<string>();
+  for (const pattern of patterns) {
+    const matched = collect(pattern).filter((file) => !file.endsWith('.test.ts'));
+    if (matched.length === 0) emptyPatterns.push(`source:${suite}: ${pattern}`);
+    for (const file of matched) files.add(file);
+  }
+  sourcePatternFiles.set(suite, files);
+}
+
+const fallbackFiles = new Set<string>();
+for (const pattern of sourceMap.fullTestFallback) {
+  const matched = collect(pattern).filter((file) => !file.endsWith('.test.ts'));
+  if (matched.length === 0) emptyPatterns.push(`source-fallback: ${pattern}`);
+  for (const file of matched) fallbackFiles.add(file);
+}
+
+const mappedSources = new Set(fallbackFiles);
+for (const files of sourcePatternFiles.values()) {
+  for (const file of files) mappedSources.add(file);
+}
+const unmappedSources = sourceFiles.filter((file) => !mappedSources.has(file));
+if (unmappedSources.length > 0) {
+  console.error('❌ UNMAPPED source files:');
+  for (const file of unmappedSources) console.error(`  ${file}`);
+}
 if (emptyPatterns.length > 0) {
   console.error('⚠️  EMPTY patterns (match no files):');
-  for (const p of emptyPatterns) {
-    console.error(`  ${p}`);
-  }
+  for (const pattern of emptyPatterns) console.error(`  ${pattern}`);
 }
 
 // Summary
@@ -129,9 +172,18 @@ console.log(`  Files covered by classification: ${totalCovered}`);
 console.log(`  Uncovered: ${uncovered.length}`);
 console.log(`  Duplicates: ${duplicates.length}`);
 console.log(`  Empty patterns: ${emptyPatterns.length}`);
+console.log(`  Production source files: ${sourceFiles.length}`);
+console.log(`  Mapped source files: ${sourceFiles.length - unmappedSources.length}`);
+console.log(`  Source suites mapped: ${Object.keys(sourceMap.suites).length}`);
 
-if (uncovered.length === 0 && duplicates.length === 0) {
-  console.log('\n✅ All test files are covered with no duplicates.');
+if (
+  uncovered.length === 0 &&
+  duplicates.length === 0 &&
+  emptyPatterns.length === 0 &&
+  unknownSourceSuites.length === 0 &&
+  unmappedSources.length === 0
+) {
+  console.log('\n✅ Test ownership and source-to-suite mappings are complete.');
   process.exit(0);
 } else {
   process.exit(1);
