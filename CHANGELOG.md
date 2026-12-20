@@ -42,7 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### 变更
 
-- **源码注释与重复实现收敛**：长注释压成首行摘要，完整原文归档到 `docs/zh/architecture/inline-notes.md`；新增 `budget` / `budget:check` 与 code-halving 契约测试，源码行数降至 59,095 行（2026-12-10 实测）。无用户可见行为变化
+- **源码注释与重复实现收敛**：长注释压成首行摘要，完整原文在发布时归档；新增 `budget` / `budget:check` 与 code-halving 契约测试，源码行数降至 59,095 行（2026-12-10 实测）。无用户可见行为变化
 
 ### 测试
 
