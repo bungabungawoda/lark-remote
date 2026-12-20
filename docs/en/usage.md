@@ -36,6 +36,16 @@ bun install -g "$(pwd)"   # Relative path `.` is resolved by bun as an empty pac
 lark-remote
 ```
 
+### Let agents send files
+
+An agent that lark-remote starts directly can use `lark-remote send <file>` to send a file or image to the current chat. lark-remote does not add this command to the agent prompt. If an agent needs to use the command, tell the agent to use it.
+
+- The command sends one regular file at a time. If the content is a PNG, JPEG, GIF, or WebP image, lark-remote sends an image message. For all other files, lark-remote sends a file message. Videos such as MP4, MOV, and WebM use file messages. Documents such as PDF, Office, text, CSV, and ZIP also use file messages.
+- The command waits for Feishu to confirm delivery, then exits. On success, the command writes no output and exits with code 0. On failure, the command writes the error to stderr and exits with a non-zero code.
+- Each lark-remote instance has a separate send entry for each chat. If an agent does not have an entry for its chat, the command fails. The command does not try to send through another instance.
+- Send entries remain available after the instance restarts. To revoke an entry, delete the matching record in `<configDir>/send/capabilities/`. The entry stops working immediately.
+- Sessions in external hosts such as DSH do not have this entry.
+
 ---
 
 ## 3. Configuration
