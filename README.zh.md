@@ -6,9 +6,36 @@
 [![npm](https://img.shields.io/npm/v/lark-remote.svg)](https://www.npmjs.com/package/lark-remote)
 [![CI](https://github.com/bungabungawoda/lark-remote/actions/workflows/ci.yml/badge.svg)](https://github.com/bungabungawoda/lark-remote/actions/workflows/ci.yml)
 
-飞书私聊 ↔ 本地 Coding Agent 桥接。在飞书里和 Claude Code（或 Codex / opencode / pi / Kimi / DSH / CodeBuddy / Qoder）对话，agent 在你指定的本地目录里读写文件、跑命令，执行过程以 CardKit 2.0 卡片**单卡实时流式**呈现。
+lark-remote 是面向单用户开发者的飞书（Lark）私聊 ↔ 本地 Coding Agent 桥接工具。在飞书里发一条消息，Claude Code、Codex、opencode、pi、Kimi、DSH、CodeBuddy 或 Qoder 就会在你指定的本地目录中读写文件、执行命令，每次运行以一张 CardKit 2.0 卡片实时流式呈现。代码执行和凭据始终留在本机。
 
-单用户、p2p 私聊场景设计，不修改 agent 的 system prompt。
+本工具面向单用户、p2p 私聊场景设计，不修改 agent 的 system prompt。
+
+## 能力速览
+
+| | |
+| --- | --- |
+| **适用人群** | 希望通过飞书私聊远程指挥本地 Coding Agent 的个人开发者 |
+| **支持的 Agent** | Claude Code、Codex、opencode、pi、Kimi、DSH、CodeBuddy、Qoder |
+| **运行平台** | macOS、Linux、Windows 10+（原生 Windows 已真机验证） |
+| **运行环境** | Node.js 20+；每个配置目录仅允许一个 `lark-remote` 实例 |
+| **交互方式** | 飞书私聊；每次运行使用一张 CardKit 2.0 卡片实时更新 |
+| **代码运行位置** | 本机：通过已配置的 Agent CLI 或本地 DSH Web Host |
+| **数据边界** | 飞书凭据保存在本地 `config.yaml`；Agent 输出、命令结果、卡片和工作区元数据（路径、分支/worktree 名称）会发送到飞书 |
+| **开源协议** | MIT |
+
+## 适用与不适用场景
+
+**适合：**
+
+- 你是个人开发者，希望从飞书私聊远程指挥 Claude Code、Codex 或其他受支持的 Agent。
+- 本机保持开机，且对应 Agent CLI 已完成安装和登录。
+- 你希望在一个聊天卡片里查看实时进度、处理审批、浏览文件和控制会话。
+
+**不适合：**
+
+- 你需要多人协作、团队 RBAC、审计日志或群聊机器人。
+- 你需要不依赖本地开发机的纯云端托管服务。
+- 你准备对生产或共享仓库执行无人值守命令。
 
 ![流式卡片演示](docs/images/demo.gif)
 
@@ -120,9 +147,16 @@ lark-remote 启动后不在终端输出，运行日志写入 `~/.lark-remote/log
 **复制分身（`/clone`）**：想在另一个项目/机器目录旁跑一个独立 lark-remote 实例时，发 `/clone 名字` 即可——当前配置目录会被克隆为 `<configDir>-<名字>`（除飞书凭据外全部复制），二维码以图片消息发进私聊引导你扫码创建一个全新飞书应用；扫码成功后自动完成绑定，workspace 别名、常用指令、工作目录与会话状态一并迁移，新实例自动拉起并可直接续聊。也可直接点 `/help` 卡片上的「/clone」按钮。详见 [docs/zh/usage.md](docs/zh/usage.md)。
 
 往飞书私聊发**图片/文件**会自动保存到当前目录的 `.lark-remote-temp/<YYYYMMDDHHmm>/`
-（建议把 `.lark-remote-temp/` 加进项目 `.gitignore`），保存提示里会带上目录完整路径，
-随后说「请处理刚才保存的文件」（或直接把提示转给 agent）即可让 agent 直接读本地文件。
-更多用法见 [docs/zh/usage.md](docs/zh/usage.md)。
+（建议把 `.lark-remote-temp/` 加进项目 `.gitignore`），文件绝对路径会自动写入 agent 的 prompt，
+因此可以直接让 agent 处理刚保存的文件。更多用法见 [docs/zh/usage.md](docs/zh/usage.md)。
+
+## 安全与数据流
+
+- **凭据留在本地。** 飞书应用凭据保存在 `<configDir>/config.yaml`，切勿提交到仓库；DSH 兜底 token 仅存在于 YAML，不会显示在 `/config` 卡片上。
+- **命令在本机执行。** lark-remote 会启动你选择的 Agent CLI（或连接本地 DSH Web Host），文件修改与 shell 命令以当前用户权限运行。
+- **发送到飞书的内容。** Agent 输出、命令结果、流式卡片，以及路径、分支名、worktree 名等工作区元数据会发送到你的飞书私聊。
+- **仅限单用户私聊。** 请勿在群聊或共享账号中使用；审批提示是人工闸门，不是沙箱，`bypassPermissions` 会跳过闸门。
+- 完整安全模型与已知风险见 [SECURITY.md](SECURITY.md)。
 
 ## 测试
 
@@ -138,16 +172,14 @@ FEISHU_LIVE_TEST=1 bun run test tests/feishu-live/feishu-reaction-emoji-live.tes
 
 ## 文档
 
-完整文档目录 [`docs/`](docs/)：
+按任务选择入口：
 
-- 入门指南：[`docs/zh/getting-started.md`](docs/zh/getting-started.md)
-- 使用指南（安装、命令、工作流示例）：[`docs/zh/usage.md`](docs/zh/usage.md)
-- 整体设计、JSONL 事件、已知坑点：[`docs/zh/architecture/design.md`](docs/zh/architecture/design.md)
-- Git 感知（`/status` + Run 卡）：[`docs/zh/architecture/git-awareness.md`](docs/zh/architecture/git-awareness.md)
-- 单卡流式架构与飞书验收：[`docs/zh/architecture/streaming-card.md`](docs/zh/architecture/streaming-card.md)
-- 新增 agent 接入模板：[`docs/zh/guides/add-new-agent.md`](docs/zh/guides/add-new-agent.md)
-- Codex 配置卡片指南：[`docs/zh/guides/codex-config.md`](docs/zh/guides/codex-config.md)
-- 飞书 CardKit 2.0 组件参考：[飞书开放平台官方文档](https://open.feishu.cn/document/feishu-cards/card-json-v2-components/component-json-v2-overview)
+- **第一次使用：** [入门指南](docs/zh/getting-started.md) —— 前置条件、扫码创建应用、发送第一条消息与排障。
+- **日常使用：** [使用指南](docs/zh/usage.md) —— 安装、配置、完整命令与工作流示例。
+- **配置相关：** [Codex 配置卡片指南](docs/zh/guides/codex-config.md) 与 [新增 Agent 接入模板](docs/zh/guides/add-new-agent.md)。
+- **架构设计：** [运行原理](docs/zh/architecture/how-it-works.md)、[整体设计](docs/zh/architecture/design.md)、[单卡流式架构](docs/zh/architecture/streaming-card.md)、[Git 感知](docs/zh/architecture/git-awareness.md)、[Token 用量口径](docs/zh/architecture/token-usage-scope.md) 与 [CardKit 2.0 布局指南](docs/zh/cardkit-layout.md)。
+- **完整索引：** [docs/](docs/README.md)（中英文文档入口）。
+- **外部参考：** [飞书 CardKit 2.0 组件文档](https://open.feishu.cn/document/feishu-cards/card-json-v2-components/component-json-v2-overview)。
 
 > 本包为纯 CLI 工具，不提供编程 API。
 

@@ -6,9 +6,34 @@ English | [简体中文](README.zh.md)
 [![npm](https://img.shields.io/npm/v/lark-remote.svg)](https://www.npmjs.com/package/lark-remote)
 [![CI](https://github.com/bungabungawoda/lark-remote/actions/workflows/ci.yml/badge.svg)](https://github.com/bungabungawoda/lark-remote/actions/workflows/ci.yml)
 
-A bridge between Feishu (Lark) private chat and local coding agents. Talk to Claude Code (or Codex / opencode / pi / Kimi / DSH / CodeBuddy / Qoder) from Feishu — the agent reads/writes files and runs commands in a local directory you pick, with execution streamed live into a single CardKit 2.0 card.
+lark-remote is a single-user bridge between Feishu (Lark) private chat and local coding agents. Send a message from Feishu, and Claude Code, Codex, opencode, pi, Kimi, DSH, CodeBuddy, or Qoder reads/writes files and runs commands in a local directory you choose, with each run streamed into one live CardKit 2.0 card. Code execution and credentials stay on your machine.
 
-Designed for a single-user, peer-to-peer private chat. The agent's system prompt is never modified.
+The bridge is designed for single-user, peer-to-peer private chat and never modifies an agent's system prompt.
+
+## At a glance
+
+| | |
+| --- | --- |
+| **Best for** | Individual developers who want to control a local coding agent from Feishu private chat |
+| **Supported agents** | Claude Code, Codex, opencode, pi, Kimi, DSH, CodeBuddy, Qoder |
+| **Platforms** | macOS, Linux, Windows 10+ (native Windows verified on real hardware) |
+| **Runtime** | Node.js 20+; one `lark-remote` instance per config directory |
+| **Interface** | Feishu private chat; one live CardKit 2.0 card per run |
+| **Where code runs** | Locally, through the configured agent CLI or a local DSH Web Host |
+| **Data boundary** | Feishu credentials stay in local `config.yaml`; agent output, command results, cards, and workspace metadata (paths, branch/worktree names) are sent to Feishu |
+| **License** | MIT |
+
+## When to use it
+
+- You are an individual developer and want to control Claude Code, Codex, or another supported agent from Feishu on your phone.
+- Your development machine stays on and the agent CLI is already installed and signed in.
+- You want live progress, approvals, file browsing, and session control in one chat card.
+
+**When not to use it:**
+
+- You need multi-user collaboration, team RBAC, audit logs, or group-chat bots.
+- You need a hosted service with no local development machine.
+- You plan to run unattended commands against production or shared repositories.
 
 ![Streaming card demo](docs/images/demo.gif)
 
@@ -119,6 +144,16 @@ Any message not starting with `/` is forwarded to the current default agent.
 
 **Clone the bridge (`/clone`)**: to run an independent bridge instance next to another project directory, send `/clone <name>` — the current config directory is cloned to `<configDir>-<name>` (everything except the Feishu credentials), a QR code is sent into the chat as an image to create a brand-new Feishu app, and once you scan it the new app is bound automatically with workspace aliases, saved prompts, working directory, and session state carried over; the new instance launches itself and is ready to chat. You can also hit the "/clone" button on the `/help` card. See [docs/en/usage.md](docs/en/usage.md) for details.
 
+Images and files sent to the Feishu private chat are saved under `.lark-remote-temp/<YYYYMMDDHHmm>/` in the current working directory (add `.lark-remote-temp/` to your `.gitignore`). Their absolute paths are included in the agent prompt automatically, so you can ask the agent to process the saved files directly. See [docs/en/usage.md](docs/en/usage.md) for details.
+
+## Security and data flow
+
+- **Credentials stay local.** Feishu app credentials live in `<configDir>/config.yaml` and must never be committed. The DSH fallback token is YAML-only and is never shown on `/config` cards.
+- **Commands run locally.** lark-remote starts your chosen agent CLI or connects to a local DSH Web Host on your machine. File edits and shell commands run with your user permissions.
+- **What reaches Feishu.** Agent output, command results, streamed cards, and workspace metadata such as paths, branch names, and worktree names are sent to your Feishu private chat.
+- **Private, single-user use only.** Do not use the bridge in group chats or with shared accounts. Approval prompts are a human gate, not a sandbox; `bypassPermissions` removes that gate.
+- Read [SECURITY.md](SECURITY.md) for the full security model and known risks.
+
 ## Testing
 
 ```bash
@@ -134,16 +169,14 @@ FEISHU_LIVE_TEST=1 bun run test tests/feishu-live/feishu-reaction-emoji-live.tes
 
 ## Documentation
 
-Full docs under [`docs/`](docs/):
+Start with the guide for your task:
 
-- Getting started: [`docs/en/getting-started.md`](docs/en/getting-started.md)
-- Usage guide (install, commands, workflows): [`docs/en/usage.md`](docs/en/usage.md)
-- Overall design, JSONL events, known pitfalls: [`docs/en/architecture/design.md`](docs/en/architecture/design.md)
-- Git awareness (`/status` + Run card): [`docs/en/architecture/git-awareness.md`](docs/en/architecture/git-awareness.md)
-- Single-card streaming architecture and Feishu acceptance: [`docs/en/architecture/streaming-card.md`](docs/en/architecture/streaming-card.md)
-- Template for adding a new agent: [`docs/en/guides/add-new-agent.md`](docs/en/guides/add-new-agent.md)
-- Codex config card guide: [`docs/en/guides/codex-config.md`](docs/en/guides/codex-config.md)
-- Feishu CardKit 2.0 component reference: [Official Feishu docs](https://open.feishu.cn/document/feishu-cards/card-json-v2-components/component-json-v2-overview)
+- **First run:** [Getting Started](docs/en/getting-started.md) — prerequisites, QR setup, first message, and troubleshooting.
+- **Daily use:** [Usage Guide](docs/en/usage.md) — installation, configuration, all commands, and workflow examples.
+- **Configuration:** [Codex config card](docs/en/guides/codex-config.md) and [adding a new agent](docs/en/guides/add-new-agent.md).
+- **Architecture:** [How it works](docs/en/architecture/how-it-works.md), [overall design](docs/en/architecture/design.md), [single-card streaming](docs/en/architecture/streaming-card.md), [Git awareness](docs/en/architecture/git-awareness.md), [token usage scope](docs/en/architecture/token-usage-scope.md), and [CardKit 2.0 layout](docs/en/cardkit-layout.md).
+- **Full index:** [docs/](docs/README.md) (English and Chinese).
+- **External reference:** [Feishu CardKit 2.0 components](https://open.feishu.cn/document/feishu-cards/card-json-v2-components/component-json-v2-overview).
 
 > This package is a CLI tool only — no programmatic API is exposed.
 

@@ -4,9 +4,19 @@
 
 This document explains the configuration fields for the Codex Agent on the `/config` card and how they work.
 
+## At a glance
+
+| Question | Answer |
+| --- | --- |
+| What does the card edit? | Codex fields under `agents.codex.*` in `<configDir>/config.yaml` |
+| What does it read? | `~/.codex/config.toml`, plus the active model catalog when `model_catalog_json` is declared |
+| Fields shown | Provider, model, reasoning effort, approval policy, and sandbox mode |
+| Credentials | Codex API keys and provider credentials stay in Codex's own config or environment; `/config` does not accept or store them |
+| When changes apply | Saving clears the Codex runner cache; approval-policy and sandbox changes are pushed to active threads through `thread/settings/update` when supported |
+
 ## Overview
 
-Codex Agent configuration is managed through the `/config` card's interactive interface. When `defaultAgent` is set to `codex`, the card displays the following fields:
+Codex Agent configuration is managed through the `/config` card's interactive interface. The card writes `agents.codex.*` values to `<configDir>/config.yaml` and reads `~/.codex/config.toml` for available providers and models. When `defaultAgent` is set to `codex`, the card displays the following fields:
 
 | Field Key                      | Display Label    | Type   | Description                                                                                                                                                                                                        |
 | ------------------------------ | ---------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

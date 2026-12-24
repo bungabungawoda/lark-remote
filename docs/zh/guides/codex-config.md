@@ -4,9 +4,19 @@
 
 本文档说明 `/config` 卡片中 Codex Agent 的配置字段及其工作原理。
 
+## 速览
+
+| 问题 | 说明 |
+| --- | --- |
+| 卡片修改什么？ | 写入 `<configDir>/config.yaml` 中 `agents.codex.*` 下的 Codex 字段 |
+| 卡片读取什么？ | 读取 `~/.codex/config.toml`；声明 `model_catalog_json` 时再读取活动模型目录 |
+| 卡片显示哪些字段？ | Provider、模型、推理强度、审批策略与沙箱模式 |
+| 凭据放在哪里？ | Codex API Key 与服务商凭据留在 Codex 自己的配置或环境变量中；`/config` 不接收也不保存它们 |
+| 修改何时生效？ | 保存后清除 Codex runner 缓存；审批策略与沙箱模式在支持时通过 `thread/settings/update` 热更新到活动线程 |
+
 ## 概述
 
-Codex Agent 配置通过 `/config` 卡片的交互界面进行管理。当 `defaultAgent` 选择为 `codex` 时，卡片会显示以下字段：
+Codex Agent 配置通过 `/config` 卡片的交互界面进行管理。卡片会向 `<configDir>/config.yaml` 写入 `agents.codex.*` 字段，并读取 `~/.codex/config.toml` 获取可用的 Provider 与模型。当 `defaultAgent` 选择为 `codex` 时，卡片会显示以下字段：
 
 | 字段键                         | 显示标签       | 类型   | 说明                                                                                                                                                              |
 | ------------------------------ | -------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
