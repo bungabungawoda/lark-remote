@@ -270,5 +270,3 @@ export function getCodebuddySessionKernel(configDir?: string): SessionKernel {
   }
   return kernel;
 }
-
-export type { CodebuddyUsageSample } from './usage-log.js';

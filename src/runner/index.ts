@@ -11,9 +11,6 @@ export { CodebuddyAcpRunner } from './codebuddy/acp/runner.js';
 export { QoderAcpRunner } from './qoder/acp/runner.js';
 export { BashProcessRunner, type BashRunner } from './bash/runner.js';
 
-// Re-export registry
-export { AgentRegistry } from './registry.js';
-
 // =============================================================================
 // 类型 re-export（从 types.ts）
 //
@@ -27,7 +24,6 @@ export type {
   FileChangeEvent,
   AgentEvent,
   Runner,
-  RunnerLifetime,
   AgentRunner,
   TurnStartedEvent,
   TurnDiffEvent,
@@ -35,16 +31,12 @@ export type {
   NoticeEvent,
   SessionInfoEvent,
   SpawnOptions,
-  SpawnAttachment,
   ToolHint,
   ApprovalView,
-  ApprovalRequestedEvent,
-  ApprovalResolvedEvent,
   BackgroundJobRoster,
   BackgroundJobsEvent,
   AssistantEvent,
   RunStatusEvent,
   UserEvent,
   GoalView,
-  GoalStateEvent,
 } from './types.js';

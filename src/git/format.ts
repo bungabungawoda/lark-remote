@@ -16,7 +16,7 @@ export interface GitStateView {
   notice?: string;
 }
 
-export function branchLabel(branch: GitBranchInfo): string {
+function branchLabel(branch: GitBranchInfo): string {
   if (branch.kind === 'detached') return `detached:${branch.headShort || 'HEAD'}`;
   if (branch.kind === 'unborn') return `${branch.name}(new)`;
   return branch.name;

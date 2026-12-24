@@ -51,7 +51,7 @@ export const describeLive = process.env.FEISHU_LIVE_TEST ? describe : describe.s
  * 而平铺 100 个 div（205 对象）失败。把四个口径一起打出来，才能对着实测的
  * 成功/失败点找到真正分离它们的那个量。
  */
-export interface CardMetricVector {
+interface CardMetricVector {
   /** body.elements 的顶层成员数。 */
   top: number;
   /** 递归统计 `elements` 数组成员（不含 `columns`）。 */
@@ -66,7 +66,7 @@ export interface CardMetricVector {
   tagged: number;
 }
 
-export function cardMetrics(card: object): CardMetricVector {
+function cardMetrics(card: object): CardMetricVector {
   const counts = { elementsOnly: 0, elemsPlusCols: 0, objects: 0, maxChildren: 0, tagged: 0 };
   const walk = (value: unknown): void => {
     if (Array.isArray(value)) {

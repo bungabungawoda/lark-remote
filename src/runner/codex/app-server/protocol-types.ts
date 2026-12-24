@@ -4,17 +4,6 @@
  */
 
 // =============================================================================
-// JSON-RPC Base Types (shared: src/runner/common/jsonrpc/types.ts)
-// =============================================================================
-
-export type {
-  JsonRpcRequest,
-  JsonRpcNotification,
-  JsonRpcSuccessResponse,
-  JsonRpcErrorResponse,
-} from '../../common/jsonrpc/types.js';
-
-// =============================================================================
 // Lifecycle: initialize
 // =============================================================================
 
@@ -119,7 +108,7 @@ export interface ThreadSettingsUpdateResponse {
   // Empty success body.
 }
 
-export interface Thread {
+interface Thread {
   id: string;
   sessionId: string;
   status: ThreadStatus;
@@ -168,7 +157,7 @@ interface TurnError {
   codexErrorInfo?: unknown;
 }
 
-export interface Turn {
+interface Turn {
   id: string;
   items: ThreadItem[];
   status: TurnStatus;
@@ -288,7 +277,7 @@ export type ThreadItem =
   | { type: 'contextCompaction'; id: string; [key: string]: unknown }
   | { type: string; id: string; [key: string]: unknown };
 
-export interface TurnPlanStep {
+interface TurnPlanStep {
   step: string;
   status: 'pending' | 'inProgress' | 'completed';
 }
@@ -553,7 +542,7 @@ interface AdditionalFileSystemPermissions {
   write?: string[] | null;
 }
 
-export interface AdditionalNetworkPermissions {
+interface AdditionalNetworkPermissions {
   enabled?: boolean | null;
 }
 

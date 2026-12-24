@@ -179,7 +179,11 @@ if (effortPatch) patches.push(effortPatch);
 After saving configuration (clicking 💾 Save All Changes):
 
 1. Configuration is written to `config.yaml` under `agents.codex.*` fields
-2. If codex configuration changes are detected (any `agents.codex.*` key), the runner cache is automatically cleared:
+2. When approval policy or sandbox mode changes, active Codex threads are updated through
+   `thread/settings/update`; `initialize` always advertises `capabilities.experimentalApi: true`,
+   which is required for that method. If an older Codex rejects the method, a warning is logged,
+   the local snapshot still updates, and the next new/resumed thread uses the new values.
+3. If codex configuration changes are detected (any `agents.codex.*` key), the runner cache is automatically cleared:
    ```typescript
    const agentConfigKeys = Object.keys(updates).filter(
      (k) => k.startsWith('agents.codex.') || k === 'agents.codex',
@@ -188,7 +192,7 @@ After saving configuration (clicking 💾 Save All Changes):
      this.bridge.clearRunners();
    }
    ```
-3. The next command run creates a new CodexRunner with the updated configuration
+4. The next command run creates a new CodexRunner with the updated configuration
 
 ## Adding a New Provider/Model
 

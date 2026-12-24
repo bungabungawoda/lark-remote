@@ -13,7 +13,6 @@ vi.mock('../../config/kimi-config.js', () => ({
     modelDefaultEfforts: { 'kimi-code/k3': 'max', 'kimi-code/k2.7': 'high' },
   })),
   KIMI_THINKING_EFFORTS: ['low', 'high', 'max'],
-  FALLBACK_EFFORTS: ['low', 'high', 'max'],
 }));
 
 function makeConfig(overrides?: Record<string, unknown>): AppConfig {
@@ -94,7 +93,7 @@ describe('KimiConfigBuilder', () => {
       const fields = builder.buildFields(config);
 
       const effortField = fields.find((f) => f.key === 'agents.kimi.thinkingEffort');
-      // modelEfforts['unknown-model'] is undefined → falls back to FALLBACK_EFFORTS
+      // modelEfforts['unknown-model'] is undefined → falls back to KIMI_THINKING_EFFORTS
       // then filtered by KIMI_THINKING_EFFORTS
       expect(effortField!.options).toEqual(['low', 'high', 'max']);
     });
@@ -147,33 +146,33 @@ describe('KimiConfigBuilder', () => {
     it('supported empty → modelDefaultEfforts', () => {
       // To test this, we need a model with empty modelEfforts but with modelDefaultEfforts.
       // Our mock doesn't have this case, so we test with the existing data structure.
-      // For unknown model: modelEfforts[unknown] = undefined → falls back to FALLBACK_EFFORTS
+      // For unknown model: modelEfforts[unknown] = undefined → falls back to KIMI_THINKING_EFFORTS
       // which is non-empty, so we go through the median path.
       // The modelDefaultEfforts path is reached only when both modelEfforts[model] is falsy AND
-      // FALLBACK_EFFORTS is empty. Since FALLBACK_EFFORTS is always non-empty in our mock,
+      // KIMI_THINKING_EFFORTS is empty. Since KIMI_THINKING_EFFORTS is always non-empty in our mock,
       // we verify the code path is correct by checking the behavior.
       const config = makeConfig({
         agents: { kimi: { model: 'kimi-code/k3', thinkingEffort: 'nonexistent' } },
       });
       const patches = builder.handleFieldChange('agents.kimi.model', 'unknown-model', config);
-      // unknown-model: modelEfforts[undefined] → FALLBACK_EFFORTS ['low','high','max']
+      // unknown-model: modelEfforts[undefined] → KIMI_THINKING_EFFORTS ['low','high','max']
       // 'nonexistent' not in it → median of 3 = index 1 = 'high'
       const effortPatch = patches.find((p) => p.key === 'agents.kimi.thinkingEffort');
       expect(effortPatch!.value).toBe('high');
     });
 
-    it('FALLBACK_EFFORTS median when both modelEfforts and modelDefaultEfforts are empty', () => {
+    it('KIMI_THINKING_EFFORTS median when both modelEfforts and modelDefaultEfforts are empty', () => {
       // This path: modelEfforts[model] is empty/falsy AND modelDefaultEfforts[model] is also falsy
-      // → falls through to FALLBACK_EFFORTS median
+      // → falls through to KIMI_THINKING_EFFORTS median
       // With our mock, we can't easily create an empty modelEfforts entry,
-      // but the logic is: middle of FALLBACK_EFFORTS = index 1 = 'high'
+      // but the logic is: middle of KIMI_THINKING_EFFORTS = index 1 = 'high'
       // We verify by using an unknown model that has no modelDefaultEfforts entry.
       const config = makeConfig({
         agents: { kimi: { model: 'kimi-code/k3', thinkingEffort: 'nonexistent' } },
       });
       const patches = builder.handleFieldChange('agents.kimi.model', 'totally-unknown', config);
       const effortPatch = patches.find((p) => p.key === 'agents.kimi.thinkingEffort');
-      // FALLBACK_EFFORTS = ['low','high','max'], median = 'high'
+      // KIMI_THINKING_EFFORTS = ['low','high','max'], median = 'high'
       expect(effortPatch!.value).toBe('high');
     });
   });

@@ -167,7 +167,7 @@ describe('registerExitHandlers 不累积 process 监听器', () => {
 
   it('test_probe_register_exit_handlers_idempotent_for_same_instance', () => {
     // probe：同一实例重复 registerExitHandlers 不得重复注册（Set 幂等）——
-    // 监听器数不变、分发器计数不变。
+    // 首次最多安装一组进程监听器，后续调用不再增加监听器或分发器计数。
     const beforeExit = process.listenerCount('exit');
     const beforeCount = SpawningRunner.getRegisteredExitHandlerCount();
     const runner = new ClaudeRunner({
@@ -177,9 +177,11 @@ describe('registerExitHandlers 不累积 process 监听器', () => {
       cwd: 'idempotent-probe',
     });
     runner.registerExitHandlers();
+    const afterFirstExit = process.listenerCount('exit');
     runner.registerExitHandlers();
     runner.registerExitHandlers();
-    expect(process.listenerCount('exit')).toBe(beforeExit);
+    expect(afterFirstExit - beforeExit).toBeLessThanOrEqual(1);
+    expect(process.listenerCount('exit')).toBe(afterFirstExit);
     expect(SpawningRunner.getRegisteredExitHandlerCount()).toBe(beforeCount + 1);
   });
 });

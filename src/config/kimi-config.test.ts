@@ -198,7 +198,7 @@ describe('loadKimiConfig', () => {
     expect(result.modelEfforts['kimi-code/k3']).toEqual(['low', 'high', 'max']);
   });
 
-  it('falls back to FALLBACK_EFFORTS when all efforts are filtered out', () => {
+  it('falls back to KIMI_THINKING_EFFORTS when all efforts are filtered out', () => {
     mockSpawnSync.mockReturnValue(
       Buffer.from(
         makeProviderListJson({
@@ -270,7 +270,7 @@ describe('loadKimiConfig', () => {
     expect(result.modelDefaultEfforts['kimi-code/k3']).toBe('max');
   });
 
-  it('uses FALLBACK_EFFORTS when supportEfforts is absent', () => {
+  it('uses KIMI_THINKING_EFFORTS when supportEfforts is absent', () => {
     mockSpawnSync.mockReturnValue(
       Buffer.from(
         makeProviderListJson({

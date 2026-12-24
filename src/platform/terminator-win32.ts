@@ -5,7 +5,7 @@ import { AgentStopperRegistry, agentStopperRegistry } from './agent-stopper.js';
 import { spawnProcess } from './spawn.js';
 import type { TerminateResult } from './types.js';
 
-export type SpawnLike = (file: string, args: string[], opts?: SpawnOptions) => ChildProcess;
+type SpawnLike = (file: string, args: string[], opts?: SpawnOptions) => ChildProcess;
 
 /** 等待 graceMs 与 exit 事件竞速；返回 true 表示等待结束后进程仍存活。 */
 type WaitForExit = (proc: ChildProcess, ms: number) => Promise<boolean>;

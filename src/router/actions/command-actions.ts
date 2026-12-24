@@ -529,7 +529,7 @@ function resolveOrderTarget(host: CommandRouter, target: string): OrderEntry | u
   return undefined;
 }
 
-export function readSessionDisplayState(
+function readSessionDisplayState(
   host: CommandRouter,
   sessionId: string,
   cwd: string,
@@ -638,7 +638,7 @@ export function switchCwdAndNotify(
   return { text: `已切换到: ${canonical}` };
 }
 
-export function buildAutoResumeCard(
+function buildAutoResumeCard(
   host: CommandRouter,
   cwd: string,
   session: { sessionId: string; summary: string },
@@ -801,7 +801,7 @@ function buildResumeActionButtons(opts: {
  * DSH /resume preset 一致性校验：返回 mismatch 详情，或 undefined（一致/不可判定）。 — session 的 preset
  * 在创建时固定（§2.1）。
  */
-export function dshPresetMismatch(
+function dshPresetMismatch(
   host: CommandRouter,
   reader: AgentSessionReader,
   sessionId: string,

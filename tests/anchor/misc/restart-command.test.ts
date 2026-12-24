@@ -7,7 +7,7 @@
  * 2. 锁是唯一权威（子进程等旧 pid 消亡后走正常 acquire）；
  * 3. 先回复再退出（pendingExit 由 handle() 在 sendResult 送达后消费）。
  */
-import { describe, it, expect, vi } from 'vitest';
+import { beforeEach, describe, it, expect, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -79,6 +79,10 @@ function buildRouter(
 const ctx = { userId: 'user1', chatId: 'chat1', messageId: 'msg1' };
 
 describe('/restart 命令', () => {
+  beforeEach(() => {
+    spawnMock.mockReset();
+  });
+
   it('test_anchor_restart_without_spawner_returns_unsupported', async () => {
     // 验证行为：未注入 restartSpawner 时 /restart 返回明确的不支持文案，
     //   且 exitHandler 不得被调用（pendingExit 不置位）。

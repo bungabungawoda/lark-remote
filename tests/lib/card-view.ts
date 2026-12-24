@@ -8,7 +8,7 @@ import { restoreFeishuMarkdownTags } from '../../src/card/markdown-neutralize.js
  *
  * Replaces `(card as any).body?.elements` patterns with a typed assertion.
  */
-export interface CardElementView {
+interface CardElementView {
   tag?: string;
   elements?: CardElementView[];
   text?: { content?: string };
@@ -24,7 +24,7 @@ export interface CardView {
 // ===========================================================================
 
 /** 200861 铁律正则的单源定义（测试直接断言正则时引用此处，勿再内联字面量）。 */
-export const V1_ACTION_CONTAINER_PATTERN = /"tag"\s*:\s*"action"[^}]*"actions"/;
+const V1_ACTION_CONTAINER_PATTERN = /"tag"\s*:\s*"action"[^}]*"actions"/;
 
 /**
  * CardKit 2.0 卡片断言：不得出现 CardKit 1.x 的 `tag:"action"` 容器（混用会

@@ -273,7 +273,7 @@ function invalidateAgentSessionState(host: CommandRouter, userId: string, agent:
  *   直写路径传 mapAgentKey(key)，保证 pi./codex./opencode./kimi. 命中 agents.*）。
  * @returns 结构化切换结果（含 notice 文案 + 新 agent/sessionId 信息）
  */
-export function propagateConfigSave(
+function propagateConfigSave(
   host: CommandRouter,
   oldDefaultAgent: AgentKind,
   updates: Record<string, string | undefined>,
@@ -572,7 +572,7 @@ export function buildConfigCard(host: CommandRouter): CommandResult {
 }
 
 /** Build card for config.save agent switch. */
-export function buildConfigSwitchCard(
+function buildConfigSwitchCard(
   host: CommandRouter,
   switchResult: ConfigSwitchResult,
   ctx: CommandContext,

@@ -41,7 +41,7 @@ export function makeTempDir(prefix: string): string {
 }
 
 /** 删除已登记的临时目录；失败不抛（兜底扫描会再兜一次）。 */
-export function cleanupTrackedTempDirs(): void {
+function cleanupTrackedTempDirs(): void {
   for (const dir of tracked) {
     try {
       rmRf(dir);

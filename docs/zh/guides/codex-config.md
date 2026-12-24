@@ -180,7 +180,10 @@ if (effortPatch) patches.push(effortPatch);
 保存配置后（点击 💾 保存所有修改）：
 
 1. 配置写入 `config.yaml` 的 `agents.codex.*` 字段
-2. 如果检测到 codex 配置变更（任何 `agents.codex.*` 键），自动清除 runner 缓存：
+2. 审批策略或沙箱模式变更时，活动中的 Codex 线程通过 `thread/settings/update` 热更新：
+   `initialize` 固定声明 `capabilities.experimentalApi: true`（该方法的协议前提）。
+   若旧版 Codex 拒绝该方法，日志记录 warning，本地快照仍更新，下一次新建/恢复线程使用新值。
+3. 如果检测到 codex 配置变更（任何 `agents.codex.*` 键），自动清除 runner 缓存：
    ```typescript
    const agentConfigKeys = Object.keys(updates).filter(
      (k) => k.startsWith('agents.codex.') || k === 'agents.codex',
@@ -189,7 +192,7 @@ if (effortPatch) patches.push(effortPatch);
      this.bridge.clearRunners();
    }
    ```
-3. 下次运行命令时，使用新配置创建 CodexRunner
+4. 下次运行命令时，使用新配置创建 CodexRunner
 
 ## 添加新 Provider/Model
 

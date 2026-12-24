@@ -11,9 +11,6 @@ import { SyncCatalog } from './catalog-cache.js';
 export const KIMI_THINKING_EFFORTS = ['low', 'high', 'max'] as const;
 export type KimiThinkingEffort = (typeof KIMI_THINKING_EFFORTS)[number];
 
-/** 兜底 effort 全集就是 schema 枚举本身（不是另一份字面量，否则新增取值要改两处）。 */
-export const FALLBACK_EFFORTS: readonly string[] = KIMI_THINKING_EFFORTS;
-
 /** Kimi provider list JSON structure */
 interface KimiProviderListJson {
   providers: Record<
@@ -115,12 +112,13 @@ function parseKimiProviderList(output: string): KimiConfigResult {
     modelDisplayNames[modelId] = modelInfo.displayName;
 
     // Layer 2: Filter effort values to only include valid ones from KIMI_THINKING_EFFORTS
-    const efforts = modelInfo.supportEfforts ?? [...FALLBACK_EFFORTS];
+    const efforts = modelInfo.supportEfforts ?? [...KIMI_THINKING_EFFORTS];
     const filteredEfforts = (efforts as string[]).filter((e): e is KimiThinkingEffort =>
       (KIMI_THINKING_EFFORTS as readonly string[]).includes(e),
     );
     // Fallback to default if all filtered out
-    modelEfforts[modelId] = filteredEfforts.length > 0 ? filteredEfforts : [...FALLBACK_EFFORTS];
+    modelEfforts[modelId] =
+      filteredEfforts.length > 0 ? filteredEfforts : [...KIMI_THINKING_EFFORTS];
 
     // Layer 2: Validate default effort, fallback to 'max' if invalid
     const def = modelInfo.defaultEffort ?? 'max';

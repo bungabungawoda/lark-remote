@@ -8,7 +8,7 @@
 
 import { unescapeMarkdown } from '../../src/card/collapsible.js';
 
-export type CardElementValue = {
+type CardElementValue = {
   cmd?: string;
   agent?: string;
   offset?: number;

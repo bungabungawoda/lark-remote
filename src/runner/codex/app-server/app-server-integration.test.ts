@@ -112,6 +112,13 @@ describePosix('CodexAppServerRunner integration', () => {
       .filter(Boolean)
       .map((l) => JSON.parse(l));
 
+    const initialize = requests.find((r) => r.method === 'initialize');
+    expect(initialize).toBeDefined();
+    // Shipped experimental capability: live thread/settings/update depends on it.
+    expect(initialize.params).toMatchObject({
+      capabilities: { experimentalApi: true },
+    });
+
     const threadStart = requests.find((r) => r.method === 'thread/start');
     expect(threadStart).toBeDefined();
     // 配置字段必须落到协议参数（端到端契约）

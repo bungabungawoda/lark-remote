@@ -35,18 +35,24 @@ import { refreshCodebuddyCatalogForConfig } from '../config/codebuddy-catalog.js
 const ctx: CommandContext = { userId: 'u1', chatId: 'c1', messageId: 'm1' };
 
 let tmpDir: string;
+const routers: Array<ReturnType<typeof createRouterFixture>['router']> = [];
 
 beforeEach(() => {
   tmpDir = makeTempDir('cb-config-refresh-');
   vi.mocked(refreshCodebuddyCatalogForConfig).mockReset();
 });
 
-afterEach(() => {
+afterEach(async () => {
+  await Promise.all(routers.splice(0).map((router) => router.flushConfigRender()));
   rmRf(tmpDir);
 });
 
-function makeRouter(): ReturnType<typeof createRouterFixture> {
-  return createRouterFixture({ tmpDir, configPatch: { defaultAgent: 'codebuddy' } });
+function makeRouter(
+  defaultAgent: 'codebuddy' | 'claude' = 'codebuddy',
+): ReturnType<typeof createRouterFixture> {
+  const fixture = createRouterFixture({ tmpDir, configPatch: { defaultAgent } });
+  routers.push(fixture.router);
+  return fixture;
 }
 
 describe('/config 打开时的 CodeBuddy 目录刷新', () => {
@@ -81,7 +87,7 @@ describe('/config 打开时的 CodeBuddy 目录刷新', () => {
   });
 
   it('非 CodeBuddy 的默认 agent 不触发 CodeBuddy 目录刷新', async () => {
-    const { router } = createRouterFixture({ tmpDir, configPatch: { defaultAgent: 'claude' } });
+    const { router } = makeRouter('claude');
 
     await router.handle('/config', ctx);
 

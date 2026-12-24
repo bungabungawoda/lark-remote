@@ -21,7 +21,7 @@ import {
   cumulativeUsageFields,
 } from './usage-accumulator.js';
 
-export interface UsageSample {
+interface UsageSample {
   input: number;
   output: number;
   cacheRead: number;
@@ -110,7 +110,7 @@ export interface SessionKernelSpec {
   refCache?: TtlCache<string, SessionFileRef[]>;
 }
 
-export interface UsageRecord {
+interface UsageRecord {
   sample: UsageSample;
   turn: number;
   order: number;
@@ -148,7 +148,7 @@ function emptyState(): SessionScanState {
 }
 
 /** Pass 1: stream the file and collect turns, usage, titles and the tail offset. */
-export function scanSessionFile(
+function scanSessionFile(
   file: string,
   spec: SessionKernelSpec,
 ): { state: SessionScanState; error?: string } {
@@ -226,7 +226,7 @@ export function scanSessionFile(
 }
 
 /** Assemble the unified usage snapshot from a completed scan. */
-export function buildSessionUsage(
+function buildSessionUsage(
   state: SessionScanState,
   spec: SessionKernelSpec,
 ): AgentSessionUsage | undefined {

@@ -35,7 +35,7 @@ import { AGENT_KINDS } from '../../src/agent-kinds.js';
 // ── Stub connector types ────────────────────────────────────────────
 
 /** 记录字段的单条形状：测试据此断言发送内容。 */
-export interface StubConnectorSentRecord {
+interface StubConnectorSentRecord {
   chatId: string;
   input: unknown;
   opts?: unknown;

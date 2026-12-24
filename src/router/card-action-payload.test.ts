@@ -68,4 +68,20 @@ describe('buildCardActionFullValue', () => {
     );
     expect(full.inputValue).toBe('自定义答案');
   });
+
+  it('tolerates malformed events without action.action', () => {
+    const full = buildCardActionFullValue(
+      { cmd: 'config.set', key: 'claude.model', option: 'haiku' },
+      {
+        messageId: 'msg-4',
+        chatId: 'chat-4',
+        operator: { openId: 'ou-4' },
+        action: undefined as never,
+      },
+    );
+
+    expect(full.option).toBe('haiku');
+    expect(full.formValue).toBeUndefined();
+    expect(full.inputValue).toBeUndefined();
+  });
 });

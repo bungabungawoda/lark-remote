@@ -23,12 +23,14 @@ export function buildCardActionFullValue(
   actionValue: CardActionPayload,
   action: CardActionEvent,
 ): CardActionPayload {
+  const componentAction = action?.action as
+    (Partial<CardActionEvent['action']> & { input_value?: string }) | undefined;
   return {
     ...actionValue,
-    option: action.action.option ?? actionValue.option,
-    formValue: action.action.formValue ?? actionValue.formValue,
+    option: componentAction?.option ?? actionValue.option,
+    formValue: componentAction?.formValue ?? actionValue.formValue,
     inputValue:
-      (action.raw as { action?: { input_value?: string } } | undefined)?.action?.input_value ??
-      (action.action as { input_value?: string }).input_value,
+      (action?.raw as { action?: { input_value?: string } } | undefined)?.action?.input_value ??
+      componentAction?.input_value,
   };
 }

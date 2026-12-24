@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isWin32 } from '../platform/select.js';
 
-export type GitError = 'not-a-repo' | 'timeout' | 'unavailable';
+type GitError = 'not-a-repo' | 'timeout' | 'unavailable';
 
 export interface GitBranchInfo {
   kind: 'branch' | 'detached' | 'unborn';
@@ -62,7 +62,7 @@ export function sameGitPath(a: string, b: string): boolean {
 }
 
 /** 去掉控制字符，避免分支名/路径把卡片排版打断。 */
-export function sanitizeLabel(value: string): string {
+function sanitizeLabel(value: string): string {
   let out = '';
   for (const ch of value) {
     const code = ch.codePointAt(0) ?? 0;

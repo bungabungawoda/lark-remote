@@ -4,7 +4,6 @@ import {
   loadKimiConfig,
   loadKimiConfigAsync,
   KIMI_THINKING_EFFORTS,
-  FALLBACK_EFFORTS,
   type KimiThinkingEffort,
 } from '../../config/kimi-config.js';
 import type { AgentConfigCardBuilder, ConfigField, SelectOption } from './types.js';
@@ -39,7 +38,7 @@ export class KimiConfigBuilder implements AgentConfigCardBuilder {
       selectField(
         'agents.kimi.thinkingEffort',
         '推理强度',
-        (kimiCfg.modelEfforts[currentModel] ?? [...FALLBACK_EFFORTS]).filter(
+        (kimiCfg.modelEfforts[currentModel] ?? [...KIMI_THINKING_EFFORTS]).filter(
           (e): e is KimiThinkingEffort => (KIMI_THINKING_EFFORTS as readonly string[]).includes(e),
         ),
         currentThinking,
@@ -80,8 +79,8 @@ export class KimiConfigBuilder implements AgentConfigCardBuilder {
     return effortResetPatch(
       'agents.kimi.thinkingEffort',
       config.agents?.kimi?.thinkingEffort as string | undefined,
-      kimiCfg.modelEfforts[newModel] ?? [...FALLBACK_EFFORTS],
-      kimiCfg.modelDefaultEfforts?.[newModel] ?? pickMiddleValue(FALLBACK_EFFORTS),
+      kimiCfg.modelEfforts[newModel] ?? [...KIMI_THINKING_EFFORTS],
+      kimiCfg.modelDefaultEfforts?.[newModel] ?? pickMiddleValue(KIMI_THINKING_EFFORTS),
     );
   }
 }

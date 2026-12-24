@@ -23,7 +23,6 @@ const { mockLoadKimiConfig } = vi.hoisted(() => ({ mockLoadKimiConfig: vi.fn() }
 vi.mock('../../../src/config/kimi-config.js', () => ({
   loadKimiConfig: mockLoadKimiConfig,
   KIMI_THINKING_EFFORTS: ['low', 'high', 'max'] as const,
-  FALLBACK_EFFORTS: ['low', 'high', 'max'] as readonly string[],
 }));
 
 vi.mock('../../../src/logger/index.js', async () =>

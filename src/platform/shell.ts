@@ -63,11 +63,7 @@ export class ShellUnavailableError extends Error {
   }
 }
 
-export type SpawnLike = (
-  file: string,
-  args: readonly string[],
-  opts?: SpawnOptions,
-) => ChildProcess;
+type SpawnLike = (file: string, args: readonly string[], opts?: SpawnOptions) => ChildProcess;
 
 interface ShellBackendDeps {
   /** 平台注入（测试用）；默认当前宿主平台 */

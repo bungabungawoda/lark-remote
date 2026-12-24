@@ -9,8 +9,7 @@ import { createWin32Terminator } from './terminator-win32.js';
 
 // 注册表实现在 agent-stopper.ts（避免与 terminator-win32.ts 循环依赖），
 // 这里 re-export 以维持调用方的单一入口。
-export { AgentStopperRegistry, agentStopperRegistry } from './agent-stopper.js';
-export type { AgentStopper } from './agent-stopper.js';
+export { AgentStopperRegistry } from './agent-stopper.js';
 
 /**
  * 进程终止器。

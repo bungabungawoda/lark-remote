@@ -2,6 +2,7 @@
 
 /** 按**显示宽度**截断（半角 1 / 全角与 emoji 2）。 */
 export function truncateToDisplayWidth(text: string, maxUnits: number): string {
+  if (maxUnits <= 0) return '';
   if (displayWidth(text) <= maxUnits) return text;
   let used = 0;
   let out = '';
@@ -58,8 +59,9 @@ function charWidth(ch: string): number {
  * 里真正有用的是文件名），尾部省略会把文件名整个切掉；纯尾部截断只适合"开头即结论"的句子（命令）。
  */
 export function truncateMiddleToDisplayWidth(text: string, maxUnits: number): string {
+  if (maxUnits <= 0) return '';
   if (displayWidth(text) <= maxUnits) return text;
-  const budget = Math.max(1, maxUnits - 1); // 给省略号留 1 个单位
+  const budget = maxUnits - 1; // 给省略号留 1 个单位
   const headBudget = Math.ceil(budget / 2);
   const tailBudget = budget - headBudget;
   let head = '';

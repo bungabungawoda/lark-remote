@@ -337,7 +337,7 @@ export function goalWillAutoContinue(goal: GoalView | null | undefined): boolean
  * 一次 goal 状态观测（seed / 变更事件 / 收尾复核共用）。 — 把探测失败降级成"没有 goal"会退回旧行为（goal
  * 还在跑、卡片却收尾），所以两者必须分开表达。
  */
-export interface GoalStateEvent {
+interface GoalStateEvent {
   type: 'goal_state';
   /** null = 宿主明确表示该会话没有 goal。 */
   goal: GoalView | null;
@@ -414,7 +414,7 @@ export interface TurnDiffEvent {
   timestamp?: string;
 }
 
-export type RunnerLifetime = 'turn' | 'workspace';
+type RunnerLifetime = 'turn' | 'workspace';
 
 /** 工具渲染 hint：runner 自愿声明，渲染层只消费不推断。 */
 export type ToolHint = 'shell' | 'file' | 'search' | 'web' | 'patch';

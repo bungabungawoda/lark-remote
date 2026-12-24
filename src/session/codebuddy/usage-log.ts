@@ -13,14 +13,11 @@ export interface CodebuddyUsageSample {
   cacheCreation: number;
 }
 
-export function emptyCodebuddyUsageSample(): CodebuddyUsageSample {
+function emptyCodebuddyUsageSample(): CodebuddyUsageSample {
   return { input: 0, output: 0, cacheRead: 0, cacheCreation: 0 };
 }
 
-export function addCodebuddyUsageSample(
-  target: CodebuddyUsageSample,
-  sample: CodebuddyUsageSample,
-): void {
+function addCodebuddyUsageSample(target: CodebuddyUsageSample, sample: CodebuddyUsageSample): void {
   target.input += sample.input;
   target.output += sample.output;
   target.cacheRead += sample.cacheRead;

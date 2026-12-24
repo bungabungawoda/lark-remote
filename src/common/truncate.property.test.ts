@@ -6,6 +6,11 @@ import {
   dropOldestMarkdownTables,
   truncateMarkdownTables,
 } from '../card/text-truncate.js';
+import {
+  displayWidth,
+  truncateMiddleToDisplayWidth,
+  truncateToDisplayWidth,
+} from './text-width.js';
 
 /**
  * 截断原语的属性测试。
@@ -34,6 +39,29 @@ function isWellFormed(value: string): boolean {
 const plainTextArb = fc
   .array(fc.constantFrom('a', ' ', '\n', '"', '\\', '汉', '😀', 'é'), { maxLength: 80 })
   .map((units) => units.join(''));
+
+const displayTextArb = fc
+  .array(fc.constantFrom('a', ' ', '汉', '😀', '👨‍👩‍👧', 'é'), { maxLength: 80 })
+  .map((units) => units.join(''));
+
+describe('display-width truncation invariants (property)', () => {
+  it('never exceeds the display budget and preserves text that already fits', () => {
+    fc.assert(
+      fc.property(displayTextArb, fc.integer({ min: 0, max: 160 }), (text, maxUnits) => {
+        const head = truncateToDisplayWidth(text, maxUnits);
+        const middle = truncateMiddleToDisplayWidth(text, maxUnits);
+
+        expect(displayWidth(head)).toBeLessThanOrEqual(maxUnits);
+        expect(displayWidth(middle)).toBeLessThanOrEqual(maxUnits);
+        if (displayWidth(text) <= maxUnits) {
+          expect(head).toBe(text);
+          expect(middle).toBe(text);
+        }
+      }),
+      { numRuns: 200 },
+    );
+  });
+});
 
 describe('truncateUtf8 invariants (property)', () => {
   it('never exceeds the byte budget and never splits a code point', () => {

@@ -3,17 +3,6 @@
  * `messageId` 等块身份）：同一 itemId = 同一思考块的下一段 delta， itemId 变化才开新块。
  */
 
-// =============================================================================
-// JSON-RPC Base Types (shared: src/runner/common/jsonrpc/types.ts)
-// =============================================================================
-
-export type {
-  JsonRpcRequest,
-  JsonRpcNotification,
-  JsonRpcSuccessResponse,
-  JsonRpcErrorResponse,
-} from '../jsonrpc/types.js';
-
 /** Standard JSON-RPC error codes. */
 export const RpcErrorCode = {
   PARSE_ERROR: -32700,

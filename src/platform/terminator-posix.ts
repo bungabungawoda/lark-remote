@@ -10,7 +10,7 @@ import { getLogger } from '../logger/index.js';
 import type { Terminator } from './terminator.js';
 import type { TerminateResult } from './types.js';
 
-export type LogLevel = 'debug' | 'info' | 'warn';
+type LogLevel = 'debug' | 'info' | 'warn';
 type TerminatorLogger = (level: LogLevel, message: string) => void;
 
 interface PosixTerminatorDeps {

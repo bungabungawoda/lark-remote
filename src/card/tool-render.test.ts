@@ -847,10 +847,14 @@ describe('text-width charWidth 口径（ub characterization）', () => {
     expect(truncateToDisplayWidth('abcdef', 10)).toBe('abcdef'); // 未超预算原样
     expect(truncateToDisplayWidth('abcdef', 4)).toBe('abc…');
     expect(truncateToDisplayWidth('中中中', 4)).toBe('中…');
+    expect(truncateToDisplayWidth('abcdef', 1)).toBe('…');
+    expect(truncateToDisplayWidth('abcdef', 0)).toBe('');
   });
 
   it('truncateMiddleToDisplayWidth：保留开头与结尾', () => {
     expect(truncateMiddleToDisplayWidth('abcdefgh', 6)).toBe('abc…gh');
     expect(truncateMiddleToDisplayWidth('abc', 10)).toBe('abc'); // 未超预算原样
+    expect(truncateMiddleToDisplayWidth('abcdefgh', 1)).toBe('…');
+    expect(truncateMiddleToDisplayWidth('abcdefgh', 0)).toBe('');
   });
 });

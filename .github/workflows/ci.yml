@@ -6,6 +6,10 @@ on:
   pull_request:
     branches: [main]
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   ci:
     runs-on: ubuntu-latest
@@ -24,15 +28,24 @@ jobs:
 
       - run: bun run typecheck
 
-      - run: bun run lint
+      - if: matrix.node-version == 22
+        run: bun run lint
 
-      - run: bun run test --coverage
+      - name: Test with coverage
+        if: matrix.node-version == 22
+        run: bun run test --coverage
 
-      - run: npx tsx scripts/verify-test-classification.ts
+      - name: Test
+        if: matrix.node-version != 22
+        run: bun run test
+
+      - if: matrix.node-version == 22
+        run: bun run test:classification
 
       - run: bun run build
 
-      - run: bun run format:check
+      - if: matrix.node-version == 22
+        run: bun run format:check
 
   # windows-latest 必做项。
   # describePosix 门控的用例在本 job 才真正跑（门控即盲区——ubuntu job 上
@@ -57,9 +70,9 @@ jobs:
 
       - run: bun run lint
 
-      - run: bun run test --coverage
+      - run: bun run test
 
-      - run: npx tsx scripts/verify-test-classification.ts
+      - run: bun run test:classification
 
       - run: bun run build
 

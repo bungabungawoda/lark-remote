@@ -26,7 +26,7 @@ export interface CardInputOptions {
   maxLength?: number;
 }
 
-export interface CardSelectOption {
+interface CardSelectOption {
   text: string;
   value: string;
 }
@@ -45,7 +45,7 @@ export interface CardColumn {
   elements: object[];
 }
 
-export interface CollapsiblePanelOptions {
+interface CollapsiblePanelOptions {
   title: string;
   expanded: boolean;
   elements: object[];
@@ -134,7 +134,7 @@ export function selectStatic(opts: CardSelectOptions): object {
   };
 }
 
-export function column(opts: CardColumn): object {
+function column(opts: CardColumn): object {
   return {
     tag: 'column',
     ...(opts.width ? { width: opts.width } : {}),
@@ -156,7 +156,7 @@ export function autoColumns(elements: object[]): CardColumn[] {
   return elements.map((element) => ({ width: 'auto', elements: [element] }));
 }
 
-export function collapsiblePanel(opts: CollapsiblePanelOptions): object {
+function collapsiblePanel(opts: CollapsiblePanelOptions): object {
   return {
     tag: 'collapsible_panel',
     expanded: opts.expanded,

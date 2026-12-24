@@ -182,9 +182,11 @@ export class CodexAppServerRunner extends ConnectionBasedRunner<
       env: opts.env,
       requestTimeoutMs: opts.requestTimeoutMs,
       idleTtlMs: opts.idleTtlMs,
-      // `experimentalApi: true` is required for `thread/settings/update`, which
-      // lets config.save push approval/sandbox changes to a live thread instead
-      // of waiting for the workspace-lifetime runner to be recreated.
+      // Shipped capability: `experimentalApi: true` is required for
+      // `thread/settings/update`, which lets config.save push approval/sandbox
+      // changes to a live thread instead of waiting for the workspace-lifetime
+      // runner to be recreated. The initialize handshake is guarded by
+      // app-server-integration.test.ts.
       initializeParams: {
         clientInfo: {
           name: 'lark-remote',
