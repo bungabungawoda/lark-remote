@@ -5,6 +5,26 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.13] - 2026-12-25
+
+### 变更
+
+- **Codex app-server 热更新能力固化**：`initialize` 保持声明 `capabilities.experimentalApi: true`，活动线程的审批策略与沙箱变更继续通过 `thread/settings/update` 热更新；新增集成测试断言该能力，旧版 Codex 拒绝更新时仍回退到本地快照与下一线程
+- **发布包与 CI 收敛**：编译产物关闭 TypeScript 声明文件与 source map，`dist` 保持约 2.4 MB；CI 合并重复覆盖率任务并取消同一 ref 的旧运行，测试分类校验改由 Bun 直接执行
+- **内部清理与测试稳定性**：移除未使用的导出与 `form-data` 直接依赖，收敛重复实现；修复随机测试顺序下的状态泄漏
+
+### 修复
+
+- **显示宽度截断边界**：`truncateToDisplayWidth` / `truncateMiddleToDisplayWidth` 在预算为 0 时返回空串，避免 CJK / emoji 内容在极小宽度下超出卡片预算
+- **畸形卡片动作事件**：回调缺少 `action.action` 时不再抛出 `TypeError`，仍保留 `option` / `formValue` / `inputValue`
+
+### 文档
+
+- 清理过期的限制说明与架构记录，并同步 `/config` Codex 配置指南中的能力说明
+- 更新中英文 README：开头改为自包含的项目定位说明，新增能力速览、适用与不适用场景、安全与数据流说明，并按任务重组文档导航
+- 统一中英文 README 的入站附件保存与自动注入说明，避免双语行为描述不一致
+- 完善 `/config` Codex 配置指南：新增速览表，明确配置读写位置、凭据边界与生效方式
+
 ## [0.7.12] - 2026-12-21
 
 ### 新增
