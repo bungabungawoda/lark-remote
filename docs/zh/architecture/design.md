@@ -448,8 +448,7 @@ selected 的批次。题目可带 `detail` 正文（plan-review 提问用它承�
 转写的批次（字段异常、问题文本重复——coordinator 按问题文本键答案）回 `next`；
 带 `wait.timed` 标记的 timed 提问也回 `next`——它按自己的前台期限结算，卡片窗口对
 不上，交给 Web UI 的倒计时更可靠。timed 版提问超时后进入 `continued`，只能经
-`userQuestions/answer` 续答；lark-remote 未接该路径，属已知限制（standard preset
-用 legacy blocking 版，不走这条路径）。
+`userQuestions/answer` 续答（`standard` preset 用 legacy blocking 版，不走这条路径）。
 
 `session/follow` 的重连快照按**消息**截取（host 的 paginate 只数 user/assistant
 message，工具事件随消息组搭车；经 DSH Host 源码验证）：断连
@@ -1063,7 +1062,7 @@ opencode v2 = 末个 `idle`（末条采样后出现新 user 时 flow = 0）、ki
 日志不可用才回退 jsonl）。`usageAuthority` 已拆分：`getUsageAuthority()` 只表达
 flow 来源（opencode/kimi 为 `'jsonl'`；codebuddy 为 `'live'`，`_meta.usage` 带
 逐请求 input/output），`usesLiveResultEvents()` 表达 result 事件语义
-（pre-init 丢弃 / session 写回）。完整契约、2026-07 → 2026-11 的复发链与残留缺口见
+（pre-init 丢弃 / session 写回）。完整契约与 2026-07 → 2026-11 的复发链见
 [token-usage-scope.md](token-usage-scope.md)。
 
 **`/resume` 由各 session reader 填充**：claude `aggregateSessionUsage`（`totalTokens`

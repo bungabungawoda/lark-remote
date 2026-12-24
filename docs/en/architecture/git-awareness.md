@@ -233,7 +233,6 @@ git:
 ## 11. Phases and decisions
 
 - **Implemented**: GitObserver + parser + format + `/status` + Run card + final diff line counts + branch-change notice + tests.
-- **Unscheduled**: diff card, PR links, CI status.
 
 Confirmed decisions:
 

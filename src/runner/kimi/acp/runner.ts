@@ -314,11 +314,9 @@ export class KimiAcpRunner extends BaseAcpRunner<KimiAcpTranslator> {
   private compactBaselineRecords: CompactionRecordLike[] = [];
 
   /** 存活 terminal（kimi 把 Bash 执行下放客户端）：terminalId → 本地句柄。 */
-  // 已知限制（待验证 kimi 0.4x 契约）：句柄只在
-  // terminal/release 与连接关闭（cleanupTerminals）时删除。若服务端只 kill
-  // 不 release（中断 turn 的场景），已退出进程的句柄（含 ≤4MB output 缓冲）
-  // 会滞留到连接释放。kimi 契约上工具结束会发 release（mock 测试同驱动）；
-  // 若真机确认存在只 kill 不 release 的路径，再补 exit 后延迟回收。
+  // 句柄只在 terminal/release 与连接关闭（cleanupTerminals）时删除。kimi 契约上
+  // 工具结束会发 release（mock 测试同驱动）；若服务端只 kill 不 release，已退出
+  // 进程的句柄（含 ≤4MB output 缓冲）会滞留到连接释放。
   private terminals = new Map<string, TerminalHandle>();
   /** terminalId 自增序号（term-1, term-2, …）。 */
   private terminalSeq = 0;

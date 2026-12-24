@@ -5,7 +5,7 @@
 > This document expands `design.md` §9.21 and answers three questions:
 > 1. What scope do Input / Output / Total / Context / cumulative represent on a card?
 > 2. Why did the "multi-step run under-reporting" bug reappear after it had already been fixed for opencode?
-> 3. Which turn boundary does each session reader own (8 registered; the roster's single source is `AGENT_KINDS` in `src/agent-kinds.ts`; qoder reuses the claude reader kernel and is not listed separately), and what same-class gaps remain?
+> 3. Which turn boundary does each session reader own (8 registered; the roster's single source is `AGENT_KINDS` in `src/agent-kinds.ts`; qoder reuses the claude reader kernel and is not listed separately)?
 
 ---
 
@@ -104,46 +104,21 @@ Notes:
 - **An empty last turn reports 0** (kimi / opencode v2): the current contract is "the last turn", not "the last non-empty turn". Switching to the latter is a contract change — §9.21, every reader, tests, and card copy have to move together.
 - Fallbacks when no turn can be delimited split two ways: claude / pi / dsh fall back to the last sample; a kimi wire with no `turn.prompt` anywhere (legacy or truncated) keeps "whole file = one turn".
 - codex context excluding the last turn's output is an existing documented convention but inconsistent with other readers; changing it requires updating §9.21 and every reader.
-- Sub-agents: kimi sub-agent wires enter cumulative, not flow; codex sub-agent rollout files are excluded from lists and reads; claude's `isSidechain` currently only blocks turn boundaries — usage aggregation does not filter it, see §5.
+- Sub-agents: kimi sub-agent wires enter cumulative, not flow; codex sub-agent rollout files are excluded from lists and reads; claude's `isSidechain` currently only blocks turn boundaries — usage aggregation does not filter it.
+- codebuddy's per-request usage lives only in CodeBuddy's diagnostic log lines (`agent.model_call.completed`); when the logs are cleaned up, drift in format, or file logging is disabled, the reader falls back to jsonl and both flow and cumulative degrade to the "last request per turn" lower bound.
 - Not every codex `token_count` is a new request: turn and compaction boundaries re-emit the same usage (`last` and `total` field-for-field identical, total unchanged), and a compaction is followed by a zero-component watermark whose only value is `total`. Both are excluded from flow. When the window is full, `total_token_usage` is written as a `{all components 0, total=model_context_window}` sentinel; cumulative must reject it.
 - `AgentSessionReader.supportsCompactCount` declares whether a reader produces compaction statistics; readers that do not (opencode / dsh) show no usage block at all on the compact card — what they read is only the pre-compaction last sample, verbatim identical to the previous run card, and showing it would read as post-compaction numbers. They also no longer pay a full export/read for data that cannot arrive.
 - dsh creates one live translator per run and only accumulates durable usage; live path itself has no scope problem.
 
 ---
 
-## 5. Known Gaps and Unverified Items
+## 5. Preventing the Next Regression
 
-- **Claude sidechain only blocks boundaries; it does not filter aggregation.** `scalarScan` excludes `isSidechain` only inside the turn-boundary check `isRealUserPrompt`; usage aggregation never consults it. If a real Claude JSONL file mixes sidechain messages, the impact is not limited to the last sample — **cumulative is also inflated**. No real fixture proves that mixing happens today, so this stays an unverified item. Before handling it, confirm three things with a sanitized real JSONL: whether sidechain messages land in the same file, whether message ids are unique, and whether the turn boundary is identifiable. Do not bundle it with a numeric-semantics change.
-- **run-scope aggregation is still hand-written per reader.** `UsageAccumulator` only offers `last` / `totals`, with no "reset at a turn boundary" semantics, and the `cumulativeUsageFields` comment still says "opencode keeps its own conditional assignment". Every reader re-implements "find boundary + sum + take watermark". The shared primitive is described in §6.1 and has not landed.
-- **The parameterized contract harness has not landed.** Cross-reader scope assertions now live in `tests/lib/usage-scope-contract.ts` and are shared by the claude / pi / dsh / kimi / opencode regression tests (codex still asserts in its own rollout tests); the "a new reader only supplies a fixture" parameterized harness from §6.2 is still missing.
-- **codebuddy's exact usage depends on CodeBuddy's diagnostic logs.** The session jsonl records only the last request's usage per turn; per-request data lives only in `logs/<date>/<basename>__<md5(cwd)>.log`'s `agent.model_call.completed` lines. When the logs are cleaned up, drift in format, or file logging is disabled, the reader falls back to jsonl and both flow and cumulative degrade to the "last request per turn" lower bound. That log is a CodeBuddy internal format; the reader only fail-soft-parses it and does not treat it as a stable protocol.
-- **Field names do not express scope.** `AgentSessionUsage.inputTokens` / `outputTokens` give no hint that they mean "this run", so readers and callers are constrained only by comments and by this document. The rename/annotate direction is in §6.4.
+### 5.1 Invariants and code carriers
 
----
+The semantics of flow, context, and cumulative are defined in §1. Each reader in `src/session/<agent>/` finds its own turn boundary, sums samples, and takes the watermark (see the boundary and formula columns in §4); `UsageAccumulator` only offers `last` / `totals` and does not express "reset at a turn boundary", so do not assume it handles scope for the reader. When adding or changing a reader, implement §4 and keep the seven contract points in §5.2.
 
-## 6. Preventing the Next Regression
-
-### 6.1 Turn the invariant into structure
-
-Add a shared primitive in `src/session/common/`, alongside `usage-accumulator.ts`:
-
-```ts
-runScopeUsage({
-  samples,          // ordered samples: input/output/cacheRead/cacheCreation/contextOccupancy
-  turnStartIndex,   // each agent only finds the boundary
-  declaredTotals,   // optional agent-native totals
-}) => {
-  flow: sum(samples after turnStartIndex),
-  context: lastSample.occupancy,
-  cumulative: sum(all samples),
-}
-```
-
-Each reader supplies only the **sample sequence** and **boundary detection** (see the turn-boundary column in §4). Addition, watermark selection, and cumulative assembly exist in one place.
-
-Do not ship that extraction in the same batch as a behavior fix: let the numeric semantics settle in the readers with their contract tests first, then extract. Otherwise a regression cannot be attributed between the refactor and the semantics change.
-
-### 6.2 One cross-reader contract test
+### 5.2 One cross-reader contract test
 
 Every reader must answer these seven; the answers come from the scope contract, not from an implementation:
 
@@ -155,15 +130,15 @@ Every reader must answer these seven; the answers come from the scope contract, 
 6. Cumulative ≥ this run.
 7. Sub-agent usage → cumulative only (where applicable).
 
-A test that only asserts "the last sample equals some number" freezes the implementation, not the contract: it stays green when the implementation is changed incorrectly, which is exactly how the same under-reporting kept coming back. What exists today is the shared assertion library `tests/lib/usage-scope-contract.ts`, reused by the claude / pi / dsh / kimi / opencode / codebuddy regression tests; the parameterized harness is still to be added (see §5).
+A test that only asserts "the last sample equals some number" freezes the implementation, not the contract: it stays green when the implementation is changed incorrectly, which is exactly how the same under-reporting kept coming back. The shared assertion library `tests/lib/usage-scope-contract.ts` is reused by the claude / pi / dsh / kimi / opencode / codebuddy regression tests; codex asserts in its own rollout tests.
 
-### 6.3 Migration rule
+### 5.3 Migration rule
 
 - When deleting or replacing a runner mode, **move the behavior and its tests together**; never delete the old implementation and its tests while the new one guesses semantics from scratch.
 - Keep at least one `reader → Bridge → card` anchor numeric assertion (opencode landed one on 2026-10-30).
 - When changing live protocol parsing, check the jsonl reader's same-named field scope, not just live.
 
-### 6.4 Types and naming
+### 5.4 Types and naming
 
-- `AgentSessionUsage.inputTokens` still does not express scope (the rename/annotate to `runInputTokens` has not landed — see §5); cumulative fields keep the `cumulative*` prefix.
+- `AgentSessionUsage.inputTokens` / `outputTokens` do not express scope (they mean this run); readers rely on comments and this document for that constraint. Cumulative fields keep the `cumulative*` prefix.
 - `getUsageAuthority()` answers **the flow source only**: `'live'` when live carries input/output, `'jsonl'` for ACP-style runners whose live events have context only. Result-event semantics (pre-init result dropping, session writeback) go through `usesLiveResultEvents()`. The two responsibilities are already split; a new runner must not fold them back into one field.

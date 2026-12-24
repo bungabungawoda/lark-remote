@@ -119,7 +119,7 @@ Qoder 1.1.98 also supports:
 - **Image prompts**: inbound attachments are sent as ACP `image` content blocks.
 - **`/compact` and `/stop`**: compaction writes a `compact_boundary` to the session jsonl; stop returns `interrupted`, and later turns continue normally.
 
-The CLI supports the client-initiated `session/fork` → `session/close` → `session/delete` lifecycle; a forked session does not appear in later `session/list` output. The bridge does not expose commands for these operations or call them proactively; confirm the intended interaction before adding support.
+The CLI supports the client-initiated `session/fork` → `session/close` → `session/delete` lifecycle; a forked session does not appear in later `session/list` output. The bridge does not expose commands for these operations or call them proactively.
 
 The done card's usage area shows token usage only. Qoder's result carries no token breakdown (fields always 0, verified 2026-11-05) and its ACP `usage_update` does not arrive per turn (verified 2026-11-07), so its usage area may be empty.
 
@@ -292,7 +292,7 @@ Each agent's (claude/codex/opencode/pi/kimi/dsh/codebuddy/qoder) conversation ha
 
 #### ACP Capabilities (Automatic)
 
-For ACP agents (kimi / opencode / codebuddy / qoder), the runner reads the capabilities returned by `initialize` and uses them only when advertised. No user command is added. Images and embedded context are sent according to the declared capabilities. Slash commands advertised by the agent (such as opencode's `/review`) are forwarded only when explicitly advertised; unadvertised commands remain unknown. Server-initiated interactions (approvals, questions, and status notifications) are supported directly. Operations that require the bridge to initiate a request (session fork/close/delete and authentication) are not implemented or exposed by default; confirm the intended interaction before adding support. Image attachments are sent as native image blocks when `promptCapabilities.image` is declared; other attachments are sent as resource links when `embeddedContext` is declared.
+For ACP agents (kimi / opencode / codebuddy / qoder), the runner reads the capabilities returned by `initialize` and uses them only when advertised. No user command is added. Images and embedded context are sent according to the declared capabilities. Slash commands advertised by the agent (such as opencode's `/review`) are forwarded only when explicitly advertised; unadvertised commands remain unknown. Server-initiated interactions (approvals, questions, and status notifications) are supported directly. Operations that require the bridge to initiate a request (session fork/close/delete and authentication) are not implemented or exposed by default. Image attachments are sent as native image blocks when `promptCapabilities.image` is declared; other attachments are sent as resource links when `embeddedContext` is declared.
 
 #### `/config`: the Configuration Card
 

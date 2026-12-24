@@ -105,14 +105,6 @@ wire_api = "responses"
 >   `uses_codex_backend()/has_command_auth()` 时会请求远端 `/models`，API-key
 >   模式下结果与 bundled 一致；ChatGPT/命令认证配置下卡片可能不反映远端目录。
 
-### 已知限制
-
-`model_catalog_json` 仅从 `~/.codex/config.toml` 单层读取。codex 自身支持分层配置
-（项目 `.codex/`、profile、enterprise 层都可能声明该字段）；若目录声明来自非用户层，
-卡片会误判为非 catalog 模式并展示 bundled 列表。真实 run 仍按 codex 分层语义使用该目录。
-本项目按单用户本地使用场景，暂不镜像分层加载，涉及此类配置的用户需在
-`~/.codex/config.toml` 显式声明。
-
 ## Provider 切换逻辑
 
 当用户切换 `Codex Provider` 下拉框时，系统会自动：

@@ -5,7 +5,7 @@
 > 本文展开 `design.md` §9.21，回答三个问题：
 > 1. 卡片上的 Input / Output / Total / Context / 累计分别是什么 scope；
 > 2. 为什么“多步 run 低报”在 opencode 上修过一次又复发；
-> 3. 当前各 session reader（8 个注册，名单单源 `src/agent-kinds.ts`；qoder 复用 claude reader 内核，不单列）各自负责哪条边界，还有哪些同类缺口。
+> 3. 当前各 session reader（8 个注册，名单单源 `src/agent-kinds.ts`；qoder 复用 claude reader 内核，不单列）各自负责哪条边界。
 
 ---
 
@@ -105,46 +105,21 @@ run 卡不进这个模式，首行与结果行行为不变。
 - **末 turn 为空一律显示 0**（kimi / opencode v2）：当前契约是“末个 turn”，不是“末个非空 turn”。想改成后者属于契约变更，要同时动 §9.21、全部 reader、测试和卡片文案。
 - 无从划分 turn 时的兜底分两类：claude / pi / dsh 退回末条采样；kimi 的整份 wire 没有 `turn.prompt`（旧数据/截断）时沿用「整份文件 = 一个 turn」。
 - codex 的 context 不含末轮 output 是既有文档约定，与其他 reader 不一致；改口径时需要同步 §9.21 与所有 reader。
-- 子 agent：kimi 的子 agent wire 进累计、不进 flow；codex 的 subagent rollout 文件在列表和读取时整体排除；claude 的 `isSidechain` 目前只挡 turn 边界，usage 聚合仍不过滤，见 §5。
+- 子 agent：kimi 的子 agent wire 进累计、不进 flow；codex 的 subagent rollout 文件在列表和读取时整体排除；claude 的 `isSidechain` 目前只挡 turn 边界，usage 聚合仍不过滤。
+- codebuddy 的逐请求用量只在 CodeBuddy 诊断日志的 `agent.model_call.completed` 行里；日志被清理、格式漂移或文件日志关闭时，reader 回退 jsonl，flow 与累计退化为每 turn 末次请求的下界。
 - codex 的 `token_count` 不全是新请求：turn/压缩边界会重发同一份用量（`last` 与 `total` 逐字段相同、total 未前进），压缩后还有一条分量全 0、只有 total 的窗口水位。两者都从 flow 剔除。`total_token_usage` 在窗口打满时会被写成 `{分量全 0, total=model_context_window}` 的哨兵，累计必须拒绝它。
 - `AgentSessionReader.supportsCompactCount` 声明该 reader 能否产出压缩统计；不支持的（opencode / dsh）在 compact 收尾整块不展示用量：读到的只是压缩前末次采样，与上一张 run 卡逐字相同，展示会被读成「压缩后的数字」；也不再为拿不到的数据读取一次完整 export。
 - dsh 的 live translator 一次 run 创建一个、只累加 durable usage，turnUsage 不跨 run，live 路径本身没有 scope 问题。
 
 ---
 
-## 5. 已知缺口与待验证项
+## 5. 防复发设计
 
-- **Claude sidechain 只挡边界、不过滤聚合。** `scalarScan` 只在 turn 边界判定 `isRealUserPrompt` 里排除 `isSidechain`，usage 聚合本身不检查它。若真实 Claude JSONL 在同一文件混入 sidechain 消息，受影响的不只是末条采样，**cumulative 也会被抬高**。目前没有真实 fixture 证明这种混入一定发生，所以列为待验证项。动手前先拿脱敏真实 JSONL 确认三件事：sidechain 是否落同一文件、message id 是否唯一、turn 边界是否可识别；不要把它和数值口径改动混成同一批变更。
-- **run-scope 聚合仍由各 reader 手写。** `UsageAccumulator` 只有 `last` / `totals`，没有“按 turn 边界重置”的语义；`cumulativeUsageFields` 的注释还明确写“opencode 保留自己的条件赋值”。每个 reader 都在重写“找边界 + 求和 + 取水位”，共享原语的方案见 §6.1，尚未落地。
-- **codebuddy 的精确用量依赖 CodeBuddy 的诊断日志。** 会话 jsonl 每个 turn 只写末次请求的 usage；逐请求数据只在 `logs/<date>/<basename>__<md5(cwd)>.log` 的 `agent.model_call.completed` 行里。日志被清理、格式漂移或用户关闭文件日志时，reader 回退 jsonl，flow 与累计都退化为「每 turn 末次请求」的下界。该日志是 CodeBuddy 的内部格式，读取侧只做 fail-soft 解析，不把它当稳定协议。
-- **参数化契约 harness 未落地。** 跨 reader 的 scope 断言已集中到 `tests/lib/usage-scope-contract.ts`，claude / pi / dsh / kimi / opencode / codebuddy 的回归用例共用（codex 仍由自己的 rollout 测试断言，没接进来）；§6.2 设想的“新 reader 只交 fixture”那套参数化 harness 还没做。
-- **字段名不表达 scope。** `AgentSessionUsage.inputTokens` / `outputTokens` 看不出是“本 run”，读的人只能靠注释和本文档约束；改名或补注释的方向见 §6.4。
+### 5.1 不变量与代码载体
 
----
+flow、context、cumulative 的语义由 §1 定义。各 reader 在 `src/session/<agent>/` 里自行识别 turn 边界、求和并取水位（见 §4 的边界与公式列）；`UsageAccumulator` 只提供 `last` / `totals`，不表达“按 turn 边界重置”，不能假设它替 reader 处理 scope。新增或修改 reader 时按 §4 实现，并保持 §5.2 的七条契约。
 
-## 6. 防复发设计
-
-### 6.1 把不变量变成结构
-
-新增一个共享原语（放在 `src/session/common/` 下，与 `usage-accumulator.ts` 并列）：
-
-```ts
-runScopeUsage({
-  samples,          // 有序采样：input/output/cacheRead/cacheCreation/contextOccupancy
-  turnStartIndex,   // 各 agent 只负责找边界
-  declaredTotals,   // 可选的 agent 原生 total
-}) => {
-  flow: sum(samples after turnStartIndex),
-  context: lastSample.occupancy,
-  cumulative: sum(all samples),
-}
-```
-
-各 reader 只提供两样东西：**采样序列**与**边界识别**（见 §4 的 turn 边界列）。加法、取水位、组装累计只有一份。
-
-它与行为修复不要同批落地：先让数值口径在 reader 上站稳并补齐契约测试，再抽共享原语，否则出问题分不清是重构引的还是口径改的。
-
-### 6.2 一套跨 reader 的契约测试
+### 5.2 一套跨 reader 的契约测试
 
 每个 reader 都要能回答这七条，答案由 scope 契约决定、与实现无关：
 
@@ -156,15 +131,15 @@ runScopeUsage({
 6. 累计 ≥ 本 run。
 7. 子 agent usage → 只进累计（kimi/opencode 等适用时）。
 
-只断言“末条采样等于某个数”的测试固化的是实现快照：实现改错了它照样变绿，这也正是同一个低报反复复发的原因。当前落地面是共享断言库 `tests/lib/usage-scope-contract.ts`，claude / pi / dsh / kimi / opencode / codebuddy 的回归用例共用（codex 由自己的 rollout 测试断言）；「新 reader 只交 fixture」的参数化 harness 仍待补（见 §5）。
+只断言“末条采样等于某个数”的测试固化的是实现快照：实现改错了它照样变绿，这也正是同一个低报反复复发的原因。共享断言库 `tests/lib/usage-scope-contract.ts` 由 claude / pi / dsh / kimi / opencode / codebuddy 的回归用例共用；codex 由自己的 rollout 测试断言。
 
-### 6.3 迁移规程
+### 5.3 迁移规程
 
 - 删除 / 替换 runner 模式时，**行为 + 对应测试一起迁移**，不允许“旧实现删了、测试也删了、新实现从零猜”。
 - 至少保留一条 `reader → Bridge → 卡片` 的 anchor 数值断言（opencode 2026-10-30 已按此落地）。
 - 修改 live 协议解析时，同时核对 jsonl reader 的同名字段 scope，而不是只修 live。
 
-### 6.4 类型与命名
+### 5.4 类型与命名
 
-- `AgentSessionUsage.inputTokens` 仍不表达 scope（改名或加注释成 `runInputTokens` 的方向未落地，见 §5）；累计字段统一保持 `cumulative*` 前缀。
+- `AgentSessionUsage.inputTokens` / `outputTokens` 不表达 scope（含义是本 run），读的人靠注释和本文档约束；累计字段统一保持 `cumulative*` 前缀。
 - `getUsageAuthority()` 只回答**用量来源**：live 带 input/output 的返回 `'live'`，ACP 这类 live 只有 context 的返回 `'jsonl'`。result 事件语义（pre-init result 丢弃、session 写回）另走 `usesLiveResultEvents()`。两个职责已经拆开，新增 runner 不要再把两层含义压回一个字段。

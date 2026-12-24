@@ -233,7 +233,6 @@ git:
 ## 11. 阶段与决策
 
 - **已实现**：GitObserver + parser + format + `/status` + Run 卡 + 最终 diff 行数 + 分支变化 notice + 测试。
-- **未排期**：diff 卡、PR 链接、CI 状态。
 
 已确认决策：
 

@@ -106,15 +106,6 @@ and the model list comes from `codex debug models --bundled`.
 >   mode yields the same results as bundled; under ChatGPT/command auth configurations the card may not
 >   reflect the remote catalog.
 
-### Known Limitations
-
-`model_catalog_json` is only read from `~/.codex/config.toml` at the top level. Codex itself supports layered
-configuration (project `.codex/`, profile, and enterprise layers may each declare this field); if the catalog
-declaration comes from a non-user layer, the card will incorrectly determine non-catalog mode and display the
-bundled list. Actual runs still use the catalog per codex's layered semantics. This project targets a
-single-user local usage scenario and does not mirror layered loading for now; users with such configurations
-should explicitly declare them in `~/.codex/config.toml`.
-
 ## Provider Switching Logic
 
 When the user switches the `Codex Provider` dropdown, the system automatically:

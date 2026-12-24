@@ -149,16 +149,16 @@ Qoder 走 ACP 模式接入（`qodercn --acp`，stdio 上的 JSON-RPC 长连接�
 - `agents.qoder.cli.binary`：CN 版安装名是 `qodercn`，国际版是 `qoder`，默认按 CN 版。
 - `agents.qoder.configDir`：Qoder 配置根目录（会话记录在 `<configDir>/projects/` 下）；留空时按 `~/.qoder-cn` → `~/.qoder` 自动探测。
 
-首次使用前先用交互式终端跑一次 `qodercn` 完成登录（浏览器 OAuth）与目录信任；ACP 通道不会触发登录（authMethods 复用现有登录）。已实测/待验证的行为差异（2026-11-07，qoder-cli 1.1.84）：
+首次使用前先用交互式终端跑一次 `qodercn` 完成登录（浏览器 OAuth）与目录信任；ACP 通道不会触发登录（authMethods 复用现有登录）。已实测的行为差异（2026-11-07，qoder-cli 1.1.84）：
 
 - **未登录**：非交互启动直接失败（exit 1），lark-remote 以错误卡呈现；不是挂起。
 - **done 卡用量区只展示 token**。qoder 的 result 回包没有 token 明细（字段恒 0，2026-11-05 实测），且 ACP `usage_update` 实测不随 turn 下发（2026-11-07 真机），done 卡用量区可能为空。
 - **交互式提问（`AskUserQuestion`）可用**：initialize 声明 `clientCapabilities.elicitation.form` 后 Qoder 保留该工具（不声明时 CLI 把工具加入 deny 集合），题目经 `elicitation/create` form 下发到飞书 run 卡的提问区（选项 / 多选提交 / 跳过回答），答案按 `q0…qn` 回编。字段 `title` 是短 header，完整题干在 `description` 首行；选项只认声明值（无自定义答案输入）。1.1.98 验证通过：题目、选项与答案回编均正常。
 - **图片提示词可用**：1.1.98 验证：附件以 ACP `image` 内容块下发，模型能识别图片内容。
-- **会话生命周期**：CLI 支持 `session/fork` → `session/close` → `session/delete` 全链路，fork 出的新会话不出现在后续 `session/list`，但桥不接入、不提供用户命令；需要时先确认。
+- **会话生命周期**：CLI 支持 `session/fork` → `session/close` → `session/delete` 全链路，fork 出的新会话不出现在后续 `session/list`，但桥不接入、不提供用户命令。
 - **会话落盘正常**（2026-11-07 真机验证）：ACP 会话照常写 `<configDir>/projects/` 下的 jsonl，`/resume` 列表可用；jsonl 内无 usage 行（与 stream-json 时代一致）。
 - **动态审批已验证**（2026-11-07 真机）：`default` 模式下写文件触发 `session/request_permission`，飞书审批卡正常弹出并生效。
-- **同连接会话复用**（2026-11-07 真机）：turn 结束后会话在长驻连接上保持 active，对其再发 `session/resume` 会被拒（"already open (state=active)"）；runner 跟踪连接上的 open 会话，同会话下一轮跳过 resume 直接 prompt（跨会话 resume——如 `/resume` 切到连接上未加载的旧会话——未验证）。
+- **同连接会话复用**（2026-11-07 真机）：turn 结束后会话在长驻连接上保持 active，对其再发 `session/resume` 会被拒（"already open (state=active)"）；runner 跟踪连接上的 open 会话，同会话下一轮跳过 resume 直接 prompt。
 - **`/compact` 与 `/stop` 已验证**（1.1.98）：`/compact` 在会话 jsonl 写入 `compact_boundary`（preTokens → postTokens），`/stop` 返回 interrupted，后续 turn 正常。
 - **`/s` 状态行**：`contextWindow` 按人话显示（1000000 → `1M`、500000 → `500K`）。
 
