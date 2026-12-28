@@ -1,14 +1,14 @@
 /** 入站回执文案（`inbound-unified-input-design.md` §5.7）。 */
 
-import type { PlaceholderKind } from './placeholder.js';
+import type { InboundRejection, RejectionKind } from './event.js';
 import type { RejectedItem } from './turn.js';
 import path from 'node:path';
 
 /** 单条回执最多列出的文件数；超出折叠为 "… 等 N 个文件"（沿用旧提示口径）。 */
 const MAX_PATHS_IN_RECEIPT = 10;
 
-/** 占位符种类 → 面向人的名称。 */
-const PLACEHOLDER_LABELS: Record<PlaceholderKind, string> = {
+/** 拒绝项分类 → 面向人的名称。 */
+const REJECTION_LABELS: Record<RejectionKind, string> = {
   image: '图片',
   file: '文件',
   video: '视频',
@@ -24,12 +24,16 @@ const PLACEHOLDER_LABELS: Record<PlaceholderKind, string> = {
   hongbao: '红包',
   forwarded: '合并转发',
   unsupported: '此类',
-  unknown: '未知类型',
 };
 
 /** 「不支持」回执句式（§5.7 表：不支持类型统一「暂不支持 X」）。 */
-export function unsupportedReason(kind: PlaceholderKind): string {
-  return `暂不支持${PLACEHOLDER_LABELS[kind]}消息`;
+export function unsupportedReason(kind: RejectionKind): string {
+  return `暂不支持${REJECTION_LABELS[kind]}消息`;
+}
+
+/** 构造一个标准拒绝项。 */
+export function rejectionFor(kind: RejectionKind): InboundRejection {
+  return { kind, reason: unsupportedReason(kind) };
 }
 
 interface ReceiptInput {

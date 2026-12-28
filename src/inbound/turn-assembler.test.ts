@@ -62,15 +62,18 @@ function mediaOutcome(attachments: InboundAttachment[]): MediaOutcome {
   return { attachments, rejected: [] };
 }
 
-const textEvent = (messageId: string, text: string, placeholders: never[] = []) => ({
+const textEvent = (
+  messageId: string,
+  text: string,
+  rejection?: { kind: 'location'; reason: string },
+) => ({
   kind: 'text' as const,
   userId: 'u1',
   chatId: 'c1',
   messageId,
   rawContentType: 'text',
   text,
-  placeholders,
-  unknownTags: [],
+  ...(rejection ? { rejection } : {}),
 });
 
 const mediaEvent = (messageId: string, outcome: Promise<MediaOutcome>) => ({
@@ -241,9 +244,9 @@ describe('InboundTurnAssembler：窗口与 in-flight 语义', () => {
     expect(h.receipts[0].messageId).toBe('m-img');
   });
 
-  it('不支持类型（占位符）不进 agent，只回执', async () => {
+  it('解码层给出的拒绝项不进 agent，只回执', async () => {
     const h = makeAssembler();
-    h.assembler.ingest(textEvent('m1', '', ['location'] as never));
+    h.assembler.ingest(textEvent('m1', '', { kind: 'location', reason: '暂不支持位置消息' }));
     await vi.advanceTimersByTimeAsync(700);
 
     expect(h.commits).toHaveLength(0);
@@ -251,9 +254,9 @@ describe('InboundTurnAssembler：窗口与 in-flight 语义', () => {
     expect(h.receipts[0].text).toBe('⚠️ 暂不支持位置消息');
   });
 
-  it('可下载占位符（图/文件/视频/语音/表情）不产生假的「不支持」回执', async () => {
+  it('图文混排不产生假的「不支持」回执', async () => {
     const h = makeAssembler();
-    h.assembler.ingest(textEvent('m-text', '看这个', ['image', 'file'] as never));
+    h.assembler.ingest(textEvent('m-text', '看这个'));
     h.assembler.ingest(mediaEvent('m-img', Promise.resolve(mediaOutcome([ATTACHMENT]))));
     await vi.advanceTimersByTimeAsync(700);
 

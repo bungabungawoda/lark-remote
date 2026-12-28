@@ -9,6 +9,10 @@
 > （离线契约锚点：`src/inbound/sdk-normalize-contract.test.ts`）。判定点：修复前 `src/connector/index.ts` 的入站分派分支。
 > **SDK 给出的 `resources` 不等于"飞书允许下载"** —— 官方接口的硬限制见 §4（表情包、合并转发都不给下载）。
 
+> 现行实现：入站解码在 `src/inbound/decode.ts`，唯一判据是飞书原始 `msg_type` + 原始
+> `message.content` JSON（`post` 按富文本元素结构解析）；不再从 SDK 渲染串用正则反推占位符。
+> 因此 `text` 消息里的 `<button>` / `<pre>` / `<script>` 等用户手打标签逐字保留，不会被当成未知占位符。
+
 ## 0. 判定点与旧判据
 
 ```ts
@@ -65,14 +69,16 @@ this.onMessage?.({ ... content: msg.content }); // 文本通道：content 原样
 
 ## 2. 处置分类（实现态）
 
-上表按**资源载体**而非消息类型归三类，判据与装配流程见 `inbound-unified-input-design.md` §5.1：
+上表由 `src/inbound/decode.ts` 按原始 `msg_type` 解码（`text`/`post`/`system` 取文本；
+`image`/`file`/`audio`/`video`/`media`/`sticker` 只由 `resources` 驱动），再交装配器：
 
 - **资源类**（`resources` 非空）：落盘 → 提示本地路径。`post` 与 `merge_forward` 额外**保留文本**，
   不做"资源 or 文本"二选一（图文混排丢文字就是这么来的）。
-- **文本类**（无资源、纯文本）：直接进 agent。
-- **不支持类**（无资源且 content 是结构化占位符，或 `msg_type` 未识别）：回一条明确提示，
-  **不进 agent**——把 `<xxx …/>`、`[unsupported message]` 当用户意图只会浪费一次 turn，
-  还可能误触发命令。
+- **文本类**（`text`/`post`/`system` 有用户文本，或 `merge_forward` 渲染出子消息文本）：直接进 agent；
+  `text` 原文逐字保留（只裁剪首尾空白），不剥任何 `<...>`。
+- **不支持类**（按 `msg_type` 表判定的 `interactive`/`folder`/`share_*`/`location`/`vote`/`todo`/
+  `video_chat`/`calendar`/`hongbao`，以及缺资源的媒体类型、未知 `msg_type`）：回一条明确提示，
+  **不进 agent**——判据与消息正文无关，用户文本怎么写都不会被误判。
 
 ### 2.1 下载侧的三条硬约束
 
@@ -91,19 +97,25 @@ this.onMessage?.({ ... content: msg.content }); // 文本通道：content 原样
 
 ## 3. 分派判据
 
-判据是"资源载体 + 分类处置"，不看类型白名单：
+唯一判据是飞书原始 `msg_type`（`rawContentType`），辅以 `resources` 与原始 `message.content` JSON：
 
 ```
-resources.length > 0  →  资源类：落盘 → 提示本地路径（post 额外保留文本）
-resources.length === 0 且 content 是纯文本  →  文本类：直接转发
-resources.length === 0 且 content 是结构化占位符  →  不支持类：回提示，不进 agent
-未识别 msg_type（无论有无资源）  →  warn 日志 + 不支持提示（暴露而非静默）
+text/post/system  →  按结构取用户文本（post 解析富文本 JSON 元素）；写入 text 事件
+merge_forward     →  解 SDK 渲染的 <forwarded_messages> 包装；空/抓取失败 → 拒绝「暂不支持合并转发消息」
+image/file/audio/video/media/sticker + resources  →  只走媒体通道
+image/file/audio/video/media/sticker 无 resources  →  拒绝「暂不支持此类消息」
+interactive/folder/share_*/location/vote/todo/video_chat/calendar/hongbao  →  拒绝「暂不支持 X 消息」
+未知 msg_type     →  warn 真实 msg_type + 拒绝（带 resources 仍走媒体通道）
 ```
 
-守护测试（表驱动，覆盖上表全部 `message_type`，见 `src/inbound/matrix.test.ts`）：
+`text` 消息不经过任何占位符正则：用户手打的 `<button>`、`<pre>`、`<script>`、`![image](…)` 与
+`<file key="…"/>` 都逐字送达 agent。
+
+守护测试（表驱动，覆盖上表全部 `message_type`，见 `src/inbound/matrix.test.ts` 与 `decode.test.ts`）：
 
 - 断言「`resources` 非空的入站消息，一律不得进入文本转发路径」；
-- 断言「结构化占位符（`<xxx …/>`、`[unsupported message]`）不得成为 agent prompt」。
+- 断言「按 `msg_type` 判定的不支持类型，不得成为 agent prompt」；
+- 断言「`text` 消息里的占位符同形字面量与 HTML 原样送达，不产生拒绝项」。
 
 ## 4. 飞书官方接口限制（已核实，2026-09-15）
 
@@ -184,8 +196,9 @@ resources.length === 0 且 content 是结构化占位符  →  不支持类：�
 
 - **判据用 `resources` 非空**，并与消息的 `messageId` 配对后再下载 —— 落点在 `src/connector/index.ts`
   的入站分派；
-- **占位符必须剥离**：即使某类型不打算支持，也要把 `![image](key)`、`<video key="…"/>` 从 prompt 里剥掉，
-  否则"不特殊处理"等于把 XML 噪声喂给 agent —— 落点在 `src/inbound/placeholder.ts`。
+- **按 `msg_type` 结构化解码**：`src/inbound/decode.ts` 是文本/拒绝项唯一判定点；SDK 渲染串只在
+  无原始 JSON 的 `post` 兜底与 `merge_forward` 子消息树清理时使用，且只认已知结构标记，
+  不把未知标签当占位符（用户手打 HTML 原样保留）。
 
 ---
 

@@ -199,27 +199,27 @@ InboundTurnAssembler               ← 装配层（§7）
 新顺序（`router.handle` 之前）：
 
 ```
-1. 占位符剥离 + 资源归一化（assembler 或 router 前置纯函数）
+1. 结构化解码（connector 的 decodeInboundMessage：按原始 msg_type + 原始 message.content JSON）
 2. 命令判定仅在以下条件**全部**成立时生效：
    a. rawContentType === 'text'            （富文本/资源消息永不作为命令）
-   b. 清洗后文本 !== '' 且不含任何结构占位符
+   b. 解码文本 !== '' 且无拒绝项
    c. 首字符为 '!' 或 '/'
 3. 其它情况一律走 turn（文本进 agent）
 ```
 
 配套：`router.handle` 增加显式入参（如 `allowCommandPrefix`）或由调用方传入 `kind`，
 避免"哪里都能调 handle、裸文本就成了命令"的现状。
-**测试必须包含**：以 `![image](…)` 开头的消息不得触发 `executeBash`。
+**测试必须包含**：以 `![image](…)` 开头的消息不得触发 `executeBash`（markdown 图片语法不是 bash 命令）。
 
 ### 5.7 不支持类型与降级态：回执而非塞给 agent
 
-| 输入                                                                                             | 处置                                                                                        |
-| ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
-| 结构占位（`<vote>`、`<location>`、`<group_card>`、`[unsupported message]`、缺 key 的 `[image]`） | `rejected` → 回执「暂不支持 X 类型消息」；**不进 agent**                                    |
-| 富文本中的图片                                                                                   | 正常落盘进附件块（不再因为"整条是 post"而整体放弃）                                         |
-| 合并转发                                                                                         | 文本保留（SDK 已渲染）；附件尽力下载、失败回执 —— 凭据约束见 `inbound-message-matrix.md` §5 |
-| 表情 sticker                                                                                     | 按资源类尝试下载；失败 → `rejected`（「表情暂不支持保存」），占位符不进 prompt              |
-| 超限/下载失败                                                                                    | `rejected`，与同 turn 的回执合并成一条，不单独飘消息                                        |
+| 输入                                                                                              | 处置                                                                                        |
+| ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| 按 `msg_type` 判定的不支持类型（`vote`/`location`/`share_*`/`interactive` 等）与缺 key 的媒体类型 | `rejected` → 回执「暂不支持 X 类型消息」；**不进 agent**；判据与正文内容无关                |
+| 富文本中的图片                                                                                    | 正常落盘进附件块（不再因为"整条是 post"而整体放弃）                                         |
+| 合并转发                                                                                          | 文本保留（SDK 已渲染）；附件尽力下载、失败回执 —— 凭据约束见 `inbound-message-matrix.md` §5 |
+| 表情 sticker                                                                                      | 按资源类尝试下载；失败 → `rejected`（「表情暂不支持保存」），占位符不进 prompt              |
+| 超限/下载失败                                                                                     | `rejected`，与同 turn 的回执合并成一条，不单独飘消息                                        |
 
 ### 5.8 与既有机制的衔接
 
@@ -237,31 +237,32 @@ InboundTurnAssembler               ← 装配层（§7）
 
 ## 6. 类型处置矩阵（设计态）
 
-| msg_type                                                                                                                 | 有资源 | texts          | attachments              | rejected    | 备注                                             |
-| ------------------------------------------------------------------------------------------------------------------------ | ------ | -------------- | ------------------------ | ----------- | ------------------------------------------------ |
-| `text`                                                                                                                   | —      | ✅ 原文        | —                        | —           | 命令前缀仅此类型可生效                           |
-| `image`                                                                                                                  | ✅     | —              | ✅                       | —           |                                                  |
-| `file`                                                                                                                   | ✅     | —              | ✅                       | —           | 保留原名                                         |
-| `media` / `video`                                                                                                        | ✅     | —              | ✅（**本体**）           | —           | 附时长；封面可选                                 |
-| `audio`                                                                                                                  | ✅     | —              | ✅（补扩展名）           | —           | 只落盘，不转写（见 §10 决策 4）                  |
-| `sticker`                                                                                                                | ✅     | —              | ✅（尽力下载）           | 失败时      | 下载 type 只有 `image`/`file`，sticker 归 `file` |
-| `post`                                                                                                                   | 可能   | ✅（剥占位符） | ✅（内嵌图）             | —           | **文本与图片并存**，不再二选一                   |
-| `merge_forward`                                                                                                          | 可能有 | ✅（SDK 渲染） | 尽力下载，失败回执（§5） | 失败时      |                                                  |
-| `interactive`                                                                                                            | —      | —              | —                        | ✅          | 「卡片消息暂不支持」                             |
-| `folder` / `share_chat` / `share_user` / `location` / `vote` / `todo` / `video_chat` / `calendar` / `hongbao` / `system` | —      | —              | —                        | ✅          | 统一"暂不支持 X"                                 |
-| 未知类型                                                                                                                 | 视情况 | —              | ✅（有资源就下）         | warn + 提示 | **default-deny 而非 default-text**               |
+| msg_type                                                                                                      | 有资源 | texts                 | attachments              | rejected    | 备注                                             |
+| ------------------------------------------------------------------------------------------------------------- | ------ | --------------------- | ------------------------ | ----------- | ------------------------------------------------ |
+| `text`                                                                                                        | —      | ✅ 原文               | —                        | —           | 命令前缀仅此类型可生效                           |
+| `image`                                                                                                       | ✅     | —                     | ✅                       | —           |                                                  |
+| `file`                                                                                                        | ✅     | —                     | ✅                       | —           | 保留原名                                         |
+| `media` / `video`                                                                                             | ✅     | —                     | ✅（**本体**）           | —           | 附时长；封面可选                                 |
+| `audio`                                                                                                       | ✅     | —                     | ✅（补扩展名）           | —           | 只落盘，不转写（见 §10 决策 4）                  |
+| `sticker`                                                                                                     | ✅     | —                     | ✅（尽力下载）           | 失败时      | 下载 type 只有 `image`/`file`，sticker 归 `file` |
+| `post`                                                                                                        | 可能   | ✅（解析富文本 JSON） | ✅（内嵌图）             | —           | **文本与图片并存**，不再二选一                   |
+| `merge_forward`                                                                                               | 可能有 | ✅（SDK 渲染）        | 尽力下载，失败回执（§5） | 失败时      |                                                  |
+| `interactive`                                                                                                 | —      | —                     | —                        | ✅          | 「卡片消息暂不支持」                             |
+| `folder` / `share_chat` / `share_user` / `location` / `vote` / `todo` / `video_chat` / `calendar` / `hongbao` | —      | —                     | —                        | ✅          | 统一"暂不支持 X"                                 |
+| `system`                                                                                                      | —      | ✅（模板文本）        | —                        | 降级态      | 模板渲染后放行；`[system message]` 拒绝          |
+| 未知类型                                                                                                      | 视情况 | —                     | ✅（有资源就下）         | warn + 提示 | **default-deny 而非 default-text**               |
 
 ## 7. 模块与改动面
 
 **新增**（`src/inbound/`）：
 
-| 文件                            | 职责                                                  |
-| ------------------------------- | ----------------------------------------------------- |
-| `src/inbound/event.ts`          | `InboundEvent` 类型 + 从 connector 归一化数据构造事件 |
-| `src/inbound/placeholder.ts`    | 结构占位符识别/剥离（纯函数，表驱动易测）             |
-| `src/inbound/turn-assembler.ts` | 窗口、合并、下载等待、commit（可注入时钟，便于测试）  |
-| `src/inbound/prompt.ts`         | texts + attachments → prompt 字符串                   |
-| `src/inbound/receipt.ts`        | rejected / 无文本场景的回执文案                       |
+| 文件                            | 职责                                                           |
+| ------------------------------- | -------------------------------------------------------------- |
+| `src/inbound/event.ts`          | `InboundEvent` / `InboundRejection` 类型定义                   |
+| `src/inbound/decode.ts`         | 按原始 `msg_type` 结构化解码文本与拒绝项（纯函数，表驱动易测） |
+| `src/inbound/turn-assembler.ts` | 窗口、合并、下载等待、commit（可注入时钟，便于测试）           |
+| `src/inbound/prompt.ts`         | texts + attachments → prompt 字符串                            |
+| `src/inbound/receipt.ts`        | rejected / 无文本场景的回执文案                                |
 
 **改动**：
 
@@ -278,19 +279,19 @@ InboundTurnAssembler               ← 装配层（§7）
 
 ## 8. 测试策略（按项目 TDD 纪律）
 
-1. `placeholder.test.ts`：表驱动 22 种 `message_type` 的 SDK 渲染串 → 期望"剥离后残文 + 是否占位"。
-   （直接复用 `inbound-message-matrix.md` §1 的实测样本。）
+1. `decode.test.ts`：表驱动按 `msg_type` 解码（`text` 原文保留 HTML、`post` 原始 JSON 结构解析、
+   不支持类型按表拒绝、未知类型 warn + default-deny），由 `matrix.test.ts` 复用实测样本。
 2. `turn-assembler.test.ts`（注入假时钟）：
    - 图在前 / 文在前 / 图+文+图 → 三种顺序产出**同一个 turn**（断言 prompt 相等）；
    - 静默期重置、下载未完成不提交、超时进 rejected；
    - 命令消息不改变窗口内装配结果。
-3. `router` 命令安全：`![image](img_x)`、`<file key="x"/>`、`[unsupported message]` **不得**触发 `executeBash` / 命令分发。
+3. `router` 命令安全：`![image](img_x)` 不得触发 `executeBash`；占位符同形字面量在 `text` 消息里原样转发。
 4. 矩阵集成：22 类消息逐个走一遍 assembler，断言 `texts/attachments/rejected` 结构（表驱动，防回归）。
 5. `bun run typecheck` + `bun run lint` + `bun run format:check` + `bun run test` 全量门禁；新测试文件必须登记进 `test-classification.json`。
 
 ## 9. 落地位置
 
-装配链路在 `src/inbound/`（`event` / `placeholder` / `prompt` / `receipt` / `turn` /
+装配链路在 `src/inbound/`（`event` / `decode` / `prompt` / `receipt` / `turn` /
 `turn-assembler`）；类型行为的表驱动测试见 `src/inbound/matrix.test.ts`，命令守卫见
 `src/router/command-guard.test.ts`。各 `msg_type` 的实测渲染与归类口径见
 `inbound-message-matrix.md`。

@@ -15,7 +15,6 @@ interface ConfigOpenRefreshSlot {
   prefetch: Promise<unknown>;
 }
 import type { CloneSession } from '../clone.js';
-import { stripPlaceholders } from '../inbound/placeholder.js';
 import {
   checkLatestVersion as defaultCheckLatestVersion,
   compareVersions as defaultCompareVersions,
@@ -500,15 +499,13 @@ export class CommandRouter {
     opts?: { cwdOverride?: string; binding?: AgentBinding; allowCommandPrefix?: boolean },
   ): Promise<CommandResult | null> {
     const trimmed = message.trim();
-    // 双保险：任何调用点都必须先剥离结构占位符，再判命令前缀
-    //（message-handlers.ts 传 allowCommandPrefix = rawContentType === 'text'，但那层不是唯一入口）。
-    const guard = stripPlaceholders(trimmed);
-    // 默认 true：order.exec 等既有内部调用点传的是用户已确认的指令文本，
-    // 且剥离后无占位符 —— 默认放行不改变它们的语义（见 command-guard.test.ts）。
+    // 入站文本已由 connector 的结构化解码剥离 SDK 占位符（见 inbound/decode.ts）；
+    // 这里不再对字符串做占位符猜测，只按命令前缀分派。
     const allowCommandPrefix = opts?.allowCommandPrefix ?? true;
-    const commandEligible = allowCommandPrefix && guard.kinds.length === 0 && guard.clean !== '';
-    const startsWithBang = commandEligible && guard.clean.startsWith('!');
-    const startsWithSlash = commandEligible && guard.clean.startsWith('/');
+    const commandEligible = allowCommandPrefix && trimmed !== '';
+    // `![...](...)` 是 markdown 图片/链接语法，不是 `!` shell 命令。
+    const startsWithBang = commandEligible && trimmed.startsWith('!') && !trimmed.startsWith('![');
+    const startsWithSlash = commandEligible && trimmed.startsWith('/');
     getLogger().info(
       `[router] handle message="${message.slice(0, 50)}..." trimmed="${trimmed.slice(0, 50)}..." startsWithSlash=${startsWithSlash} startsWithBang=${startsWithBang}`,
     );
@@ -525,17 +522,17 @@ export class CommandRouter {
       // Unknown /command may belong to the agent (ACP available_commands_update).
       // Forward only when the agent explicitly advertised it; otherwise keep the
       // "未知命令" reply so typos are not sent to the model.
-      const commandName = guard.clean.slice(1).split(/\s+/, 1)[0] ?? '';
+      const commandName = trimmed.slice(1).split(/\s+/, 1)[0] ?? '';
       if (
         commandName &&
         !COMMAND_SPECS.has(commandName.toLowerCase()) &&
         typeof this.bridge.hasAgentSlashCommand === 'function' &&
         this.bridge.hasAgentSlashCommand(commandName, ctx)
       ) {
-        await this.bridge.forwardToClaude(guard.clean, ctx, opts);
+        await this.bridge.forwardToClaude(trimmed, ctx, opts);
         return null;
       }
-      const result = await this.executeCommand(guard.clean, ctx);
+      const result = await this.executeCommand(trimmed, ctx);
       if (result) {
         // 只有 /config 卡需要登记：其他命令保持两参数调用，避免改变
         // 既有调用形式（测试与代调用方均按两参数断言）。
@@ -561,7 +558,7 @@ export class CommandRouter {
 
     // Handle bang commands (!command)
     if (startsWithBang) {
-      const cmd = guard.clean.slice(1).trim();
+      const cmd = trimmed.slice(1).trim();
       if (!cmd) {
         await this.bridge.sendResult({ text: '请输入要执行的命令，例如 !ls' }, ctx);
         return null;
@@ -572,10 +569,9 @@ export class CommandRouter {
 
     // Forward to Claude (pass the enqueue-time cwd through so the
     // run uses the same cwd as the serial queue lane, even if /cd ran while
-    // the message was queued)
-    // 剥离占位符后再转发：agent 只该看到用户文本（附图已转成 attachments 块，
-    // 那是装配器生成的协议块，stripPlaceholders 会原样保留）。
-    await this.bridge.forwardToClaude(guard.clean, ctx, opts);
+    // the message was queued). 用户文本原样转发；附图由装配器生成的
+    // `<attachments>` 协议块携带。
+    await this.bridge.forwardToClaude(trimmed, ctx, opts);
     return null;
   }
 

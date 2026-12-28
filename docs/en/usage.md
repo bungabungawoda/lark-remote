@@ -205,7 +205,7 @@ Any message not starting with `/` is forwarded to Claude. Messages starting with
 | `/resume <id>`                         | -     | Manually switch to a specific session id                                                                                                                                                                                                                                  |
 | `/active`                              | -     | List in-progress tasks in the current process memory (including agent tasks and bash commands)                                                                                                                                                                            |
 | `/new`                                 | -     | Clear the current session (clears `sessionId` + `sessionCwds`, **working directory preserved**), next message starts a new conversation                                                                                                                                   |
-| `/status`                              | `/s`  | Show working directory, Git repository/current worktree/branch/changes, session directory (if different), session, model, process status                                                                                                                                |
+| `/status`                              | `/s`  | Show working directory, Git repository/current worktree/branch/changes, session directory (if different), session, model, process status                                                                                                                                  |
 | `/stop`                                | `/t`  | Terminate the current agent process (SIGTERM then immediate SIGKILL, no grace wait)                                                                                                                                                                                       |
 | `/ps`                                  | -     | Check whether a process is running                                                                                                                                                                                                                                        |
 | `/config`                              | `/c`  | View configuration (interactive card: dropdowns/inputs plus a save button)                                                                                                                                                                                                |
@@ -356,6 +356,8 @@ with its existing Read/Bash tools, so **no runner changes are needed**.
 - If you send a card, location, vote, calendar, or other unsupported message,
   lark-remote sends a "not supported" notice only. It does not give that message
   to the agent as your input;
+- Code or HTML sent as plain text (e.g. `<button>`, `<pre>`, `<script>`) is
+  forwarded to the agent verbatim, never stripped as a placeholder;
 - The merge window is 700 ms. Text and attachments that arrive in this window
   belong to the same turn;
 - **Add `.lark-remote-temp/` to your project's `.gitignore`**: lark-remote never

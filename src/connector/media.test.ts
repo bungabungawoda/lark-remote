@@ -524,3 +524,124 @@ describe('FeishuConnector inbound media 两阶段流程（先认证后下载）'
     expect(downloadResourceToFile).not.toHaveBeenCalled();
   });
 });
+
+describe('FeishuConnector 入站解码接线（按 msg_type 结构化）', () => {
+  it('text 消息里的 HTML/占位符同形字面量原样转发，不误报也不 warn', () => {
+    const { textMessages } = makeConnector();
+    const raw =
+      '方案 A：直接写入本地真实目录\n' +
+      '<button onclick="pick()">选择目录</button>\n' +
+      '<pre><code>await write()</code></pre>\n' +
+      '<script>console.log(1)</script>';
+
+    fireMessage({
+      chatType: 'p2p',
+      senderId: 'user-1',
+      messageId: 'msg-html',
+      chatId: 'chat-1',
+      content: raw,
+      rawContentType: 'text',
+      resources: [],
+    });
+
+    expect(textMessages).toEqual([
+      expect.objectContaining({ messageId: 'msg-html', content: raw, rawContentType: 'text' }),
+    ]);
+    expect((textMessages[0] as { rejection?: unknown }).rejection).toBeUndefined();
+    expect(mockLogger.warn).not.toHaveBeenCalled();
+  });
+
+  it('post 图文混合：媒体事件 + 结构化解码后的文本事件（保留正文 HTML）', () => {
+    const { detected, textMessages } = makeConnector();
+    const rawContent = JSON.stringify({
+      zh_cn: {
+        title: 'T',
+        content: [
+          [{ tag: 'text', text: '看 <button>按钮</button>' }],
+          [{ tag: 'img', image_key: 'img_v3_post' }],
+        ],
+      },
+    });
+
+    fireMessage({
+      chatType: 'p2p',
+      senderId: 'user-1',
+      messageId: 'msg-post-decoded',
+      chatId: 'chat-1',
+      content: '**T**\n\n看 <button>按钮</button> ![image](img_v3_post)',
+      rawContentType: 'post',
+      resources: [{ type: 'image', fileKey: 'img_v3_post' }],
+      mentions: [],
+      raw: { message: { content: rawContent, message_type: 'post' } },
+    });
+
+    expect(detected).toHaveLength(1);
+    expect(textMessages).toHaveLength(1);
+    expect((textMessages[0] as { content: string }).content).toBe(
+      '**T**\n\n看 <button>按钮</button>',
+    );
+  });
+
+  it('不支持的类型：文本为空 + rejection，不把占位符串当正文', () => {
+    const { textMessages } = makeConnector();
+    fireMessage({
+      chatType: 'p2p',
+      senderId: 'user-1',
+      messageId: 'msg-location',
+      chatId: 'chat-1',
+      content: '<location name="公司" coords="lat:1,lng:2"/>',
+      rawContentType: 'location',
+      resources: [],
+    });
+
+    expect(textMessages).toEqual([
+      expect.objectContaining({
+        content: '',
+        rejection: { kind: 'location', reason: '暂不支持位置消息' },
+      }),
+    ]);
+    expect(mockLogger.warn).not.toHaveBeenCalled();
+  });
+
+  it('未知 msg_type 无资源：warn 真实类型名 + default-deny 提示', () => {
+    const { textMessages } = makeConnector();
+    fireMessage({
+      chatType: 'p2p',
+      senderId: 'user-1',
+      messageId: 'msg-future-text',
+      chatId: 'chat-1',
+      content: '<button>看起来像正文</button>',
+      rawContentType: 'brand_new_type',
+      resources: [],
+    });
+
+    expect(textMessages).toEqual([
+      expect.objectContaining({
+        content: '',
+        rejection: { kind: 'unsupported', reason: '暂不支持此类消息' },
+      }),
+    ]);
+    expect(mockLogger.warn).toHaveBeenCalledWith(
+      expect.stringContaining('unrecognized msg_type="brand_new_type"'),
+    );
+  });
+
+  it('未知 msg_type 带资源：照常上报媒体 + warn，不产生文本/拒绝事件', () => {
+    const { detected, textMessages } = makeConnector();
+    fireMessage({
+      chatType: 'p2p',
+      senderId: 'user-1',
+      messageId: 'msg-future-media',
+      chatId: 'chat-1',
+      content: '<newcard key="x"/>',
+      rawContentType: 'brand_new_type',
+      resources: [{ type: 'file', fileKey: 'file-key-future' }],
+    });
+
+    expect(detected).toHaveLength(1);
+    expect(textMessages).toHaveLength(0);
+    expect(mockLogger.warn).toHaveBeenCalledWith(
+      expect.stringContaining('unrecognized msg_type="brand_new_type"'),
+    );
+  });
+});

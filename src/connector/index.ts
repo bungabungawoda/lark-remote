@@ -10,7 +10,8 @@ import type { AppConfig } from '../config/index.js';
 import { getLogger } from '../logger/index.js';
 import { MAX_FILE_UPLOAD_SIZE } from './file-limits.js';
 import { DEFAULT_INBOUND_MEDIA_MAX_SIZE_MB } from '../config/index.js';
-import { stripPlaceholders } from '../inbound/placeholder.js';
+import { decodeInboundMessage } from '../inbound/decode.js';
+import type { InboundRejection } from '../inbound/event.js';
 import { sleep } from '../common/sleep.js';
 import { isTransientTransportError } from '../error-classification.js';
 import axios from 'axios';
@@ -100,11 +101,14 @@ interface FeishuMessage {
   userId: string;
   messageId: string;
   chatId: string;
+  /** 已被 `decodeInboundMessage` 解码后的用户文本（不含 SDK 结构占位符）。 */
   content: string;
   /** 飞书原始 msg_type（`text` / `image` / `post` / `merge_forward` …）。 */
   rawContentType: string;
   /** 引用消息 id（回复某条消息时存在）。 */
   replyToMessageId?: string;
+  /** 明确拒绝项（不支持的消息类型等），由解码层按 msg_type 判定。 */
+  rejection?: InboundRejection;
 }
 
 type MessageHandler = (msg: FeishuMessage) => void;
@@ -447,6 +451,13 @@ function tryGetPatchService(channel: LarkChannel): PatchableMessageService | und
   return c?.im?.v1?.message;
 }
 
+/** 从原始飞书事件（`includeRawEvent: true` 附带的 `raw`）取 `message.content` JSON 字符串。 */
+function extractRawMessageContent(raw: unknown): string | undefined {
+  if (raw == null || typeof raw !== 'object') return undefined;
+  const message = (raw as { message?: { content?: unknown } }).message;
+  return typeof message?.content === 'string' ? message.content : undefined;
+}
+
 export class FeishuConnector {
   /** 飞书 channel 实例（public：测试直接访问/注入 mock，替代 as unknown as）。 */
   channel: LarkChannel;
@@ -535,16 +546,26 @@ export class FeishuConnector {
         // 通过后才调用 downloadInboundMedia（避免未认证大文件下载打爆内存）。
         void this.handleInboundMediaDetected(msg);
       }
-      if (!hasResources || stripPlaceholders(msg.content).clean !== '') {
-        this.onMessage?.({
-          userId: msg.senderId,
-          messageId: msg.messageId,
-          chatId: msg.chatId,
-          content: msg.content,
-          rawContentType: msg.rawContentType,
-          replyToMessageId: msg.replyToMessageId,
-        });
-      }
+      // 文本与拒绝项按原始 msg_type / 原始 content JSON 结构化解码（不再从渲染串猜占位符）。
+      const decoded = decodeInboundMessage({
+        rawContentType: msg.rawContentType,
+        rendered: msg.content,
+        rawContent: extractRawMessageContent(msg.raw),
+        hasResources,
+        resourceKeys: new Set(msg.resources.map((r) => r.fileKey)),
+        mentions: msg.mentions,
+      });
+      if (decoded.warn) getLogger().warn(decoded.warn);
+      if (decoded.text === '' && !decoded.rejection) return;
+      this.onMessage?.({
+        userId: msg.senderId,
+        messageId: msg.messageId,
+        chatId: msg.chatId,
+        content: decoded.text,
+        rawContentType: msg.rawContentType,
+        replyToMessageId: msg.replyToMessageId,
+        ...(decoded.rejection ? { rejection: decoded.rejection } : {}),
+      });
     });
 
     this.channel.on('cardAction', (action: CardActionEvent) => {

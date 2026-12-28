@@ -321,8 +321,6 @@ describe('端到端流程', () => {
       messageId: 'm-rebuild',
       rawContentType: 'text',
       text: '重新构建',
-      placeholders: [],
-      unknownTags: [],
     });
 
     // 用户立即点「新会话」：修复 = 先 flush 装配窗口，再清空

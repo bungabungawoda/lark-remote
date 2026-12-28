@@ -9,6 +9,7 @@ type Message = {
   replyToMessageId?: string;
   rawContentType: string;
   content: string;
+  rejection?: { kind: string; reason: string };
 };
 
 type CardAction = {
@@ -678,5 +679,42 @@ describe('setupMessageHandlers 文本 turn 提交', () => {
       >;
       expect(calls.some((c) => c[2]?.taskMeta?.messagePreview?.length === 3000)).toBe(true);
     });
+  });
+
+  it('text 消息含 HTML/占位符同形字面量：原样送达 router，不剥不发拒绝回执', async () => {
+    const h = makeHarness();
+    const raw = '看 <button>提交</button>\n<file key="k"/>';
+
+    h.handlers.message?.(message(raw, 'm-html'));
+    const flush = h.router.setInboundFlusher.mock.calls[0]?.[0] as () => Promise<void>;
+    await flush();
+
+    await vi.waitFor(() =>
+      expect(h.router.handle).toHaveBeenCalledWith(
+        raw,
+        expect.objectContaining({ messageId: 'm-html' }),
+        expect.objectContaining({ allowCommandPrefix: false }),
+      ),
+    );
+    expect(h.bridge.sendResult).not.toHaveBeenCalled();
+  });
+
+  it('解码层 rejection：空文本消息只走回执，不调用 router', async () => {
+    const h = makeHarness();
+
+    h.handlers.message?.({
+      ...message('', 'm-loc'),
+      rejection: { kind: 'location', reason: '暂不支持位置消息' },
+    });
+    const flush = h.router.setInboundFlusher.mock.calls[0]?.[0] as () => Promise<void>;
+    await flush();
+
+    await vi.waitFor(() =>
+      expect(h.bridge.sendResult).toHaveBeenCalledWith(
+        { text: '⚠️ 暂不支持位置消息' },
+        expect.objectContaining({ messageId: 'm-loc' }),
+      ),
+    );
+    expect(h.router.handle).not.toHaveBeenCalled();
   });
 });

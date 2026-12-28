@@ -6,9 +6,8 @@
 import { getLogger } from '../logger/index.js';
 import { bestEffortUnlink } from '../common/fs.js';
 import type { InboundEvent } from './event.js';
-import { isDownloadablePlaceholder } from './placeholder.js';
 import { buildPrompt } from './prompt.js';
-import { buildReceipt, unsupportedReason } from './receipt.js';
+import { buildReceipt } from './receipt.js';
 import {
   bucketKey,
   type CommitReason,
@@ -98,16 +97,11 @@ export class InboundTurnAssembler {
     switch (event.kind) {
       case 'text': {
         if (event.text !== '') bucket.texts.push(event.text);
-        // 可下载占位符（图/文件/视频/语音/表情）由媒体通道处理，不在此记 rejected；
-        // 其余（位置/名片/投票/合并转发/降级态/未知）拿不到，明确回执。
-        for (const kind of event.placeholders) {
-          if (isDownloadablePlaceholder(kind)) continue;
-          // 合并转发的子消息文本已被 SDK 渲染（text 非空）→ 只保留文本；
-          // 附件能不能拿到由媒体通道的 outcome 决定，不在这里重复报「不支持」。
-          if (kind === 'forwarded' && event.text !== '') continue;
+        // 拒绝项由解码层按 msg_type/结构给出（与文本内容无关）；可下载资源走媒体事件，不在此重复报。
+        if (event.rejection) {
           this.pushRejected(bucket, {
-            kind,
-            reason: unsupportedReason(kind),
+            kind: event.rejection.kind,
+            reason: event.rejection.reason,
             sourceMsgId: event.messageId,
           });
         }
@@ -119,7 +113,7 @@ export class InboundTurnAssembler {
       }
       case 'rejected': {
         this.pushRejected(bucket, {
-          kind: event.rejectedKind ?? 'unknown',
+          kind: event.rejectedKind ?? 'unsupported',
           reason: event.reason,
           sourceMsgId: event.messageId,
         });

@@ -2,11 +2,11 @@
  * 22 种 message_type → texts / attachments / rejected 表驱动集成矩阵。
  *
  * 输入串取自 `docs/zh/architecture/inbound-message-matrix.md` §1 的实测渲染结果；
- * 这里走 connector 的分流规则（有资源 → 媒体事件；有残文或无资源 → 文本事件）
- * 再喂给装配器，断言最终 turn 结构（DoD：关键行为有表驱动矩阵测试）。
+ * 这里走 connector 的解码+分流规则（`decodeInboundMessage` 按 rawType 解码；有资源 → 媒体事件；
+ * 有文本或拒绝项 → 文本事件）再喂给装配器，断言最终 turn 结构（DoD：关键行为有表驱动矩阵测试）。
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { stripPlaceholders } from './placeholder.js';
+import { decodeInboundMessage } from './decode.js';
 import { InboundTurnAssembler } from './turn-assembler.js';
 import type { InboundAttachment, InboundTurn, MediaOutcome } from './turn.js';
 import type { InboundResourceKind } from '../connector/index.js';
@@ -21,7 +21,10 @@ interface Resource {
 }
 
 interface Row {
+  /** 用例标签（可带场景后缀），不参与分派。 */
   msgType: string;
+  /** 飞书原始 msg_type，分派唯一判据。 */
+  rawType: string;
   content: string;
   resources: Resource[];
   /** 媒体下载结果：ok → 落盘成附件；fail → 该资源进 rejected。 */
@@ -37,6 +40,7 @@ interface Row {
 const rows: Row[] = [
   {
     msgType: 'text',
+    rawType: 'text',
     content: 'hello world',
     resources: [],
     texts: ['hello world'],
@@ -45,6 +49,7 @@ const rows: Row[] = [
   },
   {
     msgType: 'image',
+    rawType: 'image',
     content: '![image](img_v2_a)',
     resources: [{ type: 'image' }],
     texts: [],
@@ -53,6 +58,7 @@ const rows: Row[] = [
   },
   {
     msgType: 'file',
+    rawType: 'file',
     content: '<file key="file_v2_b" name="report.pdf"/>',
     resources: [{ type: 'file', fileName: 'report.pdf' }],
     texts: [],
@@ -61,6 +67,7 @@ const rows: Row[] = [
   },
   {
     msgType: 'post（含图）',
+    rawType: 'post',
     content: '**T**\n\n看这张图 ![image](img_v2_c)',
     resources: [{ type: 'image' }],
     texts: ['**T**\n\n看这张图'],
@@ -69,6 +76,7 @@ const rows: Row[] = [
   },
   {
     msgType: 'post（纯文字）',
+    rawType: 'post',
     content: '纯文字富文本',
     resources: [],
     texts: ['纯文字富文本'],
@@ -77,6 +85,7 @@ const rows: Row[] = [
   },
   {
     msgType: 'media',
+    rawType: 'media',
     content: '<video key="file_v2_d" name="1755000000.mp4" duration="80.9s"/>',
     resources: [{ type: 'video', fileName: '1755000000.mp4' }],
     texts: [],
@@ -85,6 +94,7 @@ const rows: Row[] = [
   },
   {
     msgType: 'video',
+    rawType: 'video',
     content: '<video key="file_v2_e" name="a.mp4"/>',
     resources: [{ type: 'video', fileName: 'a.mp4' }],
     texts: [],
@@ -93,6 +103,7 @@ const rows: Row[] = [
   },
   {
     msgType: 'media（无 file_name）',
+    rawType: 'media',
     content: '<video key="file_v2_f" duration="80.9s"/>',
     resources: [{ type: 'video' }],
     texts: [],
@@ -101,6 +112,7 @@ const rows: Row[] = [
   },
   {
     msgType: 'audio（语音）',
+    rawType: 'audio',
     content: '<audio key="file_v2_g" duration="3s"/>',
     resources: [{ type: 'audio' }],
     texts: [],
@@ -109,6 +121,7 @@ const rows: Row[] = [
   },
   {
     msgType: 'sticker（表情）',
+    rawType: 'sticker',
     content: '<sticker key="file_v2_h"/>',
     resources: [{ type: 'sticker' }],
     texts: [],
@@ -117,6 +130,7 @@ const rows: Row[] = [
   },
   {
     msgType: 'merge_forward（含图子消息）',
+    rawType: 'merge_forward',
     content:
       '<forwarded_messages>\n[2026-09-15T10:00:00+08:00] 张三:\n    hello\n    ![image](img_v2_i)\n</forwarded_messages>',
     resources: [{ type: 'image' }],
@@ -126,6 +140,7 @@ const rows: Row[] = [
   },
   {
     msgType: 'merge_forward（能力缺失）',
+    rawType: 'merge_forward',
     content: '<forwarded_messages/>',
     resources: [],
     texts: [],
@@ -134,6 +149,7 @@ const rows: Row[] = [
   },
   {
     msgType: 'merge_forward（附件下不动）',
+    rawType: 'merge_forward',
     content:
       '<forwarded_messages>\n[2026-09-15T10:00:00+08:00] 张三:\n    hello\n</forwarded_messages>',
     resources: [{ type: 'image' }],
@@ -144,6 +160,7 @@ const rows: Row[] = [
   },
   {
     msgType: 'interactive',
+    rawType: 'interactive',
     content: '[interactive card]',
     resources: [],
     texts: [],
@@ -152,6 +169,7 @@ const rows: Row[] = [
   },
   {
     msgType: 'folder',
+    rawType: 'folder',
     content: '<folder key="file_v2_j" name="myfolder"/>',
     resources: [],
     texts: [],
@@ -160,6 +178,7 @@ const rows: Row[] = [
   },
   {
     msgType: 'share_chat',
+    rawType: 'share_chat',
     content: '<group_card id="oc_x"/>',
     resources: [],
     texts: [],
@@ -168,6 +187,7 @@ const rows: Row[] = [
   },
   {
     msgType: 'share_user',
+    rawType: 'share_user',
     content: '<contact_card id="ou_x"/>',
     resources: [],
     texts: [],
@@ -176,6 +196,7 @@ const rows: Row[] = [
   },
   {
     msgType: 'location',
+    rawType: 'location',
     content: '<location name="公司" coords="lat:1,lng:2"/>',
     resources: [],
     texts: [],
@@ -184,6 +205,7 @@ const rows: Row[] = [
   },
   {
     msgType: 'system',
+    rawType: 'system',
     content: '撤回了一条消息',
     resources: [],
     texts: ['撤回了一条消息'],
@@ -192,6 +214,7 @@ const rows: Row[] = [
   },
   {
     msgType: 'vote',
+    rawType: 'vote',
     content: '<vote>\n午饭吃啥\n• 面\n• 饭\n</vote>',
     resources: [],
     texts: [],
@@ -200,6 +223,7 @@ const rows: Row[] = [
   },
   {
     msgType: 'todo',
+    rawType: 'todo',
     content: '<todo>\n[todo]\n</todo>',
     resources: [],
     texts: [],
@@ -208,6 +232,7 @@ const rows: Row[] = [
   },
   {
     msgType: 'video_chat',
+    rawType: 'video_chat',
     content: '<meeting>\n📹 周会\n</meeting>',
     resources: [],
     texts: [],
@@ -216,6 +241,7 @@ const rows: Row[] = [
   },
   {
     msgType: 'calendar',
+    rawType: 'calendar',
     content: '<calendar_invite>\n📅 会议\n</calendar_invite>',
     resources: [],
     texts: [],
@@ -224,6 +250,7 @@ const rows: Row[] = [
   },
   {
     msgType: 'hongbao',
+    rawType: 'hongbao',
     content: '<hongbao text="恭喜发财"/>',
     resources: [],
     texts: [],
@@ -232,6 +259,7 @@ const rows: Row[] = [
   },
   {
     msgType: '未知类型（降级态）',
+    rawType: 'unknown_type',
     content: '[unsupported message]',
     resources: [],
     texts: [],
@@ -240,6 +268,7 @@ const rows: Row[] = [
   },
   {
     msgType: '未知类型（带资源）',
+    rawType: 'unknown_type',
     content: '<newcard key="v3_x"/>',
     resources: [{ type: 'file' }],
     texts: [],
@@ -276,8 +305,12 @@ function attachmentFor(type: InboundResourceKind, messageId: string): InboundAtt
 async function drive(row: Row): Promise<Harness> {
   const h = makeAssembler();
   const messageId = `msg-${row.msgType}`;
-  const stripped = stripPlaceholders(row.content);
   const hasResources = row.resources.length > 0;
+  const decoded = decodeInboundMessage({
+    rawContentType: row.rawType,
+    rendered: row.content,
+    hasResources,
+  });
 
   if (hasResources) {
     const outcome: MediaOutcome =
@@ -300,16 +333,15 @@ async function drive(row: Row): Promise<Harness> {
       outcome: promise,
     });
   }
-  if (!hasResources || stripped.clean !== '') {
+  if (decoded.text !== '' || decoded.rejection) {
     h.assembler.ingest({
       kind: 'text',
       userId: 'u1',
       chatId: 'c1',
       messageId,
-      rawContentType: row.msgType,
-      text: stripped.clean,
-      placeholders: stripped.kinds,
-      unknownTags: stripped.unknownTags,
+      rawContentType: row.rawType,
+      text: decoded.text,
+      ...(decoded.rejection ? { rejection: decoded.rejection } : {}),
     });
   }
   await vi.advanceTimersByTimeAsync(700);

@@ -1,12 +1,11 @@
 /**
- * （安全）：命令识别前置条件 —— 用户消息里的结构占位符永远不能触发命令分发。
+ * 命令识别守卫（router 层）。
  *
- * 故障现场：
- *   `![image](img_v3_…) \n test`   ← 富文本把图片渲染在前
- *   [router] handle … startsWithBang=true          ← 首字符恰好是 "!"
- *   [lark-remote] executeBash start … command="[image](img_v3_…"
- *
- * 判据：`allowCommandPrefix`（调用方声明纯文本）+ 剥离后非空且无占位符 + 首字符 / 或 !。
+ * 安全边界已上移到 connector 的 `decodeInboundMessage()`（见 `src/inbound/decode.test.ts`）：
+ * SDK 渲染占位符不再进入文本事件，router 收到的就是用户文本 / 装配器协议块。
+ * 这里守住 router 自身的两条判据：
+ * 1. `allowCommandPrefix` 控制 `/`、`!` 是否当命令；
+ * 2. `![...](...)` 是 markdown 图片/链接语法，不是 `!` shell 命令。
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'node:fs';
@@ -55,32 +54,31 @@ afterEach(() => {
 const ctx = { userId: 'u1', chatId: 'c1', messageId: 'm1' };
 
 describe('router.handle 命令守卫', () => {
-  it('![image](img_v3_x) 不触发 executeBash，且 prompt 里没有 img_v3_x', async () => {
+  it('markdown 图片语法 ![image](…) 不触发 executeBash，原样转发', async () => {
     await fixture.router.handle('![image](img_v3_x)', ctx, { allowCommandPrefix: true });
 
     expect(fixture.bridge.executeBash).not.toHaveBeenCalled();
-    expect(fixture.bridge.forwardToClaude).toHaveBeenCalledWith('', ctx, expect.anything());
-    const prompt = (fixture.bridge.forwardToClaude as unknown as { mock: { calls: unknown[][] } })
-      .mock.calls[0][0] as string;
-    expect(prompt).not.toContain('img_v3_x');
+    expect(fixture.bridge.forwardToClaude).toHaveBeenCalledWith(
+      '![image](img_v3_x)',
+      ctx,
+      expect.anything(),
+    );
   });
 
-  it('![image](img_v3_x)\\ntest → 走 agent，prompt 为 test', async () => {
-    await fixture.router.handle('![image](img_v3_x)\ntest', ctx, { allowCommandPrefix: true });
+  it('![image](…) 开头的多行文本同样不当 bash 命令', async () => {
+    await fixture.router.handle('![image](img_v3_x)\n!ls', ctx, { allowCommandPrefix: true });
     expect(fixture.bridge.executeBash).not.toHaveBeenCalled();
-    expect(fixture.bridge.forwardToClaude).toHaveBeenCalledWith('test', ctx, expect.anything());
+    expect(fixture.bridge.forwardToClaude).toHaveBeenCalledWith(
+      '![image](img_v3_x)\n!ls',
+      ctx,
+      expect.anything(),
+    );
   });
 
-  it('<file key="k"/>\\n你好 → 走 agent，prompt 为 你好', async () => {
-    await fixture.router.handle('<file key="k"/>\n你好', ctx, { allowCommandPrefix: true });
-    expect(fixture.bridge.executeBash).not.toHaveBeenCalled();
-    expect(fixture.bridge.forwardToClaude).toHaveBeenCalledWith('你好', ctx, expect.anything());
-  });
-
-  it('[unsupported message] 不执行命令（的不支持回执路径由装配器负责）', async () => {
-    await fixture.router.handle('[unsupported message]', ctx, { allowCommandPrefix: true });
-    expect(fixture.bridge.executeBash).not.toHaveBeenCalled();
-    expect(fixture.bridge.sendResult).not.toHaveBeenCalled();
+  it('用户原文原样转发：HTML 标签 / 占位符同形字面量不被剥', async () => {
+    const raw = '看 <button>提交</button>\n<file key="k"/>\n[unsupported message]';
+    await fixture.router.handle(raw, ctx, { allowCommandPrefix: true });
+    expect(fixture.bridge.forwardToClaude).toHaveBeenCalledWith(raw, ctx, expect.anything());
   });
 
   it('!ls（allowCommandPrefix: true）仍走 executeBash', async () => {
@@ -106,15 +104,9 @@ describe('router.handle 命令守卫', () => {
     expect(fixture.bridge.forwardToClaude).toHaveBeenCalledWith('/help', ctx, expect.anything());
   });
 
-  it('占位符 + 命令前缀混合：仍不进 shell（含占位符一律不当命令）', async () => {
-    await fixture.router.handle('![image](img_v3_x)\n!ls', ctx, { allowCommandPrefix: true });
-    expect(fixture.bridge.executeBash).not.toHaveBeenCalled();
-    expect(fixture.bridge.forwardToClaude).toHaveBeenCalledWith('!ls', ctx, expect.anything());
-  });
-
   it('装配器生成的 <attachments> 协议块原样转发（附件路径不能丢）', async () => {
-    const prompt =
-      '看这张图\n\n<attachments>\n  <file path="/tmp/a/x.png" kind="image"/>\n</attachments>';
+    const imagePath = path.join(os.tmpdir(), 'a', 'x.png');
+    const prompt = `看这张图\n\n<attachments>\n  <file path="${imagePath}" kind="image"/>\n</attachments>`;
     await fixture.router.handle(prompt, ctx, { allowCommandPrefix: false });
     expect(fixture.bridge.forwardToClaude).toHaveBeenCalledWith(prompt, ctx, expect.anything());
   });

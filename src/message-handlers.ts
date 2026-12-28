@@ -17,7 +17,6 @@ import type { OwnerBinder } from './binder.js';
 import type { CloneSession } from './clone.js';
 import { InboundTurnAssembler, type AssemblerContext } from './inbound/turn-assembler.js';
 import { InboundAuthorizer } from './inbound/authorize.js';
-import { stripPlaceholders } from './inbound/placeholder.js';
 import type { InboundTurn, MediaOutcome } from './inbound/turn.js';
 import { agentDisplayName } from './card/card-shared.js';
 import { sleep } from './common/sleep.js';
@@ -269,7 +268,7 @@ async function handleInboundMessage(ctx: HandlerContext, msg: FeishuMessage): Pr
   );
   void ctx.connector.addReaction(msg.messageId, 'Typing');
 
-  if (ctx.cloneSession.isActive() && !isStopCommand(msg.content)) {
+  if (ctx.cloneSession.isActive() && !isStopCommand(msg.content) && !msg.rejection) {
     await ctx.cloneSession
       .handleMessage(msg.content, {
         userId: msg.userId,
@@ -280,7 +279,8 @@ async function handleInboundMessage(ctx: HandlerContext, msg: FeishuMessage): Pr
     return;
   }
 
-  const content = ctx.router.expandAliasMessage(msg.content);
+  // msg.content 已由 connector 的结构化解码产出：用户原文逐字保留，SDK 占位符不会出现在这里。
+  const content = ctx.router.expandAliasMessage(msg.content).trim();
   if (isStopCommand(content)) {
     ctx.assembler.cancel(msg.userId, msg.chatId);
     const stopCtx = { userId: msg.userId, chatId: msg.chatId, messageId: msg.messageId };
@@ -291,24 +291,15 @@ async function handleInboundMessage(ctx: HandlerContext, msg: FeishuMessage): Pr
     return;
   }
 
-  const stripped = stripPlaceholders(content);
-  if (stripped.unknownTags.length > 0) {
-    ctx.logger.warn(
-      `[inbound] unknown placeholder tags stripped: ${stripped.unknownTags.join(', ')} ` +
-        `(msg_type=${msg.rawContentType})`,
-    );
-  }
   const commandEligible =
-    msg.rawContentType === 'text' && stripped.kinds.length === 0 && stripped.clean !== '';
+    msg.rawContentType === 'text' && content !== '' && msg.rejection === undefined;
 
-  if (commandEligible && (stripped.clean.startsWith('/') || stripped.clean.startsWith('!'))) {
+  if (commandEligible && (content.startsWith('/') || content.startsWith('!'))) {
     // `/review`-style commands advertised by the agent are not bridge commands:
     // ingest them as a normal turn so they respect the workspace queue and the
     // agent receives the exact text. Unknown/unadvertised commands keep the
     // router's "未知命令" reply.
-    const commandName = stripped.clean.startsWith('/')
-      ? (stripped.clean.slice(1).split(/\s+/, 1)[0] ?? '')
-      : '';
+    const commandName = content.startsWith('/') ? (content.slice(1).split(/\s+/, 1)[0] ?? '') : '';
     if (
       commandName &&
       !ctx.router.hasCommand(commandName) &&
@@ -322,15 +313,13 @@ async function handleInboundMessage(ctx: HandlerContext, msg: FeishuMessage): Pr
         messageId: msg.messageId,
         replyToMessageId: msg.replyToMessageId,
         rawContentType: msg.rawContentType,
-        text: stripped.clean,
-        placeholders: stripped.kinds,
-        unknownTags: stripped.unknownTags,
+        text: content,
       });
       return;
     }
     await ctx.assembler.flush(msg.userId, msg.chatId, 'flush');
     await ctx.router.handle(
-      stripped.clean,
+      content,
       {
         userId: msg.userId,
         chatId: msg.chatId,
@@ -348,9 +337,8 @@ async function handleInboundMessage(ctx: HandlerContext, msg: FeishuMessage): Pr
     messageId: msg.messageId,
     replyToMessageId: msg.replyToMessageId,
     rawContentType: msg.rawContentType,
-    text: stripped.clean,
-    placeholders: stripped.kinds,
-    unknownTags: stripped.unknownTags,
+    text: content,
+    ...(msg.rejection ? { rejection: msg.rejection } : {}),
   });
 }
 
