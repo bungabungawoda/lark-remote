@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.14] - 2026-12-29
+
+### 修复
+
+- **文本消息里的 HTML/占位符同形字面量被误剥并误报「暂不支持未知类型消息」**：入站解码不再从 SDK 渲染串用正则反推占位符，改为按飞书原始 `msg_type` 与原始 `message.content` JSON 结构化解码；`text` 消息逐字保留用户原文（`<button>` / `<pre>` / `<script>` 等手打标签与 `![image](…)` 不再被剥、不再产生回执），`post` 按富文本元素结构取文本，媒体/不支持/未知类型按 `msg_type` 表分派、判据与消息正文无关
+
 ## [0.7.13] - 2026-12-25
 
 ### 变更
